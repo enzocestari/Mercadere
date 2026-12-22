@@ -15,7 +15,8 @@ export const ENEMIES_DATA = {
     goldMax: 16,
     drops: [
       { id: 'piel_jabali', chance: 0.78 },
-      { id: 'roble', chance: 0.25 }
+      { id: 'colmillo_jabali', chance: 0.55 },
+      { id: 'hierba_olimpo', chance: 0.30 }
     ],
     colors: { body: '#5a3d2b', mane: '#382317', tusk: '#f4ead5' }
   },
@@ -35,7 +36,8 @@ export const ENEMIES_DATA = {
     goldMax: 28,
     drops: [
       { id: 'cuerno_satiro', chance: 0.72 },
-      { id: 'pocion_ambrosia', chance: 0.22 }
+      { id: 'resina_ambar', chance: 0.35 },
+      { id: 'pocion_ambrosia', chance: 0.25 }
     ],
     colors: { body: '#7c4b34', fur: '#4a2b1d', armor: '#b6833c' }
   },
@@ -55,7 +57,8 @@ export const ENEMIES_DATA = {
     goldMax: 46,
     drops: [
       { id: 'hueso_antiguo', chance: 0.75 },
-      { id: 'hierro', chance: 0.42 }
+      { id: 'hierro', chance: 0.42 },
+      { id: 'plata', chance: 0.38 }
     ],
     colors: { bone: '#e6dec8', shield: '#b88337', crest: '#9f231e' }
   },
@@ -75,8 +78,9 @@ export const ENEMIES_DATA = {
     goldMax: 92,
     drops: [
       { id: 'nucleo_obsidiana', chance: 0.80 },
-      { id: 'oro_mineral', chance: 0.55 },
-      { id: 'mitril', chance: 0.30 }
+      { id: 'rubi', chance: 0.55 },
+      { id: 'oro_mineral', chance: 0.50 },
+      { id: 'mitril', chance: 0.35 }
     ],
     colors: { rock: '#2c2930', glow: '#f97316', highlight: '#524b59' }
   }

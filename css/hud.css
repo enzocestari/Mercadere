@@ -385,9 +385,11 @@
   transform: scale(0.95);
 }
 
-.dock-btn span {
-  font-size: 18px;
-  line-height: 1;
+.dock-btn .dock-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
 }
 
 .dock-btn small {

@@ -112,17 +112,18 @@ export function drawTownBuilding(ctx, b, timeSec) {
     ctx.arc(x + w / 2, y + 4, 6, 0, Math.PI * 2);
     ctx.fill();
   } else if (type === 'dock') {
-    // Furled sail & wooden harbor crane accent
-    ctx.fillStyle = '#f5ead6';
+    // Timber harbor gantry & mooring rope coil
+    ctx.fillStyle = '#5c3416';
+    ctx.fillRect(x + 12, y + h - 8, 12, 6);
+    ctx.strokeStyle = '#d4b37f';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(x + w - 12, y - 8);
-    ctx.quadraticCurveTo(x + w + 16, y + 12, x + w - 8, y + 32);
-    ctx.closePath();
-    ctx.fill();
+    ctx.arc(x + w - 18, y + h - 4, 5, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   // 5. Crisp Classical Name Plaque
-  drawBuildingLabel(ctx, x + w / 2, y - 30 + Math.sin(timeSec * 2 + x) * 1.8, `${icon} ${label}`);
+  drawBuildingLabel(ctx, x + w / 2, y - 30 + Math.sin(timeSec * 2 + x) * 1.8, label);
 }
 
 export function drawPlayerConstruction(ctx, c, timeSec) {
@@ -186,7 +187,7 @@ export function drawPlayerConstruction(ctx, c, timeSec) {
     }
     // Beacon flame on top
     drawFlame(ctx, x, y - 76, 9 + lv * 1.5, timeSec);
-    drawBuildingLabel(ctx, x, y - 92, `${def.icon} ${def.name} ${'★'.repeat(lv)}`, '#f5c85b');
+    drawBuildingLabel(ctx, x, y - 92, `${def.name} ${'★'.repeat(lv)}`, '#f5c85b');
     return;
   }
 
@@ -215,7 +216,7 @@ export function drawPlayerConstruction(ctx, c, timeSec) {
     ctx.beginPath();
     ctx.arc(x, y - 34, 6.5, 0, Math.PI * 2);
     ctx.fill();
-    drawBuildingLabel(ctx, x, y - 62, `${def.icon} ${def.name} ${'★'.repeat(lv)}`, '#7ee2aa');
+    drawBuildingLabel(ctx, x, y - 62, `${def.name} ${'★'.repeat(lv)}`, '#7ee2aa');
     return;
   }
 
@@ -260,7 +261,7 @@ export function drawPlayerConstruction(ctx, c, timeSec) {
     }
   }
 
-  drawBuildingLabel(ctx, x, by - 26, `${def.icon} ${def.name} ${'★'.repeat(lv)}`, '#f5ecdc');
+  drawBuildingLabel(ctx, x, by - 26, `${def.name} ${'★'.repeat(lv)}`, '#f5ecdc');
 }
 
 export function drawBuildGhost(ctx, buildingSys, timeSec) {
@@ -287,7 +288,7 @@ export function drawBuildGhost(ctx, buildingSys, timeSec) {
     ctx.setLineDash([]);
   }
 
-  // Footprint box
+  // Footprint box + architectural crosshairs
   const bx = x - def.w / 2;
   const by = y - def.h / 2;
   ctx.fillStyle = fill;
@@ -298,6 +299,15 @@ export function drawBuildGhost(ctx, buildingSys, timeSec) {
   ctx.fill();
   ctx.stroke();
 
+  ctx.strokeStyle = valid ? 'rgba(126, 226, 170, 0.35)' : 'rgba(255, 154, 145, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(bx + 8, by + 8);
+  ctx.lineTo(bx + def.w - 8, by + def.h - 8);
+  ctx.moveTo(bx + def.w - 8, by + 8);
+  ctx.lineTo(bx + 8, by + def.h - 8);
+  ctx.stroke();
+
   // Corner architectural stakes
   ctx.fillStyle = valid ? '#7ee2aa' : '#ff9a91';
   for (const [cx, cy] of [[bx, by], [bx + def.w, by], [bx, by + def.h], [bx + def.w, by + def.h]]) {
@@ -305,11 +315,6 @@ export function drawBuildGhost(ctx, buildingSys, timeSec) {
     ctx.arc(cx, cy, 4, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Holographic icon + status hint
-  ctx.font = '24px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(def.icon, x, y + 8);
 
   drawBuildingLabel(
     ctx,

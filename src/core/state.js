@@ -11,6 +11,7 @@ export const GameData = {
   itemMap: Object.fromEntries(ITEMS_DATA.items.map((i) => [i.id, i])),
   weapons: ITEMS_DATA.weapons,
   armors: ITEMS_DATA.armors,
+  amulets: ITEMS_DATA.amulets,
   tools: ITEMS_DATA.tools,
   shipUpgrades: ITEMS_DATA.shipUpgrades,
   recipes: RECIPES_DATA,
@@ -25,7 +26,7 @@ export const GameData = {
 
 export function createInitialState() {
   return {
-    gold: 160,
+    gold: 180,
     day: 1,
     timeOfDay: 0.28,
     hp: CONFIG.PLAYER.BASE_HP,
@@ -34,24 +35,28 @@ export function createInitialState() {
     level: 1,
     attrPoints: 0,
     attributes: {
-      str: 1,    // +ATK y daño de recolección
-      vit: 1,    // +HP Máx y +DEF
-      trade: 1   // +Precio venta y +Energía Máx
+      str: 1,
+      vit: 1,
+      trade: 1
     },
     equipment: {
       weapon: 'espada_bronce',
-      armor: 'tunica_viajero'
+      armor: 'tunica_viajero',
+      amulet: 'none'
     },
     unlockedWeapons: ['espada_bronce'],
     unlockedArmors: ['tunica_viajero'],
+    unlockedAmulets: ['none'],
     currentIslandId: 'isla_verde',
     visitedIslands: ['isla_verde'],
     activeSeedId: 'semilla_trigo',
     inventory: {
       semilla_trigo: 4,
       pocion_ambrosia: 2,
-      roble: 5,
-      piedra: 4
+      roble: 6,
+      piedra: 5,
+      cobre: 3,
+      trigo: 2
     },
     tools: {
       axe: 1,
@@ -64,7 +69,7 @@ export function createInitialState() {
       sails: 1
     },
     farms: {},
-    constructions: {}, // { [islandId]: [ { uid, type, x, y, level, storedLoot: {} } ] }
+    constructions: {},
     questsClaimed: [],
     stats: {
       earnedGold: 0,
@@ -95,6 +100,9 @@ function hydrateState(parsed) {
     unlockedArmors: Array.isArray(parsed.unlockedArmors) && parsed.unlockedArmors.length > 0
       ? parsed.unlockedArmors
       : base.unlockedArmors,
+    unlockedAmulets: Array.isArray(parsed.unlockedAmulets) && parsed.unlockedAmulets.length > 0
+      ? parsed.unlockedAmulets
+      : base.unlockedAmulets,
     tools: { ...base.tools, ...(parsed.tools || {}) },
     ship: { ...base.ship, ...(parsed.ship || {}) },
     inventory: { ...(parsed.inventory || base.inventory) },
@@ -111,6 +119,7 @@ function hydrateState(parsed) {
   };
   if (!GameData.weapons[merged.equipment.weapon]) merged.equipment.weapon = 'espada_bronce';
   if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'tunica_viajero';
+  if (!GameData.amulets[merged.equipment.amulet]) merged.equipment.amulet = 'none';
   if (!GameData.islandMap[merged.currentIslandId]) merged.currentIslandId = 'isla_verde';
   return merged;
 }
@@ -127,14 +136,15 @@ export function getIslandConstructions(islandId = state.currentIslandId) {
 export function getPlayerStats() {
   const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.espada_bronce;
   const armor = GameData.armors[state.equipment.armor] || GameData.armors.tunica_viajero;
+  const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
   const { str, vit, trade } = state.attributes;
 
-  const maxHp = CONFIG.PLAYER.BASE_HP + (state.level - 1) * 14 + (vit - 1) * 18 + (armor.bonusHp || 0);
+  const maxHp = CONFIG.PLAYER.BASE_HP + (state.level - 1) * 14 + (vit - 1) * 18 + (armor.bonusHp || 0) + (amulet.bonusHp || 0);
   const maxEnergy = CONFIG.PLAYER.BASE_ENERGY + (state.level - 1) * 8 + (trade - 1) * 12;
-  const atk = CONFIG.PLAYER.BASE_ATK + (state.level - 1) * 2 + (str - 1) * 4 + (weapon.atk || 0);
-  const def = CONFIG.PLAYER.BASE_DEF + Math.floor((state.level - 1) * 0.8) + (vit - 1) * 2 + (armor.def || 0);
-  const critChance = Math.min(0.65, (weapon.crit || 0.08) + (str - 1) * 0.015);
-  const tradeBonus = 1 + (trade - 1) * 0.04;
+  const atk = CONFIG.PLAYER.BASE_ATK + (state.level - 1) * 2 + (str - 1) * 4 + (weapon.atk || 0) + (amulet.atk || 0);
+  const def = CONFIG.PLAYER.BASE_DEF + Math.floor((state.level - 1) * 0.8) + (vit - 1) * 2 + (armor.def || 0) + (amulet.def || 0);
+  const critChance = Math.min(0.68, (weapon.crit || 0.08) + (str - 1) * 0.015);
+  const tradeBonus = 1 + (trade - 1) * 0.04 + (amulet.tradePct || 0) / 100;
   const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(45, (state.level - 1) * 3);
 
   let craftBonusPct = 0;
@@ -143,7 +153,7 @@ export function getPlayerStats() {
     if (defB?.craftBonusPct) craftBonusPct += defB.craftBonusPct * (c.level || 1);
   }
 
-  return { maxHp, maxEnergy, atk, def, critChance, tradeBonus, speed, weapon, armor, craftBonusPct };
+  return { maxHp, maxEnergy, atk, def, critChance, tradeBonus, speed, weapon, armor, amulet, craftBonusPct };
 }
 
 export function getCargoUsed() {

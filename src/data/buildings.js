@@ -2,6 +2,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'market_stall',
     name: 'Puesto de Bazar',
+    iconKey: 'market_stall',
     icon: '🏪',
     category: 'economy',
     w: 96,
@@ -18,6 +19,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'artisan_forge',
     name: 'Forja del Artesano',
+    iconKey: 'artisan_forge',
     icon: '🔥',
     category: 'crafting',
     w: 98,
@@ -35,6 +37,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'stone_warehouse',
     name: 'Almacén de Mármol',
+    iconKey: 'stone_warehouse',
     icon: '🏛️',
     category: 'economy',
     w: 108,
@@ -51,6 +54,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'watchtower',
     name: 'Atalaya de Bronce',
+    iconKey: 'watchtower',
     icon: '🗼',
     category: 'defense',
     w: 72,
@@ -67,6 +71,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'healing_shrine',
     name: 'Templo de Asclepio',
+    iconKey: 'healing_shrine',
     icon: '⛩️',
     category: 'rpg',
     w: 94,
@@ -83,6 +88,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'lumber_camp',
     name: 'Taller de Producción',
+    iconKey: 'lumber_camp',
     icon: '⚙️',
     category: 'economy',
     w: 96,
@@ -98,6 +104,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'farm_terrace',
     name: 'Parcela Irrigada',
+    iconKey: 'farm_terrace',
     icon: '🌾',
     category: 'economy',
     w: 56,
@@ -113,6 +120,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'bronze_brazier',
     name: 'Brasero Olímpico',
+    iconKey: 'bronze_brazier',
     icon: '🔥',
     category: 'decor',
     w: 40,

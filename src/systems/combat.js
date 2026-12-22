@@ -312,7 +312,7 @@ export class CombatSystem {
     const goldDrop = def.goldMin + Math.floor(Math.random() * (def.goldMax - def.goldMin + 1));
     state.gold += goldDrop;
     world.spawnParticles(en.x, en.y - 10, '#f5c85b', 16);
-    world.addFloatingText(en.x, en.y - 52, `+${goldDrop} 🪙  +${def.xpReward} XP`, '#f5c85b');
+    world.addFloatingText(en.x, en.y - 52, `+${goldDrop} Oro  +${def.xpReward} XP`, '#f5c85b');
 
     let dropOffset = 0;
     for (const d of def.drops || []) {
@@ -322,7 +322,7 @@ export class CombatSystem {
           recordGathered(d.id, added);
           const item = GameData.itemMap[d.id];
           dropOffset += 16;
-          world.addFloatingText(en.x, en.y - 52 - dropOffset, `+1 ${item.icon} ${item.name}`, '#56c286');
+          world.addFloatingText(en.x, en.y - 52 - dropOffset, `+1 ${item.name}`, '#56c286');
         }
       }
     }

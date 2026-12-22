@@ -131,7 +131,6 @@ export class GameRenderer {
     }
 
     for (const n of world.nodes) {
-      if (n.depleted) continue;
       drawList.push({ y: n.y, draw: () => drawResourceNode(ctx, n, timeSec) });
     }
 
@@ -254,23 +253,40 @@ export class GameRenderer {
 
       if (pct < 0.4) {
         ctx.fillStyle = '#84cc16';
-        ctx.beginPath();
-        ctx.arc(plot.x - 8, plot.y, 4, 0, Math.PI * 2);
-        ctx.arc(plot.x + 8, plot.y + 3, 4, 0, Math.PI * 2);
-        ctx.fill();
+        for (const ox of [-10, 0, 10]) {
+          ctx.beginPath();
+          ctx.arc(plot.x + ox, plot.y + 1, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (pct < 1) {
         ctx.fillStyle = '#4d9a38';
-        ctx.fillRect(plot.x - 11 + sway * 0.4, plot.y - 13, 6, 17);
-        ctx.fillRect(plot.x + 5 + sway * 0.4, plot.y - 15, 6, 19);
+        for (const ox of [-11, -2, 7]) {
+          ctx.fillRect(plot.x + ox + sway * 0.4, plot.y - 13, 4.5, 16);
+        }
       } else {
-        const outItem = GameData.itemMap[crop.growsInto];
-        ctx.fillStyle = 'rgba(245, 200, 91, 0.35)';
+        // Lush golden harvest aura + painted swaying stalks
+        ctx.fillStyle = 'rgba(245, 200, 91, 0.25)';
         ctx.beginPath();
-        ctx.arc(plot.x, plot.y - 8, 17, 0, Math.PI * 2);
+        ctx.ellipse(plot.x, plot.y - 4, 21, 13, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.font = '19px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(outItem ? outItem.icon : '🌾', plot.x + sway, plot.y - 2);
+
+        const cType = crop.growsInto;
+        for (const ox of [-12, -4, 4, 12]) {
+          ctx.strokeStyle = cType === 'trigo' ? '#d49a2a' : '#3a6b2c';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(plot.x + ox, plot.y + 5);
+          ctx.quadraticCurveTo(plot.x + ox + sway, plot.y - 8, plot.x + ox + sway * 1.4, plot.y - 16);
+          ctx.stroke();
+
+          ctx.fillStyle =
+            cType === 'cafe' ? '#9333ea' :
+            cType === 'especias' ? '#e11d48' :
+            cType === 'algodon' ? '#65a30d' : '#f5c84c';
+          ctx.beginPath();
+          ctx.ellipse(plot.x + ox + sway * 1.4, plot.y - 16, 3.2, 5, 0.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   }

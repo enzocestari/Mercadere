@@ -1,30 +1,35 @@
 import { GameData, state, getIslandConstructions, hasMaterials } from '../core/state.js';
 import { building } from '../systems/building.js';
+import { iconHTML } from './icons.js';
 
 function renderCostChips(materials, gold) {
-  const chips = [`<span class="mat-chip ${state.gold >= gold ? 'ok' : 'missing'}">🪙 ${gold}g</span>`];
+  const chips = [
+    `<span class="mat-chip ${state.gold >= gold ? 'ok' : 'missing'}">${iconHTML('gold_coin', 14)} ${gold}</span>`
+  ];
   for (const m of materials) {
     const item = GameData.itemMap[m.id];
     const have = state.inventory[m.id] || 0;
-    chips.push(`<span class="mat-chip ${have >= m.qty ? 'ok' : 'missing'}">${item?.icon || ''} ${item?.name || m.id}: ${have}/${m.qty}</span>`);
+    chips.push(
+      `<span class="mat-chip ${have >= m.qty ? 'ok' : 'missing'}">${iconHTML(item?.iconKey || 'roble', 14)} ${item?.name || m.id}: ${have}/${m.qty}</span>`
+    );
   }
   return `<div class="mat-list">${chips.join('')}</div>`;
 }
 
 export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
   const isl = GameData.islandMap[state.currentIslandId];
-  titleEl.textContent = `🏛️ Construcción — ${isl.name}`;
+  titleEl.textContent = `Mesa del Arquitecto — ${isl.name}`;
 
   const placed = getIslandConstructions(isl.id);
   const tabs = [
-    { id: 'catalog', label: '🏗️ Catálogo de Obras' },
-    { id: 'placed', label: `🏛️ Construidas aquí (${placed.length})` }
+    { id: 'catalog', label: 'Planos de Obra', iconKey: 'build_temple' },
+    { id: 'placed', label: `Construidas aquí (${placed.length})`, iconKey: 'market_stall' }
   ];
 
   for (const t of tabs) {
     const b = document.createElement('button');
     b.className = `tab-btn ${ui.buildTab === t.id ? 'active' : ''}`;
-    b.textContent = t.label;
+    b.innerHTML = `${iconHTML(t.iconKey, 16)} <span>${t.label}</span>`;
     b.onclick = () => {
       ui.buildTab = t.id;
       ui.renderModal();
@@ -41,10 +46,9 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
   banner.className = 'card highlight-card';
   banner.innerHTML = `
     <div>
-      <div class="card-title">📐 Arquitectura del Imperio</div>
-      <div class="card-sub">Elige una estructura para colocarla libremente en el mapa en tiempo real. Genera oro, defiende tu aldea con atalayas y cura a tu héroe.</div>
+      <div class="card-title">Arquitectura del Imperio</div>
+      <div class="card-sub">Selecciona una estructura para posicionarla libremente sobre la isla. Cada obra potencia tu economía, crafteo o defensa.</div>
     </div>
-    <span class="tag tag-gold">🪙 ${state.gold}</span>
   `;
   bodyEl.appendChild(banner);
 
@@ -54,7 +58,7 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
     card.className = 'card';
     card.innerHTML = `
       <div class="card-info">
-        <div class="card-ico">${bDef.icon}</div>
+        <div class="card-ico">${iconHTML(bDef.iconKey, 36)}</div>
         <div>
           <div class="card-title">${bDef.name} ${bDef.maxLevel > 1 ? `<span class="tag tag-tier">Hasta Nv.${bDef.maxLevel}</span>` : ''}</div>
           <div class="card-sub">${bDef.desc}</div>
@@ -62,7 +66,7 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
         </div>
       </div>
       <div class="card-actions">
-        <button class="btn btn-gold" data-place="${bDef.id}" ${canAfford ? '' : 'disabled'}>📍 Colocar</button>
+        <button class="btn btn-gold" data-place="${bDef.id}" ${canAfford ? '' : 'disabled'}>Colocar en mapa</button>
       </div>
     `;
     bodyEl.appendChild(card);
@@ -79,7 +83,7 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
 
 function renderPlacedTab(ui, islandId, placed, bodyEl) {
   if (placed.length === 0) {
-    bodyEl.innerHTML = `<div class="card"><div class="card-sub">Aún no has levantado estructuras en esta isla. Abre <strong>Catálogo de Obras</strong> para construir tu primer edificio.</div></div>`;
+    bodyEl.innerHTML = `<div class="card"><div class="card-sub">Aún no has levantado estructuras en esta isla. Abre <strong>Planos de Obra</strong> para construir tu primer edificio.</div></div>`;
     return;
   }
 
@@ -96,7 +100,7 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
     card.className = 'card';
     card.innerHTML = `
       <div class="card-info">
-        <div class="card-ico">${def.icon}</div>
+        <div class="card-ico">${iconHTML(def.iconKey, 36)}</div>
         <div>
           <div class="card-title">${def.name} <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}</span></div>
           <div class="card-sub">${def.desc}</div>
@@ -104,8 +108,8 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
         </div>
       </div>
       <div class="card-actions">
-        ${storedQty > 0 ? `<button class="btn btn-success btn-sm" data-collect="${c.uid}">📦 Recoger (${storedQty})</button>` : ''}
-        ${canUpgrade ? `<button class="btn btn-gold btn-sm" data-upgrade="${c.uid}" ${canAffordUp ? '' : 'disabled'}>⬆ Mejorar</button>` : ''}
+        ${storedQty > 0 ? `<button class="btn btn-success btn-sm" data-collect="${c.uid}">Recoger (${storedQty})</button>` : ''}
+        ${canUpgrade ? `<button class="btn btn-gold btn-sm" data-upgrade="${c.uid}" ${canAffordUp ? '' : 'disabled'}>Mejorar</button>` : ''}
         <button class="btn btn-danger btn-sm" data-demolish="${c.uid}">Demoler</button>
       </div>
     `;
@@ -125,7 +129,7 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
     btn.onclick = () => {
       const res = building.upgradeConstruction(islandId, btn.dataset.upgrade);
       if (res.ok) {
-        ui.toast(`🏛️ ¡${res.name} mejorado a Nivel ${res.level}!`);
+        ui.toast(`${res.name} mejorado a Nivel ${res.level}`);
         ui.refreshHUD();
         ui.renderModal();
       }
@@ -136,7 +140,7 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
     btn.onclick = () => {
       if (!confirm('¿Demoler esta estructura y recuperar 50% de recursos?')) return;
       building.demolishConstruction(islandId, btn.dataset.demolish);
-      ui.toast('🪓 Estructura demolida (50% reembolsado).');
+      ui.toast('Estructura demolida (50% de materiales reembolsados).');
       ui.refreshHUD();
       ui.renderModal();
     };

@@ -426,18 +426,20 @@ export class WorldSystem {
         ref: nearEnemy,
         x: nearEnemy.x,
         y: nearEnemy.y,
-        icon: '⚔️',
+        iconKey: 'espada_bronce',
         label: 'Atacar'
       });
     }
 
     // 2. Edificios base de la isla
+    const bIconMap = { market: 'market_scales', craft: 'craft_anvil', guild: 'quest_scroll', dock: 'sail_ship' };
     for (const b of this.island.buildings) {
       const cx = b.x + b.w / 2;
       const cy = b.type === 'dock' ? b.y + 52 : b.y + b.h;
       const d = Math.hypot(cx - p.x, cy - p.y);
       if (d < CONFIG.PLAYER.INTERACT_BUILDING_RANGE) {
-        candidates.push({ priority: 2, d, kind: 'building', ref: b, x: cx, y: cy, icon: b.icon, label: b.label });
+        const shortLabel = b.type === 'dock' ? 'Zarpar' : b.type === 'market' ? 'Mercado' : b.type === 'craft' ? 'Forja' : 'Gremio';
+        candidates.push({ priority: 2, d, kind: 'building', ref: b, x: cx, y: cy, iconKey: bIconMap[b.type] || 'build_temple', label: shortLabel });
       }
     }
 
@@ -456,8 +458,8 @@ export class WorldSystem {
             ref: c,
             x: c.x,
             y: c.y,
-            icon: storedQty > 0 ? '📦' : def.icon,
-            label: storedQty > 0 ? `Recoger (${storedQty})` : def.name
+            iconKey: storedQty > 0 ? 'bag_cargo' : def.iconKey,
+            label: storedQty > 0 ? `Recoger (${storedQty})` : 'Taller'
           });
         } else if (def.interactAction) {
           candidates.push({
@@ -468,7 +470,7 @@ export class WorldSystem {
             action: def.interactAction,
             x: c.x,
             y: c.y,
-            icon: def.icon,
+            iconKey: def.iconKey,
             label: def.name
           });
         }
@@ -482,13 +484,13 @@ export class WorldSystem {
       if (d < CONFIG.PLAYER.INTERACT_FARM_RANGE) {
         const crop = farmState[plot.key];
         let label = 'Plantar';
-        let icon = '🌱';
+        let iconKey = 'semilla_trigo';
         if (crop) {
           const ready = (Date.now() - crop.plantedAt) / 1000 >= crop.growSeconds;
           label = ready ? 'Cosechar' : 'Creciendo';
-          icon = ready ? '🌾' : '⏳';
+          iconKey = ready ? 'trigo' : 'farm_terrace';
         }
-        candidates.push({ priority: 2, d, kind: 'farm', plotKey: plot.key, x: plot.x, y: plot.y, icon, label });
+        candidates.push({ priority: 2, d, kind: 'farm', plotKey: plot.key, x: plot.x, y: plot.y, iconKey, label });
       }
     }
 
@@ -496,7 +498,7 @@ export class WorldSystem {
     for (const spot of this.island.resources.fish) {
       const d = Math.hypot(spot.x - p.x, spot.y - p.y);
       if (d < CONFIG.PLAYER.INTERACT_FISH_RANGE) {
-        candidates.push({ priority: 2, d, kind: 'fish', ref: spot, x: spot.x, y: spot.y, icon: '🎣', label: 'Pescar' });
+        candidates.push({ priority: 2, d, kind: 'fish', ref: spot, x: spot.x, y: spot.y, iconKey: 'tool_rod', label: 'Pescar' });
       }
     }
 
@@ -512,7 +514,7 @@ export class WorldSystem {
           ref: n,
           x: n.x,
           y: n.y,
-          icon: n.kind === 'tree' ? '🪓' : '⛏️',
+          iconKey: n.kind === 'tree' ? 'tool_axe' : 'tool_pickaxe',
           label: n.kind === 'tree' ? 'Talar' : 'Picar'
         });
       }
@@ -530,7 +532,6 @@ export class WorldSystem {
 
     const t = this.nearestTarget;
     if (!t) {
-      // Incluso sin objetivo, permite dar un tajo de espada clásico ARPG!
       combat.performMeleeAttack(this, null);
       return;
     }
@@ -588,7 +589,6 @@ export class WorldSystem {
     this.player.facing = node.x >= this.player.x ? 1 : -1;
     this.player.swingTimer = 0.24;
     this.player.swingType = isTree ? 'axe' : 'pick';
-    this.player.swingIcon = isTree ? '🪓' : '⛏️';
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
 
     const strBonus = state.attributes.str >= 4 ? 1 : 0;
@@ -599,7 +599,8 @@ export class WorldSystem {
     else audio.playMine();
 
     this.renderer.triggerShake(3.8);
-    this.spawnParticles(node.x, node.y - 16, isTree ? '#c4863b' : '#cbd5e1', 9);
+    const sparkColor = node.item === 'oro_mineral' ? '#f5c84c' : node.item === 'mitril' ? '#38bdf8' : isTree ? '#c4863b' : '#cbd5e1';
+    this.spawnParticles(node.x, node.y - 16, sparkColor, 10);
 
     if (node.hp <= 0) {
       node.depleted = true;
@@ -609,7 +610,16 @@ export class WorldSystem {
       const itemObj = GameData.itemMap[node.item];
       if (added > 0) {
         recordGathered(node.item, added);
-        this.addFloatingText(node.x, node.y - 42, `+${added} ${itemObj.icon} ${itemObj.name}`, '#56c286');
+        this.addFloatingText(node.x, node.y - 42, `+${added} ${itemObj.name}`, '#56c286');
+        // Bonus drops (Amber from trees, Silver/Ruby from rich veins!)
+        if (isTree && Math.random() < 0.26 && addItem('resina_ambar', 1) > 0) {
+          this.addFloatingText(node.x, node.y - 60, '+1 Ámbar del Olivo', '#f5c85b');
+        } else if (!isTree && node.tier >= 2 && Math.random() < 0.24) {
+          const gem = node.tier >= 3 ? 'rubi' : 'plata';
+          if (addItem(gem, 1) > 0) {
+            this.addFloatingText(node.x, node.y - 60, `+1 ${GameData.itemMap[gem].name}`, '#fda4af');
+          }
+        }
         if (addXP(12 * node.tier)) bus.emit('level_up', { level: state.level });
       } else {
         this.addFloatingText(node.x, node.y - 42, '¡Bodega llena!', '#f5c85b');
@@ -642,7 +652,10 @@ export class WorldSystem {
       audio.playPlant();
       this.spawnParticles(x, y - 8, '#f5c85b', 11);
       const out = GameData.itemMap[existing.growsInto];
-      this.addFloatingText(x, y - 30, `+${added} ${out.icon} ${out.name}`, '#fae096');
+      this.addFloatingText(x, y - 30, `+${added} ${out.name}`, '#fae096');
+      if (Math.random() < 0.35 && addItem('hierba_olimpo', 1) > 0) {
+        this.addFloatingText(x, y - 48, '+1 Hierba de Asclepio', '#7ee2aa');
+      }
       if (addXP(18)) bus.emit('level_up', { level: state.level });
       saveGame();
       bus.emit('state_changed');
@@ -672,14 +685,14 @@ export class WorldSystem {
     };
     audio.playPlant();
     this.spawnParticles(x, y, '#84cc16', 8);
-    this.addFloatingText(x, y - 26, `🌱 ${seed.name}`, '#a3e635');
+    this.addFloatingText(x, y - 26, `Plantado: ${seed.name}`, '#a3e635');
     saveGame();
     bus.emit('state_changed');
   }
 
   noEnergy() {
     audio.playError();
-    this.addFloatingText(this.player.x, this.player.y - 48, 'Sin energía · Come Pan o toca 🌙 Día+', '#ff7b72');
+    this.addFloatingText(this.player.x, this.player.y - 48, 'Sin energía · Come Pan o descansa', '#ff7b72');
   }
 
   addSlashEffect(x, y, angle, radius, color, kind = 'arc') {

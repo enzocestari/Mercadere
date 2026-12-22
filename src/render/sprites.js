@@ -529,139 +529,457 @@ export function drawResourceNode(ctx, n, timeSec) {
   const x = n.x + shakeX;
   const y = n.y;
 
-  drawGroundShadow(ctx, x, y + 3, n.kind === 'tree' ? 28 : 24, n.kind === 'tree' ? 13 : 11, 0.34);
-
-  if (n.kind === 'tree') {
-    const sway = Math.sin(timeSec * 1.9 + n.x * 0.05) * 2.4;
-
-    if (n.item === 'pino') {
-      // Iconic Mediterranean Cypress spire!
+  // Depleted state: leave realistic cut stump or crumbled stone rubble while regrowing
+  if (n.depleted) {
+    ctx.save();
+    if (n.kind === 'tree') {
+      drawGroundShadow(ctx, x, y + 2, 13, 6, 0.25);
       ctx.fillStyle = '#5c381c';
-      ctx.fillRect(x - 4, y - 22, 8, 25);
-      const layers = [
-        { oy: -24, rx: 14, ry: 18, c: '#234a2e' },
-        { oy: -40, rx: 12, ry: 18, c: '#2d5e39' },
-        { oy: -55, rx: 8.5, ry: 14, c: '#3d7849' },
-        { oy: -66, rx: 4.5, ry: 8, c: '#54945e' }
-      ];
-      for (const l of layers) {
-        ctx.fillStyle = l.c;
-        ctx.beginPath();
-        ctx.ellipse(x + sway * (Math.abs(l.oy) / 55), y + l.oy, l.rx, l.ry, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
-      // Volumetric Olive / Cedar / Mythic Ebony Tree
-      ctx.fillStyle = n.item === 'ebano' ? '#2c2229' : '#6b4322';
       ctx.beginPath();
-      ctx.moveTo(x - 7, y + 3);
-      ctx.quadraticCurveTo(x - 5, y - 16, x - 3, y - 30);
-      ctx.lineTo(x + 4, y - 30);
-      ctx.quadraticCurveTo(x + 6, y - 14, x + 8, y + 3);
+      ctx.moveTo(x - 10, y + 3);
+      ctx.lineTo(x - 7, y - 8);
+      ctx.lineTo(x + 7, y - 8);
+      ctx.lineTo(x + 10, y + 3);
       ctx.closePath();
       ctx.fill();
-
-      const palettes = {
-        roble: ['#3f5e2c', '#5b7d3b', '#83a355'],   // Mediterranean Olive
-        caoba: ['#1f5c35', '#2e7d47', '#54a862'],   // Aegean Cedar
-        ebano: ['#2e1e3b', '#49305e', '#75508f']    // Mythic Ebony
-      }[n.item] || ['#3f5e2c', '#5b7d3b', '#83a355'];
-
-      // Deep lower foliage cluster
-      ctx.fillStyle = palettes[0];
+      ctx.fillStyle = '#d9b584';
       ctx.beginPath();
-      ctx.arc(x - 10 + sway, y - 34, 17, 0, Math.PI * 2);
-      ctx.arc(x + 11 + sway, y - 33, 16, 0, Math.PI * 2);
-      ctx.arc(x + sway, y - 28, 17, 0, Math.PI * 2);
+      ctx.ellipse(x, y - 8, 7.2, 3.6, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      // Mid sunlit foliage
-      ctx.fillStyle = palettes[1];
+      ctx.strokeStyle = '#7a4d24';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(x - 7 + sway, y - 41, 15, 0, Math.PI * 2);
-      ctx.arc(x + 8 + sway, y - 40, 14, 0, Math.PI * 2);
+      ctx.ellipse(x, y - 8, 3.8, 1.8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#5c554c';
+      ctx.beginPath();
+      ctx.ellipse(x - 7, y, 7, 4, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(x + 6, y + 2, 8, 4.5, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(x, y - 3, 6, 3.5, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      // Upper warm sun highlight cluster
-      ctx.fillStyle = palettes[2];
+      ctx.fillStyle = '#7c7468';
       ctx.beginPath();
-      ctx.arc(x - 3 + sway, y - 47, 12, 0, Math.PI * 2);
+      ctx.ellipse(x - 6, y - 1, 4, 2, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 5, y + 1, 4.5, 2.2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+    return;
+  }
+
+  drawGroundShadow(ctx, x, y + 4, n.kind === 'tree' ? 30 : 28, n.kind === 'tree' ? 14 : 13, 0.36);
+
+  if (n.kind === 'tree') {
+    drawSculptedTree(ctx, x, y, n, timeSec);
   } else if (n.kind === 'rock') {
-    // Faceted 2.5D mineral outcrop
-    ctx.fillStyle = '#47433e';
-    ctx.beginPath();
-    ctx.moveTo(x - 24, y + 4);
-    ctx.lineTo(x - 19, y - 18);
-    ctx.lineTo(x - 2, y - 28);
-    ctx.lineTo(x + 18, y - 19);
-    ctx.lineTo(x + 23, y + 4);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sunlit top-left stone face
-    ctx.fillStyle = '#736c62';
-    ctx.beginPath();
-    ctx.moveTo(x - 19, y - 18);
-    ctx.lineTo(x - 2, y - 28);
-    ctx.lineTo(x + 8, y - 10);
-    ctx.lineTo(x - 12, y - 4);
-    ctx.closePath();
-    ctx.fill();
-
-    // Mid side face
-    ctx.fillStyle = '#5c554c';
-    ctx.beginPath();
-    ctx.moveTo(x - 2, y - 28);
-    ctx.lineTo(x + 18, y - 19);
-    ctx.lineTo(x + 14, y + 2);
-    ctx.lineTo(x + 8, y - 10);
-    ctx.closePath();
-    ctx.fill();
-
-    const veinColor = {
-      piedra: '#d6cfc2',
-      cobre: '#e07a32',
-      hierro: '#94a3b8',
-      oro_mineral: '#f5c85b',
-      mitril: '#38bdf8'
-    }[n.item] || '#e2e8f0';
-
-    ctx.fillStyle = veinColor;
-    ctx.beginPath();
-    ctx.moveTo(x - 11, y - 17);
-    ctx.lineTo(x - 4, y - 22);
-    ctx.lineTo(x - 1, y - 14);
-    ctx.lineTo(x - 8, y - 11);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(x + 4, y - 13);
-    ctx.lineTo(x + 13, y - 15);
-    ctx.lineTo(x + 12, y - 7);
-    ctx.lineTo(x + 5, y - 7);
-    ctx.closePath();
-    ctx.fill();
-
-    // Metallic glint on rare ores
-    if (n.item === 'oro_mineral' || n.item === 'mitril') {
-      const sparkle = Math.abs(Math.sin(timeSec * 3.5 + n.x));
-      if (sparkle > 0.72) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(x - 5, y - 17, 2.5 * sparkle, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    drawSculptedMineralVein(ctx, x, y, n, timeSec);
   }
 
   // Node HP bar while harvesting
   if (n.hp < n.maxHp) {
-    ctx.fillStyle = 'rgba(12, 10, 8, 0.78)';
-    ctx.fillRect(x - 19, y - 62, 38, 6);
+    ctx.fillStyle = 'rgba(12, 10, 8, 0.84)';
+    ctx.fillRect(x - 20, y - 66, 40, 6);
     ctx.fillStyle = '#f5c85b';
-    ctx.fillRect(x - 18, y - 61, 36 * Math.max(0, n.hp / n.maxHp), 4);
+    ctx.fillRect(x - 19, y - 65, 38 * Math.max(0, n.hp / n.maxHp), 4);
   }
+}
+
+function drawSculptedTree(ctx, x, y, n, t) {
+  const sway = Math.sin(t * 1.9 + n.x * 0.05) * 2.5;
+  const isEbony = n.item === 'ebano';
+
+  if (n.item === 'pino') {
+    // Tall Classical Mediterranean Cypress with flared roots & textured tiers
+    ctx.fillStyle = '#523017';
+    ctx.beginPath();
+    ctx.moveTo(x - 7, y + 4);
+    ctx.quadraticCurveTo(x - 4, y - 6, x - 3.5, y - 24);
+    ctx.lineTo(x + 3.5, y - 24);
+    ctx.quadraticCurveTo(x + 4, y - 6, x + 7, y + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    const tiers = [
+      { oy: -22, rx: 15, ry: 17, dark: '#1c3d25', mid: '#275232', hi: '#3c7548' },
+      { oy: -38, rx: 13, ry: 18, dark: '#1f4529', mid: '#2d613a', hi: '#468754' },
+      { oy: -53, rx: 9.5, ry: 15, dark: '#234d2e', mid: '#357043', hi: '#549c62' },
+      { oy: -66, rx: 5.5, ry: 10, dark: '#2a5c36', mid: '#428551', hi: '#6bb376' }
+    ];
+    for (const tr of tiers) {
+      const sx = sway * (Math.abs(tr.oy) / 56);
+      ctx.fillStyle = tr.dark;
+      ctx.beginPath();
+      ctx.ellipse(x + 2 + sx, y + tr.oy + 2, tr.rx, tr.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = tr.mid;
+      ctx.beginPath();
+      ctx.ellipse(x + sx, y + tr.oy, tr.rx * 0.9, tr.ry * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = tr.hi;
+      ctx.beginPath();
+      ctx.ellipse(x - tr.rx * 0.28 + sx, y + tr.oy - tr.ry * 0.22, tr.rx * 0.5, tr.ry * 0.55, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  // Rooted Gnarled Trunk (Olive / Cedar / Mythic Ebony)
+  const barkDark = isEbony ? '#1d1524' : '#4a2b13';
+  const barkMid = isEbony ? '#31233d' : '#6e421e';
+  const barkLight = isEbony ? '#4d395e' : '#965f30';
+
+  ctx.fillStyle = barkMid;
+  ctx.beginPath();
+  ctx.moveTo(x - 13, y + 4);
+  ctx.quadraticCurveTo(x - 7, y - 3, x - 5.5, y - 28);
+  ctx.lineTo(x + 5.5, y - 28);
+  ctx.quadraticCurveTo(x + 7, y - 3, x + 13, y + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sunlit left bark edge & shaded right trunk
+  ctx.fillStyle = barkLight;
+  ctx.beginPath();
+  ctx.moveTo(x - 10, y + 3);
+  ctx.quadraticCurveTo(x - 5, y - 6, x - 4, y - 27);
+  ctx.lineTo(x - 1, y - 27);
+  ctx.quadraticCurveTo(x - 2, y - 5, x - 5, y + 3);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = barkDark;
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y - 27);
+  ctx.lineTo(x + 5.5, y - 27);
+  ctx.quadraticCurveTo(x + 7, y - 3, x + 12, y + 4);
+  ctx.lineTo(x + 5, y + 3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Visible upper branch fork
+  ctx.strokeStyle = barkMid;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 1, y - 22);
+  ctx.lineTo(x - 11, y - 33);
+  ctx.moveTo(x + 1, y - 23);
+  ctx.lineTo(x + 10, y - 34);
+  ctx.stroke();
+
+  const pal = {
+    roble: { deep: '#314c22', mid: '#4e7033', hi: '#789c4d', rim: '#a8c26d' },
+    caoba: { deep: '#1b4d2c', mid: '#2b7040', hi: '#4ba15b', rim: '#7ec97b' },
+    ebano: { deep: '#241633', mid: '#3e2554', hi: '#613c80', rim: '#9267b5' }
+  }[n.item] || { deep: '#314c22', mid: '#4e7033', hi: '#789c4d', rim: '#a8c26d' };
+
+  // Multi-clustered volumetric botanical canopy
+  const deepPuffs = [
+    [-14, -33, 14], [14, -32, 13], [0, -27, 15], [-8, -42, 14], [10, -41, 13]
+  ];
+  ctx.fillStyle = pal.deep;
+  for (const [ox, oy, r] of deepPuffs) {
+    ctx.beginPath();
+    ctx.arc(x + ox + sway, y + oy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const midPuffs = [
+    [-12, -39, 12], [11, -38, 11.5], [0, -35, 13], [-4, -47, 12], [7, -46, 10.5]
+  ];
+  ctx.fillStyle = pal.mid;
+  for (const [ox, oy, r] of midPuffs) {
+    ctx.beginPath();
+    ctx.arc(x + ox + sway, y + oy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const hiPuffs = [
+    [-9, -44, 8.5], [3, -49, 9], [-2, -41, 7.5], [9, -43, 6.5]
+  ];
+  ctx.fillStyle = pal.hi;
+  for (const [ox, oy, r] of hiPuffs) {
+    ctx.beginPath();
+    ctx.arc(x + ox + sway, y + oy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sunlit crown leaf highlights
+  ctx.fillStyle = pal.rim;
+  ctx.beginPath();
+  ctx.arc(x - 6 + sway, y - 50, 5, 0, Math.PI * 2);
+  ctx.arc(x + 2 + sway, y - 53, 4.2, 0, Math.PI * 2);
+  ctx.arc(x - 12 + sway, y - 44, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSculptedMineralVein(ctx, x, y, n, t) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Subtle base mossy pebbles grounding the boulder naturally in soil
+  ctx.fillStyle = '#47433c';
+  ctx.beginPath();
+  ctx.ellipse(-18, 4, 9, 5, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(19, 3, 8, 4.5, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#6b655c';
+  ctx.beginPath();
+  ctx.ellipse(-19, 2.5, 5, 2.5, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(18, 1.5, 4.5, 2.2, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  const rockPal = {
+    piedra: { dark: '#6b6459', mid: '#948b7c', hi: '#c9bfb0', edge: '#e6ded0' },
+    carbon: { dark: '#1e1d21', mid: '#323138', hi: '#4d4c54', edge: '#686773' },
+    cobre: { dark: '#3e3832', mid: '#595149', hi: '#786e63', edge: '#968b7d' },
+    hierro: { dark: '#2d323b', mid: '#484f5c', hi: '#6a7382', edge: '#8c96a6' },
+    plata: { dark: '#353a42', mid: '#545b66', hi: '#7b8494', edge: '#a7b0bf' },
+    oro_mineral: { dark: '#2e2b27', mid: '#4a453e', hi: '#696257', edge: '#877f71' },
+    rubi: { dark: '#262126', mid: '#3e363e', hi: '#594e59', edge: '#756875' },
+    mitril: { dark: '#1b2633', mid: '#2f3f52', hi: '#495d75', edge: '#69809c' }
+  }[n.item] || { dark: '#47433e', mid: '#635d55', hi: '#827b70', edge: '#a39b8e' };
+
+  // Main craggy multi-faceted rock body
+  ctx.fillStyle = rockPal.dark;
+  ctx.beginPath();
+  ctx.moveTo(-25, 5);
+  ctx.lineTo(-22, -13);
+  ctx.lineTo(-10, -28);
+  ctx.lineTo(5, -31);
+  ctx.lineTo(20, -19);
+  ctx.lineTo(25, 4);
+  ctx.lineTo(10, 9);
+  ctx.lineTo(-13, 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Left sunlit facet plane
+  ctx.fillStyle = rockPal.hi;
+  ctx.beginPath();
+  ctx.moveTo(-22, -13);
+  ctx.lineTo(-10, -28);
+  ctx.lineTo(5, -31);
+  ctx.lineTo(3, -10);
+  ctx.lineTo(-14, -4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Front-lower mid facet
+  ctx.fillStyle = rockPal.mid;
+  ctx.beginPath();
+  ctx.moveTo(-14, -4);
+  ctx.lineTo(3, -10);
+  ctx.lineTo(14, 5);
+  ctx.lineTo(-13, 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Upper crest specular edge
+  ctx.strokeStyle = rockPal.edge;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-21, -13);
+  ctx.lineTo(-10, -27.5);
+  ctx.lineTo(5, -30.5);
+  ctx.stroke();
+
+  // Rock fracture lines
+  ctx.strokeStyle = 'rgba(12, 10, 8, 0.42)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-10, -27);
+  ctx.lineTo(-3, -12);
+  ctx.lineTo(12, -18);
+  ctx.moveTo(-3, -12);
+  ctx.lineTo(-7, 6);
+  ctx.stroke();
+
+  // ---- BESPOKE MINERAL VEINS & CRYSTALS ----
+  if (n.item === 'oro_mineral') {
+    // Rich golden seams running through dark granite + protruding 3D gold nuggets!
+    const goldGrad = ctx.createLinearGradient(-16, -24, 16, 4);
+    goldGrad.addColorStop(0, '#fff7c2');
+    goldGrad.addColorStop(0.45, '#f5c84c');
+    goldGrad.addColorStop(1, '#a66d14');
+
+    // Molten gold fissure vein
+    ctx.strokeStyle = '#f5c84c';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-16, -10);
+    ctx.lineTo(-6, -18);
+    ctx.lineTo(4, -12);
+    ctx.lineTo(15, -19);
+    ctx.stroke();
+
+    // 4 Sculpted protruding faceted gold nuggets
+    const nuggets = [
+      [[-13, -15], [-7, -23], [-1, -18], [-5, -11]],
+      [[3, -24], [12, -26], [15, -18], [7, -15]],
+      [[-4, -7], [5, -9], [8, -1], [-1, 1]],
+      [[-17, -4], [-11, -8], [-9, -1], [-15, 2]]
+    ];
+    for (const poly of nuggets) {
+      ctx.fillStyle = goldGrad;
+      ctx.beginPath();
+      poly.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#5c3808';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // White-gold specular corner glint
+      ctx.fillStyle = '#fffce0';
+      ctx.beginPath();
+      ctx.arc(poly[1][0] - 1, poly[1][1] + 2, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Animated 4-point star sparkles!
+    drawGlintStar(ctx, -7, -21, 5.5, t * 3.2 + n.x, '#fff8c9');
+    drawGlintStar(ctx, 11, -22, 4.5, t * 2.7 + n.y + 1.5, '#fde047');
+  } else if (n.item === 'mitril' || n.item === 'rubi') {
+    const isRuby = n.item === 'rubi';
+    const cLight = isRuby ? '#fda4af' : '#e0faff';
+    const cMid = isRuby ? '#e11d48' : '#38bdf8';
+    const cDark = isRuby ? '#881337' : '#0369a1';
+    const spires = [
+      { ox: -11, oy: -10, w: 6, h: 20, tilt: -0.28 },
+      { ox: 1, oy: -14, w: 7.5, h: 27, tilt: 0.06 },
+      { ox: 11, oy: -8, w: 5.5, h: 18, tilt: 0.34 }
+    ];
+    for (const sp of spires) {
+      ctx.save();
+      ctx.translate(sp.ox, sp.oy);
+      ctx.rotate(sp.tilt);
+      ctx.fillStyle = cDark;
+      ctx.beginPath();
+      ctx.moveTo(0, -sp.h);
+      ctx.lineTo(sp.w, -sp.h * 0.35);
+      ctx.lineTo(sp.w * 0.75, 4);
+      ctx.lineTo(-sp.w * 0.75, 4);
+      ctx.lineTo(-sp.w, -sp.h * 0.35);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = cMid;
+      ctx.beginPath();
+      ctx.moveTo(0, -sp.h);
+      ctx.lineTo(0, 4);
+      ctx.lineTo(-sp.w * 0.75, 4);
+      ctx.lineTo(-sp.w, -sp.h * 0.35);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = cLight;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-sp.w * 0.5, -sp.h * 0.35);
+      ctx.lineTo(0, -sp.h + 1);
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawGlintStar(ctx, 2, -37, 6, t * 3.5 + n.x, cLight);
+  } else if (n.item === 'cobre') {
+    // Rich metallic copper chunks + authentic turquoise verdigris patina
+    const chunks = [
+      [-12, -16, 7, 5], [7, -19, 8, 5.5], [1, -6, 7, 4.5]
+    ];
+    for (const [cx, cy, rw, rh] of chunks) {
+      ctx.fillStyle = '#d96b27';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rw, rh, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffbe8a';
+      ctx.beginPath();
+      ctx.ellipse(cx - 2, cy - 1.5, rw * 0.45, rh * 0.42, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.5)';
+    ctx.beginPath();
+    ctx.arc(-6, -12, 3, 0, Math.PI * 2);
+    ctx.arc(11, -14, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (n.item === 'hierro' || n.item === 'plata') {
+    const bright = n.item === 'plata' ? '#ffffff' : '#cbd5e1';
+    const mid = n.item === 'plata' ? '#cbd5e1' : '#7c8796';
+    const chunks = [[-11, -17, 7, 5], [7, -18, 8, 5], [-1, -6, 6.5, 4.5]];
+    for (const [cx, cy, rw, rh] of chunks) {
+      ctx.fillStyle = mid;
+      ctx.beginPath();
+      ctx.moveTo(cx - rw, cy + 1);
+      ctx.lineTo(cx - 1, cy - rh);
+      ctx.lineTo(cx + rw, cy - 1);
+      ctx.lineTo(cx + 2, cy + rh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = bright;
+      ctx.beginPath();
+      ctx.moveTo(cx - rw * 0.7, cy);
+      ctx.lineTo(cx - 1, cy - rh * 0.8);
+      ctx.lineTo(cx + 2, cy - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (n.item === 'plata') drawGlintStar(ctx, 6, -19, 4.5, t * 2.8 + n.x, '#ffffff');
+  } else if (n.item === 'carbon') {
+    // Glossy anthracite black coal seams
+    ctx.fillStyle = '#0f1014';
+    ctx.beginPath();
+    ctx.moveTo(-14, -15);
+    ctx.lineTo(-5, -23);
+    ctx.lineTo(4, -14);
+    ctx.lineTo(-6, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#18181f';
+    ctx.beginPath();
+    ctx.moveTo(4, -18);
+    ctx.lineTo(14, -14);
+    ctx.lineTo(11, -5);
+    ctx.lineTo(2, -9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180, 195, 220, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -16);
+    ctx.lineTo(-5, -21);
+    ctx.moveTo(6, -16);
+    ctx.lineTo(12, -13);
+    ctx.stroke();
+  } else {
+    // Limestone strata + creeping olive moss
+    ctx.fillStyle = 'rgba(85, 118, 52, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(-12, 3, 7, 3.5, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(9, -20, 6, 3, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawGlintStar(ctx, x, y, maxR, phase, color) {
+  const pulse = Math.pow(Math.max(0, Math.sin(phase)), 3);
+  if (pulse < 0.15) return;
+  const r = maxR * pulse;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.85 * pulse;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(r * 0.28, -r * 0.28);
+  ctx.lineTo(r, 0);
+  ctx.lineTo(r * 0.28, r * 0.28);
+  ctx.lineTo(0, r);
+  ctx.lineTo(-r * 0.28, r * 0.28);
+  ctx.lineTo(-r, 0);
+  ctx.lineTo(-r * 0.28, -r * 0.28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }

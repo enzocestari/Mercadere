@@ -49,8 +49,10 @@ export const ISLANDS_DATA = [
         { item: 'pino', count: 7 }
       ],
       rocks: [
-        { item: 'piedra', count: 8 },
-        { item: 'cobre', count: 5 }
+        { item: 'piedra', count: 6 },
+        { item: 'carbon', count: 3 },
+        { item: 'cobre', count: 5 },
+        { item: 'oro_mineral', count: 2 }
       ],
       fish: [
         { pool: ['sardina', 'atun'], x: 430, y: 955 },

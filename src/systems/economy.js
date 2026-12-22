@@ -119,7 +119,7 @@ export class EconomySystem {
     } else if (Math.random() < 0.65) {
       const ep = EPISODES[Math.floor(Math.random() * EPISODES.length)];
       eco.activeEpisode = { ...ep, daysLeft: ep.duration };
-      eco.newsLog.unshift(`Día ${state.day}: 📢 ${ep.title} — ${ep.desc}`);
+      eco.newsLog.unshift(`Día ${state.day}: [Evento] ${ep.title} — ${ep.desc}`);
     }
 
     // Ingresos pasivos y producción de construcciones del jugador
@@ -153,7 +153,7 @@ export class EconomySystem {
     if (passiveGold > 0) {
       state.gold += passiveGold;
       state.stats.earnedGold += passiveGold;
-      eco.newsLog.unshift(`Día ${state.day}: 🏪 Tus bazares generaron +${passiveGold} dracmas de oro.`);
+      eco.newsLog.unshift(`Día ${state.day}: Tus bazares generaron +${passiveGold} dracmas de oro.`);
     }
 
     if (eco.newsLog.length > 24) eco.newsLog.length = 24;

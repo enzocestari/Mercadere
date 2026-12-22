@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1c1610" />
-  <meta name="description" content="Mercadere — ARPG clásico vista aérea inspirado en Titan Quest con mercados dinámicos, crafteo artesanal, combate mítico y construcción en islas del Egeo." />
+  <meta name="description" content="Mercadere — ARPG clásico vista aérea inspirado en Titan Quest con mercados dinámicos, crafteo interactivo, combate mítico y construcción." />
   <title>Mercadere — Crónicas del Egeo ARPG</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
@@ -26,7 +26,7 @@
       <div class="hud-left">
         <button id="btn-hero-plate" class="hero-plate" title="Héroe, Equipo y Atributos (C)">
           <div class="hero-crest">
-            <span>🛡️</span>
+            <span data-icon="hero_shield" data-size="26"></span>
             <span id="hud-level" class="hero-level-badge">1</span>
             <span id="hud-attr-dot" class="hero-attr-dot hidden"></span>
           </div>
@@ -52,12 +52,12 @@
         </button>
 
         <div class="hud-pill gold-pill" title="Dracmas de Oro">
-          <span>🪙</span>
-          <strong id="hud-gold">150</strong>
+          <span data-icon="gold_coin" data-size="22"></span>
+          <strong id="hud-gold">180</strong>
         </div>
 
         <div class="hud-pill island-pill">
-          <span>🏛️</span>
+          <span data-icon="build_temple" data-size="22"></span>
           <div>
             <div id="hud-island" class="hud-title">Ágora de Olivos</div>
             <div id="hud-day" class="hud-sub">Día 1 · Mañana</div>
@@ -67,11 +67,15 @@
 
       <div class="hud-right">
         <div class="hud-pill" title="Capacidad de Bodega">
-          <span>🎒</span>
+          <span data-icon="bag_cargo" data-size="20"></span>
           <strong id="hud-cargo">0/30</strong>
         </div>
-        <button class="icon-btn" id="btn-sound" title="Activar o silenciar sonido">🔊</button>
-        <button class="icon-btn" id="btn-news" title="Crónica Económica y Guardado">📰</button>
+        <button class="icon-btn" id="btn-sound" title="Activar o silenciar sonido">
+          <span data-icon="sound_on" data-size="20"></span>
+        </button>
+        <button class="icon-btn" id="btn-news" title="Crónica Económica y Guardado">
+          <span data-icon="chronicle" data-size="20"></span>
+        </button>
       </div>
     </header>
 
@@ -88,7 +92,7 @@
       <small id="build-mode-hint">Mueve el cursor o camina para posicionar · Haz clic en el terreno o confirma</small>
     </div>
     <div class="build-mode-actions">
-      <button id="btn-build-confirm" class="btn btn-gold">🔨 Construir aquí</button>
+      <button id="btn-build-confirm" class="btn btn-gold">Construir aquí</button>
       <button id="btn-build-cancel" class="btn btn-danger">Cancelar</button>
     </div>
   </div>
@@ -104,32 +108,32 @@
     <nav class="quick-dock" aria-label="Menú principal ARPG">
       <button class="dock-btn" data-open="market">
         <span class="dock-key">M</span>
-        <span>⚖️</span>
+        <span class="dock-ico" data-icon="market_scales" data-size="24"></span>
         <small>Mercado</small>
       </button>
       <button class="dock-btn" data-open="craft">
         <span class="dock-key">F</span>
-        <span>⚒️</span>
+        <span class="dock-ico" data-icon="craft_anvil" data-size="24"></span>
         <small>Crafteo</small>
       </button>
       <button class="dock-btn" data-open="build">
         <span class="dock-key">B</span>
-        <span>🏛️</span>
+        <span class="dock-ico" data-icon="build_temple" data-size="24"></span>
         <small>Construir</small>
       </button>
       <button class="dock-btn" data-open="character">
         <span class="dock-key">C</span>
-        <span>🛡️</span>
+        <span class="dock-ico" data-icon="hero_shield" data-size="24"></span>
         <small>Héroe</small>
       </button>
       <button class="dock-btn" data-open="map">
         <span class="dock-key">N</span>
-        <span>⛵</span>
+        <span class="dock-ico" data-icon="sail_ship" data-size="24"></span>
         <small>Zarpar</small>
       </button>
       <button class="dock-btn" data-open="quests">
         <span class="dock-key">Q</span>
-        <span>📜</span>
+        <span class="dock-ico" data-icon="quest_scroll" data-size="24"></span>
         <small>Misiones</small>
       </button>
     </nav>
@@ -138,35 +142,41 @@
       <div class="skill-column">
         <div class="skill-row">
           <button id="btn-potion" class="skill-btn" title="Beber Poción de Ambrosía (1)">
-            <span>🧪</span>
+            <span data-icon="pocion_ambrosia" data-size="22"></span>
             <small>Curar</small>
             <span id="hud-potion-count" class="skill-badge">2</span>
           </button>
           <button id="btn-whirlwind" class="skill-btn" title="Torbellino de Bronce (2)">
-            <span>🌪️</span>
+            <span data-icon="whirlwind_skill" data-size="22"></span>
             <small>Giro</small>
             <span id="hud-whirl-cd" class="skill-cd-overlay hidden"></span>
           </button>
         </div>
         <button id="btn-sleep" class="skill-btn" title="Descansar y avanzar al siguiente día">
-          <span>🌙</span>
+          <span data-icon="moon_rest" data-size="20"></span>
           <small>Día+</small>
         </button>
       </div>
 
       <button id="btn-action" class="primary-action idle-mode" title="Atacar / Recolectar / Interactuar (Espacio / E)">
-        <span id="action-icon">⚔️</span>
+        <span id="action-icon" data-icon="espada_bronce" data-size="30"></span>
         <small id="action-label">Atacar</small>
       </button>
     </div>
   </div>
 
-  <!-- Modal Principal -->
+  <!-- Modal Principal ARPG -->
   <div id="game-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2 id="modal-title">Menú</h2>
-        <button id="modal-close" class="close-btn" aria-label="Cerrar menú">✕</button>
+        <div class="modal-title-wrap">
+          <span id="modal-title-icon"></span>
+          <h2 id="modal-title">Menú</h2>
+        </div>
+        <div class="modal-header-right">
+          <div class="modal-gold-badge" id="modal-gold-display"></div>
+          <button id="modal-close" class="close-btn" aria-label="Cerrar menú">✕</button>
+        </div>
       </div>
       <div id="modal-tabs" class="modal-tabs"></div>
       <div id="modal-body" class="modal-body"></div>
@@ -176,14 +186,14 @@
   <!-- Minijuego de Pesca -->
   <div id="fishing-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="fishing-card">
-      <h3>🎣 ¡Pica en el Egeo!</h3>
+      <h3>¡Pica en el Egeo!</h3>
       <p style="font-size:12px;color:var(--text-warm)">Toca <strong>JALAR</strong> cuando el marcador dorado cruce la zona verde.</p>
       <div class="fishing-track">
         <div id="fishing-zone" class="fishing-zone"></div>
         <div id="fishing-cursor" class="fishing-cursor"></div>
       </div>
       <div class="fishing-actions">
-        <button id="btn-fish-pull" class="btn btn-gold btn-lg">🎣 ¡Jalar Caña!</button>
+        <button id="btn-fish-pull" class="btn btn-gold btn-lg">¡Jalar Caña!</button>
         <button id="btn-fish-cancel" class="btn btn-ghost">Soltar</button>
       </div>
     </div>
@@ -193,7 +203,7 @@
   <div id="sailing-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sailing-card">
       <div class="sailing-sea">
-        <div id="sailing-ship" class="sailing-ship">⛵</div>
+        <div id="sailing-ship" class="sailing-ship" data-icon="sail_ship" data-size="44"></div>
       </div>
       <h3 id="sailing-title">Surcando el Egeo...</h3>
       <div class="progress-track"><div id="sailing-bar" class="progress-fill"></div></div>

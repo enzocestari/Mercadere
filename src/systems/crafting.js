@@ -22,7 +22,32 @@ export class CraftingSystem {
     if (recipe.output.type === 'armor') {
       return state.unlockedArmors.includes(recipe.output.id);
     }
+    if (recipe.output.type === 'amulet') {
+      return state.unlockedAmulets.includes(recipe.output.id);
+    }
     return false;
+  }
+
+  // Matches player-placed items in the interactive Workbench slots (order-independent, like Minecraft shapeless crafting!)
+  matchWorkbenchSlots(slots) {
+    const placed = {};
+    for (const s of slots) {
+      if (s && s.id && s.qty > 0) {
+        placed[s.id] = (placed[s.id] || 0) + s.qty;
+      }
+    }
+    const placedKeys = Object.keys(placed);
+    if (placedKeys.length === 0) return null;
+
+    // 1. Exact ingredient set match (checks if quantities meet or exceed recipe inputs)
+    for (const r of GameData.recipes) {
+      if (r.inputs.length !== placedKeys.length) continue;
+      const sameItems = r.inputs.every((inp) => placed[inp.id] !== undefined);
+      if (!sameItems) continue;
+      const enoughQty = r.inputs.every((inp) => placed[inp.id] >= inp.qty);
+      return { recipe: r, enoughQty };
+    }
+    return null;
   }
 
   canCraft(recipeId) {
@@ -57,23 +82,26 @@ export class CraftingSystem {
     if (r.output.type === 'item') {
       addItem(r.output.id, r.output.qty || 1);
       const item = GameData.itemMap[r.output.id];
-      message = `⚒️ Crafteaste ×${r.output.qty || 1} ${item.icon} ${item.name}`;
+      message = `Forjaste ×${r.output.qty || 1} ${item.name}`;
     } else if (r.output.type === 'weapon') {
-      if (!state.unlockedWeapons.includes(r.output.id)) {
-        state.unlockedWeapons.push(r.output.id);
-      }
+      if (!state.unlockedWeapons.includes(r.output.id)) state.unlockedWeapons.push(r.output.id);
       state.equipment.weapon = r.output.id;
       const w = GameData.weapons[r.output.id];
-      message = `⚔️ ¡Forjaste y equipaste ${w.name}!`;
+      message = `¡Forjaste y equipaste ${w.name}!`;
     } else if (r.output.type === 'armor') {
-      if (!state.unlockedArmors.includes(r.output.id)) {
-        state.unlockedArmors.push(r.output.id);
-      }
+      if (!state.unlockedArmors.includes(r.output.id)) state.unlockedArmors.push(r.output.id);
       state.equipment.armor = r.output.id;
       const a = GameData.armors[r.output.id];
       const stats = getPlayerStats();
       state.hp = Math.min(stats.maxHp, state.hp + (a.bonusHp || 0));
-      message = `🛡️ ¡Forjaste y equipaste ${a.name}!`;
+      message = `¡Forjaste y equipaste ${a.name}!`;
+    } else if (r.output.type === 'amulet') {
+      if (!state.unlockedAmulets.includes(r.output.id)) state.unlockedAmulets.push(r.output.id);
+      state.equipment.amulet = r.output.id;
+      const am = GameData.amulets[r.output.id];
+      const stats = getPlayerStats();
+      state.hp = Math.min(stats.maxHp, state.hp + (am.bonusHp || 0));
+      message = `¡Forjaste y equipaste ${am.name}!`;
     }
 
     state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
@@ -87,7 +115,7 @@ export class CraftingSystem {
     bus.emit('state_changed');
     if (leveled) bus.emit('level_up', { level: state.level });
 
-    return { ok: true, message, xpGain };
+    return { ok: true, message, xpGain, recipe: r };
   }
 
   equipWeapon(weaponId) {
@@ -102,6 +130,17 @@ export class CraftingSystem {
   equipArmor(armorId) {
     if (!state.unlockedArmors.includes(armorId)) return false;
     state.equipment.armor = armorId;
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, state.hp);
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
+  }
+
+  equipAmulet(amuletId) {
+    if (!state.unlockedAmulets.includes(amuletId)) return false;
+    state.equipment.amulet = amuletId;
     const stats = getPlayerStats();
     state.hp = Math.min(stats.maxHp, state.hp);
     audio.playCraft();

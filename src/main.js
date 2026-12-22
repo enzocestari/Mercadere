@@ -6,6 +6,7 @@ import { building } from './systems/building.js';
 import { WorldSystem } from './systems/world.js';
 import { GameRenderer } from './render/renderer.js';
 import { UIController } from './ui/uiManager.js';
+import { mountStaticIcons } from './ui/icons.js';
 
 // Limpieza preventiva de Service Workers viejos durante desarrollo
 if ('serviceWorker' in navigator) {
@@ -20,6 +21,7 @@ if ('caches' in window) {
 }
 
 function boot() {
+  mountStaticIcons();
   loadGame();
   economy.init();
 

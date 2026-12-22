@@ -243,7 +243,7 @@ export class BuildingSystem {
         construction.storedLoot[itemId] -= added;
         if (construction.storedLoot[itemId] <= 0) delete construction.storedLoot[itemId];
         const item = GameData.itemMap[itemId];
-        world.addFloatingText(construction.x, construction.y - 42 - totalAdded * 14, `+${added} ${item.icon} ${item.name}`, '#56c286');
+        world.addFloatingText(construction.x, construction.y - 42 - totalAdded * 14, `+${added} ${item.name}`, '#56c286');
         totalAdded += added;
       }
     }
