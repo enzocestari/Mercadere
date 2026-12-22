@@ -1,0 +1,183 @@
+import { audio } from './audio.js';
+
+export class InputManager {
+  constructor(canvas, callbacks) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+    this.keys = {};
+    this.joyVec = { x: 0, y: 0 };
+    this.joyTouchId = null;
+    this.mouseJoyActive = false;
+    this.joyCenter = { x: 0, y: 0 };
+    this.maxR = 34;
+
+    this.pointerScreen = { x: window.innerWidth / 2, y: window.innerHeight / 2, active: false };
+    this.bindJoystick();
+    this.bindKeyboard();
+    this.bindCanvasPointer();
+  }
+
+  getMoveVector() {
+    const kbX = (this.keys['d'] || this.keys['arrowright'] ? 1 : 0) - (this.keys['a'] || this.keys['arrowleft'] ? 1 : 0);
+    const kbY = (this.keys['s'] || this.keys['arrowdown'] ? 1 : 0) - (this.keys['w'] || this.keys['arrowup'] ? 1 : 0);
+    const joyOn = this.joyTouchId !== null || this.mouseJoyActive;
+    return {
+      x: joyOn ? this.joyVec.x : kbX,
+      y: joyOn ? this.joyVec.y : kbY,
+      manual: joyOn || kbX !== 0 || kbY !== 0
+    };
+  }
+
+  bindJoystick() {
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    if (!joyZone || !joyKnob) return;
+
+    const updateCenter = () => {
+      const rect = joyZone.getBoundingClientRect();
+      this.joyCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    };
+
+    const moveJoy = (clientX, clientY) => {
+      const dx = clientX - this.joyCenter.x;
+      const dy = clientY - this.joyCenter.y;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(dist, this.maxR);
+      const angle = Math.atan2(dy, dx);
+      const kx = Math.cos(angle) * clamped;
+      const ky = Math.sin(angle) * clamped;
+      joyKnob.style.transform = `translate(${kx}px, ${ky}px)`;
+      this.joyVec.x = kx / this.maxR;
+      this.joyVec.y = ky / this.maxR;
+    };
+
+    const endJoy = () => {
+      this.joyTouchId = null;
+      this.mouseJoyActive = false;
+      this.joyVec.x = 0;
+      this.joyVec.y = 0;
+      joyKnob.style.transform = 'translate(0px, 0px)';
+    };
+
+    joyZone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      audio.unlock();
+      if (this.joyTouchId !== null) return;
+      const t = e.changedTouches[0];
+      this.joyTouchId = t.identifier;
+      updateCenter();
+      moveJoy(t.clientX, t.clientY);
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === this.joyTouchId) {
+          moveJoy(t.clientX, t.clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const handleTouchEnd = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === this.joyTouchId) {
+          endJoy();
+          break;
+        }
+      }
+    };
+    joyZone.addEventListener('touchend', handleTouchEnd);
+    joyZone.addEventListener('touchcancel', handleTouchEnd);
+
+    joyZone.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      audio.unlock();
+      this.mouseJoyActive = true;
+      updateCenter();
+      moveJoy(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (this.mouseJoyActive) moveJoy(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => {
+      if (this.mouseJoyActive) endJoy();
+    });
+  }
+
+  bindKeyboard() {
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      this.keys[k] = true;
+
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+
+      if (k === 'escape') {
+        this.callbacks.onEscape?.();
+        return;
+      }
+
+      if (this.callbacks.isBlocked?.()) return;
+
+      if (e.code === 'Space' || k === 'e') {
+        e.preventDefault();
+        audio.unlock();
+        this.callbacks.onPrimaryAction?.();
+      } else if (k === '1') {
+        this.callbacks.onUsePotion?.();
+      } else if (k === '2' || k === 'r') {
+        this.callbacks.onWhirlwind?.();
+      } else if (k === 'm') {
+        this.callbacks.onOpenModal?.('market');
+      } else if (k === 'f') {
+        this.callbacks.onOpenModal?.('craft');
+      } else if (k === 'b') {
+        this.callbacks.onOpenModal?.('build');
+      } else if (k === 'c' || k === 'i') {
+        this.callbacks.onOpenModal?.('character');
+      } else if (k === 'n') {
+        this.callbacks.onOpenModal?.('map');
+      } else if (k === 'q') {
+        this.callbacks.onOpenModal?.('quests');
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys[e.key.toLowerCase()] = false;
+    });
+
+    window.addEventListener('blur', () => {
+      this.keys = {};
+    });
+  }
+
+  bindCanvasPointer() {
+    this.canvas.addEventListener('mousemove', (e) => {
+      this.pointerScreen.x = e.clientX;
+      this.pointerScreen.y = e.clientY;
+      this.pointerScreen.active = true;
+      this.callbacks.onCanvasHover?.(e.clientX, e.clientY);
+    });
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      audio.unlock();
+      if (this.callbacks.isBlocked?.()) return;
+      this.pointerScreen.x = e.clientX;
+      this.pointerScreen.y = e.clientY;
+      this.pointerScreen.active = true;
+      this.callbacks.onCanvasTap?.(e.clientX, e.clientY);
+    });
+
+    this.canvas.addEventListener('touchstart', (e) => {
+      if (this.callbacks.isBlocked?.()) return;
+      audio.unlock();
+      const t = e.changedTouches[0];
+      if (!t) return;
+      this.pointerScreen.x = t.clientX;
+      this.pointerScreen.y = t.clientY;
+      this.pointerScreen.active = true;
+      this.callbacks.onCanvasTap?.(t.clientX, t.clientY);
+    }, { passive: true });
+  }
+}

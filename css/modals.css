@@ -1,0 +1,426 @@
+/* ==========================================================================
+   Mercadere — Ornate Stone & Bronze Modals, Market, Crafting & RPG Panels
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 6, 5, 0.76);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 12px;
+}
+
+.modal-sheet {
+  width: min(840px, 96vw);
+  max-height: 88vh;
+  background: var(--surface-panel);
+  border: 1.5px solid var(--border-bronze-strong);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-panel);
+  animation: modalFadeIn 0.18s ease-out;
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-header {
+  flex-shrink: 0;
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-bronze);
+  background: linear-gradient(180deg, rgba(64, 48, 30, 0.55), rgba(28, 22, 16, 0.72));
+}
+
+.modal-header h2 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 0.05em;
+  color: var(--gold);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+
+.close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-bronze);
+  background: rgba(255, 236, 198, 0.08);
+  color: var(--text-parchment);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.close-btn:hover {
+  border-color: var(--gold);
+  background: rgba(212, 56, 44, 0.28);
+}
+
+.modal-tabs {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(12, 10, 8, 0.58);
+}
+
+.modal-tabs:empty {
+  display: none;
+}
+
+.tab-btn {
+  flex-shrink: 0;
+  background: rgba(255, 240, 210, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.tab-btn:hover {
+  color: var(--text-parchment);
+  border-color: var(--border-bronze);
+}
+
+.tab-btn.active {
+  background: linear-gradient(180deg, rgba(182, 131, 60, 0.36), rgba(110, 74, 28, 0.44));
+  border-color: var(--bronze-light);
+  color: #fff6e0;
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  touch-action: pan-y;
+}
+
+/* Section Headers inside Modals */
+.section-heading {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bronze-light);
+  padding: 4px 2px 2px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Cards */
+.card {
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.14s ease;
+}
+
+.card:hover {
+  border-color: var(--border-bronze);
+}
+
+.card.highlight-card {
+  border-color: var(--border-bronze);
+  background: linear-gradient(135deg, rgba(72, 54, 34, 0.5), rgba(28, 22, 16, 0.92));
+}
+
+.card-info {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 185px;
+}
+
+.card-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+  flex-shrink: 0;
+}
+
+.card-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text-parchment);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.card-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.card-sub strong {
+  color: var(--text-warm);
+}
+
+.card-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Market Sparklines */
+.sparkline-wrap {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin-right: 4px;
+}
+
+/* Ingredient Chips (Crafting & Building) */
+.mat-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.mat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.38);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-warm);
+}
+
+.mat-chip.ok {
+  border-color: rgba(86, 194, 134, 0.45);
+  color: #8ee4b5;
+}
+
+.mat-chip.missing {
+  border-color: rgba(239, 83, 71, 0.45);
+  color: #ffa199;
+}
+
+/* Character Sheet Grid */
+.rpg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.stat-panel {
+  background: var(--surface-card);
+  border: 1px solid var(--border-bronze);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.stat-line:last-child {
+  border-bottom: none;
+}
+
+.stat-line strong {
+  color: var(--gold);
+}
+
+/* Aegean Nautical Map */
+.sea-map {
+  position: relative;
+  width: 100%;
+  height: 215px;
+  border-radius: var(--radius-md);
+  background:
+    radial-gradient(circle at 30% 35%, rgba(65, 165, 195, 0.45), transparent 55%),
+    radial-gradient(circle at 75% 65%, rgba(28, 120, 152, 0.5), transparent 55%),
+    linear-gradient(160deg, #10425c 0%, #0a293d 65%, #071d2c 100%);
+  border: 2px solid var(--border-bronze);
+  overflow: hidden;
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.55);
+}
+
+.sea-map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: rgba(20, 16, 12, 0.92);
+  border: 1.5px solid var(--bronze-mid);
+  border-radius: var(--radius-sm);
+  padding: 5px 9px;
+  font-size: 11px;
+  color: var(--text-parchment);
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.map-node:hover {
+  transform: translate(-50%, -50%) scale(1.06);
+  border-color: var(--gold);
+}
+
+.map-node.current {
+  border-color: var(--gold);
+  box-shadow: var(--shadow-glow-gold);
+}
+
+/* Fishing & Sailing Overlays */
+.fishing-card,
+.sailing-card {
+  width: min(400px, 92vw);
+  background: var(--surface-panel);
+  border: 1.5px solid var(--border-bronze-strong);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-panel);
+}
+
+.fishing-card h3,
+.sailing-card h3 {
+  font-family: var(--font-display);
+  color: var(--gold);
+  letter-spacing: 0.04em;
+}
+
+.fishing-track {
+  position: relative;
+  height: 30px;
+  background: #14100d;
+  border-radius: 99px;
+  overflow: hidden;
+  border: 2px solid var(--bronze-mid);
+}
+
+.fishing-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(56, 161, 105, 0.65);
+  border-left: 2px solid #7ee2aa;
+  border-right: 2px solid #7ee2aa;
+}
+
+.fishing-cursor {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 10px;
+  background: var(--gold);
+  border-radius: 4px;
+  box-shadow: 0 0 12px var(--gold);
+}
+
+.fishing-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.sailing-sea {
+  position: relative;
+  height: 76px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, #1b6d94 0%, #0d3a54 100%);
+  border: 1px solid var(--border-bronze);
+  overflow: hidden;
+}
+
+.sailing-ship {
+  position: absolute;
+  left: 5%;
+  top: 18px;
+  font-size: 34px;
+  transition: left 0.1s linear;
+}
+
+.progress-track {
+  height: 10px;
+  background: #14100d;
+  border: 1px solid var(--border-subtle);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--aegean-bright), var(--gold));
+  transition: width 0.15s ease;
+}
+
+.sailing-log {
+  font-size: 12px;
+  color: var(--text-warm);
+  min-height: 32px;
+}
