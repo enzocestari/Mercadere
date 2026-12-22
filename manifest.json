@@ -1,0 +1,17 @@
+{
+  "name": "Archipiélago Mercante 2.5D",
+  "short_name": "Archipiélago",
+  "description": "Juego móvil 2.5D de economía realista, recolección, pesca, cultivo y navegación.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
