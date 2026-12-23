@@ -1,0 +1,306 @@
+import { CONFIG } from '../config/constants.js';
+import { ITEMS_DATA } from '../data/items.js';
+import { RECIPES_DATA } from '../data/recipes.js';
+import { BUILDINGS_DATA } from '../data/buildings.js';
+import { ENEMIES_DATA } from '../data/enemies.js';
+import { ISLANDS_DATA } from '../data/islands.js';
+import { QUESTS_DATA } from '../data/quests.js';
+
+export const GameData = {
+  items: ITEMS_DATA.items,
+  itemMap: Object.fromEntries(ITEMS_DATA.items.map((i) => [i.id, i])),
+  weapons: ITEMS_DATA.weapons,
+  armors: ITEMS_DATA.armors,
+  amulets: ITEMS_DATA.amulets,
+  tools: ITEMS_DATA.tools,
+  shipUpgrades: ITEMS_DATA.shipUpgrades,
+  recipes: RECIPES_DATA,
+  recipeMap: Object.fromEntries(RECIPES_DATA.map((r) => [r.id, r])),
+  buildings: BUILDINGS_DATA,
+  buildingMap: Object.fromEntries(BUILDINGS_DATA.map((b) => [b.id, b])),
+  enemies: ENEMIES_DATA,
+  islands: ISLANDS_DATA,
+  islandMap: Object.fromEntries(ISLANDS_DATA.map((i) => [i.id, i])),
+  quests: QUESTS_DATA
+};
+
+export function createInitialState() {
+  return {
+    gold: 180,
+    day: 1,
+    timeOfDay: 0.28,
+    hp: CONFIG.PLAYER.BASE_HP,
+    energy: CONFIG.PLAYER.BASE_ENERGY,
+    xp: 0,
+    level: 1,
+    attrPoints: 0,
+    attributes: {
+      str: 1,
+      vit: 1,
+      trade: 1
+    },
+    equipment: {
+      weapon: 'espada_bronce',
+      armor: 'tunica_viajero',
+      amulet: 'none'
+    },
+    unlockedWeapons: ['espada_bronce'],
+    unlockedArmors: ['tunica_viajero'],
+    unlockedAmulets: ['none'],
+    currentIslandId: 'isla_verde',
+    visitedIslands: ['isla_verde'],
+    activeSeedId: 'semilla_trigo',
+    inventory: {
+      semilla_trigo: 4,
+      pocion_ambrosia: 2,
+      roble: 6,
+      piedra: 5,
+      cobre: 3,
+      trigo: 2
+    },
+    tools: {
+      axe: 1,
+      pickaxe: 1,
+      rod: 1,
+      hoe: 1
+    },
+    ship: {
+      hull: 1,
+      sails: 1
+    },
+    farms: {},
+    constructions: {},
+    questsClaimed: [],
+    stats: {
+      earnedGold: 0,
+      gatheredByCat: { wood: 0, ore: 0, fish: 0, crop: 0, monster: 0 },
+      gatheredByItem: {},
+      kills: 0,
+      itemsCrafted: 0,
+      buildingsBuilt: 0,
+      trips: 0
+    },
+    economy: null,
+    soundEnabled: true
+  };
+}
+
+export let state = createInitialState();
+
+function hydrateState(parsed) {
+  const base = createInitialState();
+  const merged = {
+    ...base,
+    ...parsed,
+    attributes: { ...base.attributes, ...(parsed.attributes || {}) },
+    equipment: { ...base.equipment, ...(parsed.equipment || {}) },
+    unlockedWeapons: Array.isArray(parsed.unlockedWeapons) && parsed.unlockedWeapons.length > 0
+      ? parsed.unlockedWeapons
+      : base.unlockedWeapons,
+    unlockedArmors: Array.isArray(parsed.unlockedArmors) && parsed.unlockedArmors.length > 0
+      ? parsed.unlockedArmors
+      : base.unlockedArmors,
+    unlockedAmulets: Array.isArray(parsed.unlockedAmulets) && parsed.unlockedAmulets.length > 0
+      ? parsed.unlockedAmulets
+      : base.unlockedAmulets,
+    tools: { ...base.tools, ...(parsed.tools || {}) },
+    ship: { ...base.ship, ...(parsed.ship || {}) },
+    inventory: { ...(parsed.inventory || base.inventory) },
+    farms: { ...(parsed.farms || {}) },
+    constructions: { ...(parsed.constructions || {}) },
+    questsClaimed: Array.isArray(parsed.questsClaimed) ? parsed.questsClaimed : [],
+    visitedIslands: Array.isArray(parsed.visitedIslands) ? parsed.visitedIslands : base.visitedIslands,
+    stats: {
+      ...base.stats,
+      ...(parsed.stats || {}),
+      gatheredByCat: { ...base.stats.gatheredByCat, ...(parsed.stats?.gatheredByCat || {}) },
+      gatheredByItem: { ...(parsed.stats?.gatheredByItem || {}) }
+    }
+  };
+  if (!GameData.weapons[merged.equipment.weapon]) merged.equipment.weapon = 'espada_bronce';
+  if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'tunica_viajero';
+  if (!GameData.amulets[merged.equipment.amulet]) merged.equipment.amulet = 'none';
+  if (!GameData.islandMap[merged.currentIslandId]) merged.currentIslandId = 'isla_verde';
+  return merged;
+}
+
+export function getAllConstructions() {
+  return Object.values(state.constructions).flat();
+}
+
+export function getIslandConstructions(islandId = state.currentIslandId) {
+  if (!state.constructions[islandId]) state.constructions[islandId] = [];
+  return state.constructions[islandId];
+}
+
+export function getPlayerStats() {
+  const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.espada_bronce;
+  const armor = GameData.armors[state.equipment.armor] || GameData.armors.tunica_viajero;
+  const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
+  const { str, vit, trade } = state.attributes;
+
+  const maxHp = CONFIG.PLAYER.BASE_HP + (state.level - 1) * 14 + (vit - 1) * 18 + (armor.bonusHp || 0) + (amulet.bonusHp || 0);
+  const maxEnergy = CONFIG.PLAYER.BASE_ENERGY + (state.level - 1) * 8 + (trade - 1) * 12;
+  const atk = CONFIG.PLAYER.BASE_ATK + (state.level - 1) * 2 + (str - 1) * 4 + (weapon.atk || 0) + (amulet.atk || 0);
+  const def = CONFIG.PLAYER.BASE_DEF + Math.floor((state.level - 1) * 0.8) + (vit - 1) * 2 + (armor.def || 0) + (amulet.def || 0);
+  const critChance = Math.min(0.68, (weapon.crit || 0.08) + (str - 1) * 0.015);
+  const tradeBonus = 1 + (trade - 1) * 0.04 + (amulet.tradePct || 0) / 100;
+  const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(45, (state.level - 1) * 3);
+
+  let craftBonusPct = 0;
+  for (const c of getAllConstructions()) {
+    const defB = GameData.buildingMap[c.type];
+    if (defB?.craftBonusPct) craftBonusPct += defB.craftBonusPct * (c.level || 1);
+  }
+
+  return { maxHp, maxEnergy, atk, def, critChance, tradeBonus, speed, weapon, armor, amulet, craftBonusPct };
+}
+
+export function getCargoUsed() {
+  return Object.values(state.inventory).reduce((sum, qty) => sum + (qty > 0 ? qty : 0), 0);
+}
+
+export function getMaxCargo() {
+  const hullTier = GameData.shipUpgrades.hull?.[state.ship.hull - 1];
+  const baseCargo = hullTier ? hullTier.cargo : 30;
+  let warehouseBonus = 0;
+  for (const c of getAllConstructions()) {
+    const def = GameData.buildingMap[c.type];
+    if (def?.cargoBonus) warehouseBonus += def.cargoBonus * (c.level || 1);
+  }
+  return baseCargo + warehouseBonus;
+}
+
+export function hasMaterials(reqs = []) {
+  for (const r of reqs) {
+    if ((state.inventory[r.id] || 0) < r.qty) return false;
+  }
+  return true;
+}
+
+export function consumeMaterials(reqs = []) {
+  if (!hasMaterials(reqs)) return false;
+  for (const r of reqs) {
+    removeItem(r.id, r.qty);
+  }
+  return true;
+}
+
+export function addItem(itemId, qty = 1) {
+  const free = getMaxCargo() - getCargoUsed();
+  const toAdd = Math.min(qty, free);
+  if (toAdd <= 0) return 0;
+  state.inventory[itemId] = (state.inventory[itemId] || 0) + toAdd;
+  return toAdd;
+}
+
+export function removeItem(itemId, qty = 1) {
+  const have = state.inventory[itemId] || 0;
+  if (have < qty) return false;
+  state.inventory[itemId] = have - qty;
+  if (state.inventory[itemId] <= 0) delete state.inventory[itemId];
+  return true;
+}
+
+export function recordGathered(itemId, qty) {
+  const item = GameData.itemMap[itemId];
+  if (!item || qty <= 0) return;
+  state.stats.gatheredByCat[item.category] = (state.stats.gatheredByCat[item.category] || 0) + qty;
+  state.stats.gatheredByItem[itemId] = (state.stats.gatheredByItem[itemId] || 0) + qty;
+}
+
+export function addXP(amount) {
+  state.xp += Math.round(amount);
+  let needed = state.level * 120;
+  let leveledUp = false;
+  while (state.xp >= needed) {
+    state.xp -= needed;
+    state.level++;
+    state.attrPoints += 2;
+    const stats = getPlayerStats();
+    state.hp = stats.maxHp;
+    state.energy = stats.maxEnergy;
+    needed = state.level * 120;
+    leveledUp = true;
+  }
+  return leveledUp;
+}
+
+export function allocateAttribute(attrKey) {
+  if (state.attrPoints <= 0) return false;
+  if (!Object.prototype.hasOwnProperty.call(state.attributes, attrKey)) return false;
+  state.attributes[attrKey]++;
+  state.attrPoints--;
+  const stats = getPlayerStats();
+  if (attrKey === 'vit') state.hp = Math.min(stats.maxHp, state.hp + 18);
+  if (attrKey === 'trade') state.energy = Math.min(stats.maxEnergy, state.energy + 12);
+  saveGame();
+  return true;
+}
+
+export function useConsumable(itemId) {
+  const item = GameData.itemMap[itemId];
+  if (!item || item.category !== 'consumable') return null;
+  if (!removeItem(itemId, 1)) return null;
+  const stats = getPlayerStats();
+  const hpBefore = state.hp;
+  const enBefore = state.energy;
+  if (item.healHp) state.hp = Math.min(stats.maxHp, state.hp + item.healHp);
+  if (item.healEnergy) state.energy = Math.min(stats.maxEnergy, state.energy + item.healEnergy);
+  saveGame();
+  return {
+    item,
+    hpGained: Math.round(state.hp - hpBefore),
+    enGained: Math.round(state.energy - enBefore)
+  };
+}
+
+export function getRankTitle() {
+  const ranks = [
+    'Viajero del Ágora',
+    'Mercader del Egeo',
+    'Hoplita Comerciante',
+    'Arconte Constructor',
+    'Estratego de los Mares',
+    'Campeón del Olimpo'
+  ];
+  return ranks[Math.min(ranks.length - 1, Math.floor((state.level - 1) / 2))];
+}
+
+export function saveGame() {
+  try {
+    localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.warn('No se pudo guardar:', e);
+  }
+}
+
+export function loadGame() {
+  try {
+    const raw = localStorage.getItem(CONFIG.SAVE_KEY);
+    if (!raw) return false;
+    state = hydrateState(JSON.parse(raw));
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, Math.max(1, state.hp || stats.maxHp));
+    state.energy = Math.min(stats.maxEnergy, Math.max(0, state.energy ?? stats.maxEnergy));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resetGame() {
+  localStorage.removeItem(CONFIG.SAVE_KEY);
+  state = createInitialState();
+}
+
+export function exportSaveJSON() {
+  return JSON.stringify(state, null, 2);
+}
+
+export function importSaveJSON(jsonStr) {
+  const parsed = JSON.parse(jsonStr);
+  if (typeof parsed.gold !== 'number') throw new Error('Archivo de guardado inválido');
+  state = hydrateState(parsed);
+  saveGame();
+}

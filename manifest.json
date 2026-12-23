@@ -1,12 +1,12 @@
 {
-  "name": "Archipiélago Mercante 2.5D",
-  "short_name": "Archipiélago",
-  "description": "Juego móvil 2.5D de economía realista, recolección, pesca, cultivo y navegación.",
+  "name": "Mercadere — Crónicas del Egeo ARPG",
+  "short_name": "Mercadere",
+  "description": "ARPG clásico vista aérea de comercio dinámico, crafteo, combate mítico y construcción de imperios insulares.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#14110e",
+  "theme_color": "#1c1610",
   "icons": [
     {
       "src": "./assets/icon.svg",

@@ -1,0 +1,720 @@
+import { CONFIG } from '../config/constants.js';
+import {
+  GameData,
+  state,
+  getPlayerStats,
+  getIslandConstructions,
+  addItem,
+  removeItem,
+  recordGathered,
+  addXP,
+  saveGame
+} from '../core/state.js';
+import { audio } from '../core/audio.js';
+import { bus } from '../core/eventBus.js';
+import { combat } from './combat.js';
+import { building } from './building.js';
+import { isPointInsideIsland } from '../render/textures.js';
+
+export class WorldSystem {
+  constructor(renderer) {
+    this.renderer = renderer;
+    this.island = null;
+    this.nodes = [];
+    this.particles = [];
+    this.ambientMotes = [];
+    this.floatingTexts = [];
+    this.slashEffects = [];
+    this.nearestTarget = null;
+    this.moveTarget = null;
+    this.healTick = 0;
+
+    this.player = {
+      x: 800,
+      y: 635,
+      angle: Math.PI / 2,
+      facing: 1,
+      moving: false,
+      walkCycle: 0,
+      swingTimer: 0,
+      swingType: 'sword',
+      swingIcon: '⚔️',
+      hitFlash: 0
+    };
+  }
+
+  loadIsland(islandId) {
+    const isl = GameData.islandMap[islandId] || GameData.islands[0];
+    this.island = isl;
+    state.currentIslandId = isl.id;
+    if (!state.visitedIslands.includes(isl.id)) {
+      state.visitedIslands.push(isl.id);
+    }
+
+    this.player.x = isl.spawn.x;
+    this.player.y = isl.spawn.y;
+    this.clearMoveTarget();
+    this.particles = [];
+    this.floatingTexts = [];
+    this.slashEffects = [];
+    this.generateNodes(isl);
+    this.generateAmbientMotes(isl);
+    combat.spawnIslandEnemies(isl);
+    this.renderer.prepareIsland(isl);
+    this.renderer.snapCameraTo(this.player.x, this.player.y);
+    saveGame();
+    bus.emit('state_changed');
+  }
+
+  generateAmbientMotes(isl) {
+    this.ambientMotes = [];
+    for (let i = 0; i < 36; i++) {
+      this.ambientMotes.push({
+        x: 180 + Math.random() * (isl.size.w - 360),
+        y: 180 + Math.random() * (isl.size.h - 360),
+        phase: Math.random() * Math.PI * 2,
+        speed: 8 + Math.random() * 14,
+        size: 1.5 + Math.random() * 2.2
+      });
+    }
+  }
+
+  generateNodes(isl) {
+    this.nodes = [];
+    let seed = isl.id.split('').reduce((a, c) => a + c.charCodeAt(0) * 13, 17);
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    const placeNode = (kind, itemId) => {
+      const item = GameData.itemMap[itemId];
+      for (let tries = 0; tries < 55; tries++) {
+        const x = 195 + rand() * (isl.size.w - 390);
+        const y = 195 + rand() * (isl.size.h - 390);
+        if (this.isBlockedForSpawn(x, y, isl)) continue;
+        this.nodes.push({
+          kind,
+          item: itemId,
+          tier: item ? item.tier : 1,
+          x,
+          y,
+          radius: kind === 'tree' ? 18 : 20,
+          variant: Math.floor(rand() * 3),
+          hp: 2 + (item ? item.tier : 1),
+          maxHp: 2 + (item ? item.tier : 1),
+          hitFlash: 0,
+          depleted: false,
+          respawnTimer: 0
+        });
+        return;
+      }
+    };
+
+    for (const t of isl.resources.trees) {
+      for (let i = 0; i < t.count; i++) placeNode('tree', t.item);
+    }
+    for (const r of isl.resources.rocks) {
+      for (let i = 0; i < r.count; i++) placeNode('rock', r.item);
+    }
+  }
+
+  isBlockedForSpawn(x, y, isl) {
+    if (!isPointInsideIsland(x, y, isl, 178)) return true;
+    const tc = isl.townCenter || { x: 800, y: 520 };
+    if (Math.hypot(x - tc.x, y - tc.y) < 300) return true;
+    // Camino hacia el muelle
+    if (x > 690 && x < 910 && y > 540) return true;
+    // Parcelas base
+    for (const fp of isl.farmPlots) {
+      if (Math.hypot(x - fp.x, y - fp.y) < 75) return true;
+    }
+    // Ruinas
+    for (const r of isl.ruins || []) {
+      if (Math.hypot(x - r.x, y - r.y) < 95) return true;
+    }
+    // Construcciones ya hechas
+    for (const c of getIslandConstructions(isl.id)) {
+      if (Math.hypot(x - c.x, y - c.y) < 88) return true;
+    }
+    // Otros nodos
+    for (const n of this.nodes) {
+      if (Math.hypot(n.x - x, n.y - y) < 72) return true;
+    }
+    return false;
+  }
+
+  setMoveTarget(worldX, worldY) {
+    if (!this.island) return;
+    // ¿Tocó un enemigo cercano? Atacar o acercarse a él
+    const tappedEnemy = combat.findNearestEnemy(worldX, worldY, 44);
+    if (tappedEnemy) {
+      const dist = Math.hypot(tappedEnemy.x - this.player.x, tappedEnemy.y - this.player.y);
+      if (dist <= CONFIG.PLAYER.MELEE_RANGE + tappedEnemy.radius) {
+        combat.performMeleeAttack(this, tappedEnemy);
+        this.clearMoveTarget();
+        return;
+      }
+      this.moveTarget = { x: tappedEnemy.x, y: tappedEnemy.y, ripple: 1.0, enemyRef: tappedEnemy };
+      return;
+    }
+
+    this.moveTarget = {
+      x: Math.max(150, Math.min(this.island.size.w - 150, worldX)),
+      y: Math.max(150, Math.min(this.island.size.h - 140, worldY)),
+      ripple: 1.0,
+      enemyRef: null
+    };
+  }
+
+  clearMoveTarget() {
+    this.moveTarget = null;
+  }
+
+  update(dt, input, paused = false) {
+    const p = this.player;
+    const stats = getPlayerStats();
+
+    if (p.swingTimer > 0) p.swingTimer = Math.max(0, p.swingTimer - dt);
+    if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+
+    if (!paused && this.island) {
+      let vx = 0;
+      let vy = 0;
+
+      if (input.manual) {
+        this.clearMoveTarget();
+        const mag = Math.hypot(input.x, input.y);
+        if (mag > 0.08) {
+          vx = input.x / Math.max(1, mag);
+          vy = input.y / Math.max(1, mag);
+        }
+      } else if (this.moveTarget) {
+        if (this.moveTarget.enemyRef) {
+          if (this.moveTarget.enemyRef.dead) {
+            this.clearMoveTarget();
+          } else {
+            this.moveTarget.x = this.moveTarget.enemyRef.x;
+            this.moveTarget.y = this.moveTarget.enemyRef.y;
+          }
+        }
+        if (this.moveTarget) {
+          const dx = this.moveTarget.x - p.x;
+          const dy = this.moveTarget.y - p.y;
+          const dist = Math.hypot(dx, dy);
+          const stopDist = this.moveTarget.enemyRef ? CONFIG.PLAYER.MELEE_RANGE - 10 : 12;
+          if (dist <= stopDist) {
+            if (this.moveTarget.enemyRef) {
+              combat.performMeleeAttack(this, this.moveTarget.enemyRef);
+            }
+            this.clearMoveTarget();
+          } else {
+            vx = dx / dist;
+            vy = dy / dist;
+          }
+        }
+      }
+
+      if (this.moveTarget && this.moveTarget.ripple > 0) {
+        this.moveTarget.ripple = Math.max(0, this.moveTarget.ripple - dt * 1.4);
+      }
+
+      if (vx !== 0 || vy !== 0) {
+        const nextX = p.x + vx * stats.speed * dt;
+        const nextY = p.y + vy * stats.speed * dt;
+        const prevX = p.x;
+        const prevY = p.y;
+
+        if (!this.collidesPoint(nextX, p.y)) p.x = nextX;
+        if (!this.collidesPoint(p.x, nextY)) p.y = nextY;
+
+        p.angle = Math.atan2(vy, vx);
+        if (Math.abs(vx) > 0.1) p.facing = vx > 0 ? 1 : -1;
+        p.moving = Math.hypot(p.x - prevX, p.y - prevY) > 0.2;
+        if (p.moving) {
+          p.walkCycle += dt;
+          if (Math.random() < dt * 7) {
+            this.particles.push({
+              x: p.x + (Math.random() - 0.5) * 10,
+              y: p.y + 4,
+              vx: -vx * 18 + (Math.random() - 0.5) * 14,
+              vy: -10 - Math.random() * 14,
+              size: 2.5 + Math.random() * 2,
+              color: 'rgba(215, 195, 155, 0.7)',
+              life: 0.45,
+              gravity: 25
+            });
+          }
+        }
+      } else {
+        p.moving = false;
+      }
+
+      // En modo construcción, si se mueve con joystick/teclado, acercar el fantasma
+      if (building.isBuildMode() && input.manual) {
+        building.updateGhost(
+          this,
+          p.x + Math.cos(p.angle) * 92,
+          p.y + Math.sin(p.angle) * 92
+        );
+      }
+
+      // Regeneración pasiva en Ágora o Templo de Asclepio
+      this.updatePassiveHealing(dt, stats);
+
+      // Ciclo día/noche
+      state.timeOfDay += dt * CONFIG.WORLD.DAY_CYCLE_SPEED;
+      if (state.timeOfDay >= 1) {
+        state.timeOfDay = 0.22;
+        bus.emit('day_rollover');
+      }
+    } else {
+      p.moving = false;
+    }
+
+    // Actualizar combate
+    combat.update(dt, this, paused);
+
+    // Actualizar nodos
+    for (const n of this.nodes) {
+      if (n.hitFlash > 0) n.hitFlash = Math.max(0, n.hitFlash - dt);
+      if (n.depleted) {
+        n.respawnTimer -= dt;
+        if (n.respawnTimer <= 0) {
+          n.depleted = false;
+          n.hp = n.maxHp;
+        }
+      }
+    }
+
+    // Motas atmosféricas (polvo dorado / luciérnagas nocturnas)
+    for (const m of this.ambientMotes) {
+      m.phase += dt * 1.4;
+      m.x += Math.cos(m.phase * 0.7) * m.speed * dt;
+      m.y += Math.sin(m.phase) * m.speed * 0.55 * dt;
+    }
+
+    // Partículas
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += (pt.gravity ?? 210) * dt;
+      pt.life -= dt * 1.75;
+      if (pt.life <= 0) this.particles.splice(i, 1);
+    }
+
+    // Textos flotantes
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.y -= 34 * dt;
+      ft.life -= dt * 0.85;
+      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+
+    // Efectos de tajo / torbellino
+    for (let i = this.slashEffects.length - 1; i >= 0; i--) {
+      const fx = this.slashEffects[i];
+      fx.life -= dt * (fx.kind === 'whirlwind' ? 2.6 : 4.6);
+      if (fx.life <= 0) this.slashEffects.splice(i, 1);
+    }
+
+    this.findNearestTarget();
+  }
+
+  updatePassiveHealing(dt, stats) {
+    const p = this.player;
+    const tc = this.island.townCenter || { x: 800, y: 520 };
+    let hpRate = 0;
+    let enRate = 0;
+
+    if (Math.hypot(p.x - tc.x, p.y - tc.y) < CONFIG.WORLD.TOWN_SAFE_RADIUS) {
+      hpRate += 2.5;
+      enRate += 1.4;
+    }
+
+    for (const c of getIslandConstructions(this.island.id)) {
+      if (c.type !== 'healing_shrine') continue;
+      if (Math.hypot(p.x - c.x, p.y - c.y) < CONFIG.PLAYER.SHRINE_HEAL_RADIUS) {
+        const def = GameData.buildingMap.healing_shrine;
+        hpRate += (def.healRate || 9) * (c.level || 1);
+        enRate += 5 * (c.level || 1);
+        if (Math.random() < dt * 6 && (state.hp < stats.maxHp || state.energy < stats.maxEnergy)) {
+          this.particles.push({
+            x: p.x + (Math.random() - 0.5) * 24,
+            y: p.y,
+            vx: 0,
+            vy: -42,
+            size: 3,
+            color: '#56c286',
+            life: 0.7,
+            gravity: -15
+          });
+        }
+      }
+    }
+
+    if (hpRate > 0 && state.hp < stats.maxHp) {
+      state.hp = Math.min(stats.maxHp, state.hp + hpRate * dt);
+    }
+    if (enRate > 0 && state.energy < stats.maxEnergy) {
+      state.energy = Math.min(stats.maxEnergy, state.energy + enRate * dt);
+    }
+  }
+
+  collidesPoint(x, y, isEnemy = false) {
+    const isl = this.island;
+    if (!isl) return true;
+
+    const dock = isl.buildings.find((b) => b.type === 'dock');
+    const onPier = !isEnemy && dock && x > dock.x + 22 && x < dock.x + dock.w - 22 && y >= dock.y && y <= dock.y + 130;
+    if (onPier) return false;
+
+    if (!isPointInsideIsland(x, y, isl, isEnemy ? 168 : 154)) return true;
+
+    for (const b of isl.buildings) {
+      if (b.type === 'dock') continue;
+      if (x > b.x - 10 && x < b.x + b.w + 10 && y > b.y + 12 && y < b.y + b.h + 10) return true;
+    }
+
+    for (const c of getIslandConstructions(isl.id)) {
+      const def = GameData.buildingMap[c.type];
+      if (!def || def.isFarmPlot) continue;
+      const hw = def.w / 2;
+      const hh = def.h / 2;
+      if (x > c.x - hw - 6 && x < c.x + hw + 6 && y > c.y - hh + 8 && y < c.y + hh + 4) return true;
+    }
+
+    for (const n of this.nodes) {
+      if (n.depleted) continue;
+      if (Math.hypot(x - n.x, y - n.y) < n.radius + 7) return true;
+    }
+
+    return false;
+  }
+
+  getAllFarmPlots() {
+    const plots = [];
+    if (!this.island) return plots;
+    this.island.farmPlots.forEach((fp, idx) => {
+      plots.push({ key: String(idx), x: fp.x, y: fp.y, isCustom: false });
+    });
+    for (const c of getIslandConstructions(this.island.id)) {
+      if (c.type === 'farm_terrace') {
+        plots.push({ key: `c_${c.uid}`, x: c.x, y: c.y, isCustom: true });
+      }
+    }
+    return plots;
+  }
+
+  findNearestTarget() {
+    if (!this.island) {
+      this.nearestTarget = null;
+      return;
+    }
+
+    const p = this.player;
+    const candidates = [];
+
+    // 1. Enemigos cercanos (prioridad de combate ARPG!)
+    const nearEnemy = combat.findNearestEnemy(p.x, p.y, CONFIG.PLAYER.MELEE_RANGE + 32);
+    if (nearEnemy) {
+      candidates.push({
+        priority: 1,
+        d: Math.hypot(nearEnemy.x - p.x, nearEnemy.y - p.y),
+        kind: 'enemy',
+        ref: nearEnemy,
+        x: nearEnemy.x,
+        y: nearEnemy.y,
+        iconKey: 'espada_bronce',
+        label: 'Atacar'
+      });
+    }
+
+    // 2. Edificios base de la isla
+    const bIconMap = { market: 'market_scales', craft: 'craft_anvil', guild: 'quest_scroll', dock: 'sail_ship' };
+    for (const b of this.island.buildings) {
+      const cx = b.x + b.w / 2;
+      const cy = b.type === 'dock' ? b.y + 52 : b.y + b.h;
+      const d = Math.hypot(cx - p.x, cy - p.y);
+      if (d < CONFIG.PLAYER.INTERACT_BUILDING_RANGE) {
+        const shortLabel = b.type === 'dock' ? 'Zarpar' : b.type === 'market' ? 'Mercado' : b.type === 'craft' ? 'Forja' : 'Gremio';
+        candidates.push({ priority: 2, d, kind: 'building', ref: b, x: cx, y: cy, iconKey: bIconMap[b.type] || 'build_temple', label: shortLabel });
+      }
+    }
+
+    // 3. Construcciones del jugador interactuables
+    for (const c of getIslandConstructions(this.island.id)) {
+      const def = GameData.buildingMap[c.type];
+      if (!def || def.isFarmPlot) continue;
+      const d = Math.hypot(c.x - p.x, c.y + def.h / 2 - p.y);
+      if (d < 88) {
+        const storedQty = Object.values(c.storedLoot || {}).reduce((s, v) => s + v, 0);
+        if (def.dailyYield) {
+          candidates.push({
+            priority: 2,
+            d,
+            kind: 'construction_collect',
+            ref: c,
+            x: c.x,
+            y: c.y,
+            iconKey: storedQty > 0 ? 'bag_cargo' : def.iconKey,
+            label: storedQty > 0 ? `Recoger (${storedQty})` : 'Taller'
+          });
+        } else if (def.interactAction) {
+          candidates.push({
+            priority: 2,
+            d,
+            kind: 'construction_open',
+            ref: c,
+            action: def.interactAction,
+            x: c.x,
+            y: c.y,
+            iconKey: def.iconKey,
+            label: def.name
+          });
+        }
+      }
+    }
+
+    // 4. Parcelas agrícolas (base + construidas)
+    const farmState = state.farms[this.island.id] || {};
+    for (const plot of this.getAllFarmPlots()) {
+      const d = Math.hypot(plot.x - p.x, plot.y - p.y);
+      if (d < CONFIG.PLAYER.INTERACT_FARM_RANGE) {
+        const crop = farmState[plot.key];
+        let label = 'Plantar';
+        let iconKey = 'semilla_trigo';
+        if (crop) {
+          const ready = (Date.now() - crop.plantedAt) / 1000 >= crop.growSeconds;
+          label = ready ? 'Cosechar' : 'Creciendo';
+          iconKey = ready ? 'trigo' : 'farm_terrace';
+        }
+        candidates.push({ priority: 2, d, kind: 'farm', plotKey: plot.key, x: plot.x, y: plot.y, iconKey, label });
+      }
+    }
+
+    // 5. Zonas de pesca
+    for (const spot of this.island.resources.fish) {
+      const d = Math.hypot(spot.x - p.x, spot.y - p.y);
+      if (d < CONFIG.PLAYER.INTERACT_FISH_RANGE) {
+        candidates.push({ priority: 2, d, kind: 'fish', ref: spot, x: spot.x, y: spot.y, iconKey: 'tool_rod', label: 'Pescar' });
+      }
+    }
+
+    // 6. Árboles y rocas
+    for (const n of this.nodes) {
+      if (n.depleted) continue;
+      const d = Math.hypot(n.x - p.x, n.y - p.y);
+      if (d < CONFIG.PLAYER.INTERACT_NODE_RANGE) {
+        candidates.push({
+          priority: 2,
+          d,
+          kind: n.kind,
+          ref: n,
+          x: n.x,
+          y: n.y,
+          iconKey: n.kind === 'tree' ? 'tool_axe' : 'tool_pickaxe',
+          label: n.kind === 'tree' ? 'Talar' : 'Picar'
+        });
+      }
+    }
+
+    candidates.sort((a, b) => (a.priority - b.priority) || (a.d - b.d));
+    this.nearestTarget = candidates[0] || null;
+  }
+
+  performAction() {
+    if (building.isBuildMode()) {
+      building.confirmPlacement(this);
+      return;
+    }
+
+    const t = this.nearestTarget;
+    if (!t) {
+      combat.performMeleeAttack(this, null);
+      return;
+    }
+
+    if (t.kind === 'enemy') {
+      combat.performMeleeAttack(this, t.ref);
+      return;
+    }
+
+    if (t.kind === 'building') {
+      const map = { market: 'market', craft: 'craft', guild: 'quests', dock: 'map' };
+      bus.emit('open_modal', map[t.ref.type] || 'market');
+      return;
+    }
+
+    if (t.kind === 'construction_open') {
+      bus.emit('open_modal', t.action);
+      return;
+    }
+
+    if (t.kind === 'construction_collect') {
+      building.collectProduction(this, t.ref);
+      return;
+    }
+
+    if (t.kind === 'fish') {
+      if (state.energy < CONFIG.PLAYER.FISH_ENERGY) return this.noEnergy();
+      audio.playSplash();
+      bus.emit('start_fishing', t.ref);
+      return;
+    }
+
+    if (t.kind === 'farm') {
+      this.handleFarm(t.plotKey, t.x, t.y);
+      return;
+    }
+
+    if (t.kind === 'tree' || t.kind === 'rock') {
+      this.handleGather(t.ref);
+    }
+  }
+
+  handleGather(node) {
+    if (state.energy < CONFIG.PLAYER.GATHER_ENERGY) return this.noEnergy();
+
+    const isTree = node.kind === 'tree';
+    const toolLevel = isTree ? state.tools.axe : state.tools.pickaxe;
+    if (toolLevel < node.tier) {
+      audio.playError();
+      this.addFloatingText(node.x, node.y - 38, `Requiere ${isTree ? 'Hacha' : 'Pico'} Nv.${node.tier}`, '#ff7b72');
+      return;
+    }
+
+    this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
+    this.player.facing = node.x >= this.player.x ? 1 : -1;
+    this.player.swingTimer = 0.24;
+    this.player.swingType = isTree ? 'axe' : 'pick';
+    state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
+
+    const strBonus = state.attributes.str >= 4 ? 1 : 0;
+    node.hp -= (toolLevel + strBonus);
+    node.hitFlash = 0.16;
+
+    if (isTree) audio.playChop();
+    else audio.playMine();
+
+    this.renderer.triggerShake(3.8);
+    const sparkColor = node.item === 'oro_mineral' ? '#f5c84c' : node.item === 'mitril' ? '#38bdf8' : isTree ? '#c4863b' : '#cbd5e1';
+    this.spawnParticles(node.x, node.y - 16, sparkColor, 10);
+
+    if (node.hp <= 0) {
+      node.depleted = true;
+      node.respawnTimer = 25;
+      const qty = 1 + (toolLevel >= 3 ? 1 : 0);
+      const added = addItem(node.item, qty);
+      const itemObj = GameData.itemMap[node.item];
+      if (added > 0) {
+        recordGathered(node.item, added);
+        this.addFloatingText(node.x, node.y - 42, `+${added} ${itemObj.name}`, '#56c286');
+        // Bonus drops (Amber from trees, Silver/Ruby from rich veins!)
+        if (isTree && Math.random() < 0.26 && addItem('resina_ambar', 1) > 0) {
+          this.addFloatingText(node.x, node.y - 60, '+1 Ámbar del Olivo', '#f5c85b');
+        } else if (!isTree && node.tier >= 2 && Math.random() < 0.24) {
+          const gem = node.tier >= 3 ? 'rubi' : 'plata';
+          if (addItem(gem, 1) > 0) {
+            this.addFloatingText(node.x, node.y - 60, `+1 ${GameData.itemMap[gem].name}`, '#fda4af');
+          }
+        }
+        if (addXP(12 * node.tier)) bus.emit('level_up', { level: state.level });
+      } else {
+        this.addFloatingText(node.x, node.y - 42, '¡Bodega llena!', '#f5c85b');
+      }
+      saveGame();
+    }
+    bus.emit('state_changed');
+  }
+
+  handleFarm(plotKey, x, y) {
+    if (!state.farms[this.island.id]) state.farms[this.island.id] = {};
+    const farmMap = state.farms[this.island.id];
+    const existing = farmMap[plotKey];
+
+    if (existing) {
+      const ready = (Date.now() - existing.plantedAt) / 1000 >= existing.growSeconds;
+      if (!ready) {
+        const rem = Math.ceil(existing.growSeconds - (Date.now() - existing.plantedAt) / 1000);
+        this.addFloatingText(x, y - 24, `Faltan ${rem}s`, '#67bfe0');
+        return;
+      }
+      const bonus = state.tools.hoe >= 3 ? 1 : 0;
+      const added = addItem(existing.growsInto, existing.yield + bonus);
+      if (added <= 0) {
+        this.addFloatingText(x, y - 24, '¡Bodega llena!', '#f5c85b');
+        return;
+      }
+      delete farmMap[plotKey];
+      recordGathered(existing.growsInto, added);
+      audio.playPlant();
+      this.spawnParticles(x, y - 8, '#f5c85b', 11);
+      const out = GameData.itemMap[existing.growsInto];
+      this.addFloatingText(x, y - 30, `+${added} ${out.name}`, '#fae096');
+      if (Math.random() < 0.35 && addItem('hierba_olimpo', 1) > 0) {
+        this.addFloatingText(x, y - 48, '+1 Hierba de Asclepio', '#7ee2aa');
+      }
+      if (addXP(18)) bus.emit('level_up', { level: state.level });
+      saveGame();
+      bus.emit('state_changed');
+      return;
+    }
+
+    const ownedSeeds = GameData.items.filter((i) => i.category === 'seed' && (state.inventory[i.id] || 0) > 0);
+    if (ownedSeeds.length === 0) {
+      audio.playError();
+      this.addFloatingText(x, y - 26, 'Compra semillas en Mercado', '#f5c85b');
+      return;
+    }
+
+    const seed = ownedSeeds.find((s) => s.id === state.activeSeedId) || ownedSeeds[0];
+    state.activeSeedId = seed.id;
+
+    if (state.energy < CONFIG.PLAYER.FARM_ENERGY) return this.noEnergy();
+    removeItem(seed.id, 1);
+    state.energy = Math.max(0, state.energy - CONFIG.PLAYER.FARM_ENERGY);
+    const speedFactor = 1 - (state.tools.hoe - 1) * 0.14;
+    farmMap[plotKey] = {
+      seedId: seed.id,
+      growsInto: seed.growsInto,
+      yield: seed.yield,
+      plantedAt: Date.now(),
+      growSeconds: Math.max(8, Math.round(seed.growSeconds * speedFactor))
+    };
+    audio.playPlant();
+    this.spawnParticles(x, y, '#84cc16', 8);
+    this.addFloatingText(x, y - 26, `Plantado: ${seed.name}`, '#a3e635');
+    saveGame();
+    bus.emit('state_changed');
+  }
+
+  noEnergy() {
+    audio.playError();
+    this.addFloatingText(this.player.x, this.player.y - 48, 'Sin energía · Come Pan o descansa', '#ff7b72');
+  }
+
+  addSlashEffect(x, y, angle, radius, color, kind = 'arc') {
+    this.slashEffects.push({ x, y, angle, radius, color, kind, life: 1.0 });
+  }
+
+  spawnParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x,
+        y,
+        vx: (Math.random() - 0.5) * 165,
+        vy: -55 - Math.random() * 115,
+        size: 3 + Math.random() * 3.8,
+        color,
+        life: 1,
+        gravity: 230
+      });
+    }
+  }
+
+  addFloatingText(x, y, text, color = '#fff') {
+    this.floatingTexts.push({ x, y, text, color, life: 1.25 });
+  }
+}

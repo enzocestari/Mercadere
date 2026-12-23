@@ -1,0 +1,344 @@
+import {
+  GameData,
+  state,
+  getPlayerStats,
+  addItem,
+  recordGathered,
+  addXP,
+  useConsumable,
+  saveGame
+} from '../core/state.js';
+import { bus } from '../core/eventBus.js';
+import { audio } from '../core/audio.js';
+import { economy } from '../systems/economy.js';
+import { combat } from '../systems/combat.js';
+import { building } from '../systems/building.js';
+import { iconHTML } from './icons.js';
+import { refreshHUD as renderHUD } from './hudView.js';
+import { renderMarketModal } from './modalMarket.js';
+import { renderCraftModal } from './modalCraft.js';
+import { renderBuildModal } from './modalBuild.js';
+import { renderCharacterModal } from './modalCharacter.js';
+import { renderMapModal } from './modalMap.js';
+import { renderQuestsModal, renderNewsModal } from './modalQuests.js';
+
+const MODAL_HEADER_ICONS = {
+  market: 'market_scales',
+  craft: 'craft_anvil',
+  build: 'build_temple',
+  character: 'hero_shield',
+  map: 'sail_ship',
+  quests: 'quest_scroll',
+  news: 'chronicle'
+};
+
+export class UIController {
+  constructor(world) {
+    this.world = world;
+    this.currentModal = null;
+    this.marketFilter = 'all';
+    this.craftTab = 'workbench';
+    this.buildTab = 'catalog';
+    this.charTab = 'hero';
+    this.fishingAnim = null;
+    this.isSailing = false;
+
+    this.bindDOM();
+    this.bindBus();
+  }
+
+  isBlockingOverlay() {
+    return Boolean(this.currentModal || this.fishingAnim || this.isSailing);
+  }
+
+  bindDOM() {
+    document.querySelectorAll('.dock-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!this.isSailing) {
+          building.cancelBuildMode();
+          this.openModal(btn.dataset.open);
+        }
+      });
+    });
+
+    document.getElementById('btn-hero-plate').addEventListener('click', () => {
+      if (!this.isSailing) {
+        building.cancelBuildMode();
+        this.openModal('character');
+      }
+    });
+
+    document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
+    document.getElementById('game-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'game-modal') this.closeModal();
+    });
+
+    document.getElementById('btn-news').addEventListener('click', () => {
+      if (!this.isSailing) this.openModal('news');
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      saveGame();
+      this.refreshHUD();
+    });
+
+    document.getElementById('btn-sleep').addEventListener('click', () => {
+      if (!this.isBlockingOverlay()) this.advanceDay();
+    });
+
+    document.getElementById('btn-action').addEventListener('click', () => {
+      if (this.isBlockingOverlay()) return;
+      audio.unlock();
+      this.world.performAction();
+      this.refreshHUD();
+    });
+
+    document.getElementById('btn-potion').addEventListener('click', () => {
+      if (!this.isBlockingOverlay()) this.quickDrinkPotion();
+    });
+
+    document.getElementById('btn-whirlwind').addEventListener('click', () => {
+      if (!this.isBlockingOverlay()) {
+        audio.unlock();
+        combat.performWhirlwind(this.world);
+        this.refreshHUD();
+      }
+    });
+
+    document.getElementById('btn-build-confirm').addEventListener('click', () => {
+      building.confirmPlacement(this.world);
+      this.refreshHUD();
+    });
+
+    document.getElementById('btn-build-cancel').addEventListener('click', () => {
+      building.cancelBuildMode();
+      this.refreshHUD();
+    });
+
+    document.getElementById('btn-fish-pull').addEventListener('click', () => this.pullFish());
+    document.getElementById('btn-fish-cancel').addEventListener('click', () => this.stopFishing());
+  }
+
+  bindBus() {
+    bus.on('state_changed', () => this.refreshHUD());
+    bus.on('toast', (msg) => this.toast(msg));
+    bus.on('open_modal', (type) => this.openModal(type));
+    bus.on('start_fishing', (spot) => this.startFishing(spot));
+    bus.on('day_rollover', () => this.advanceDay());
+    bus.on('level_up', ({ level }) => {
+      audio.playUpgrade();
+      this.toast(`¡Subiste a Nivel ${level}! +2 puntos de maestría en Héroe.`);
+    });
+    bus.on('build_mode_changed', ({ active, def }) => {
+      const bar = document.getElementById('build-mode-bar');
+      if (active && def) {
+        document.getElementById('build-mode-name').textContent = `Construyendo: ${def.name}`;
+        bar.classList.remove('hidden');
+      } else {
+        bar.classList.add('hidden');
+      }
+      this.refreshHUD();
+    });
+  }
+
+  quickDrinkPotion() {
+    const order = ['nectar_olimpo', 'elixir_vigor', 'pocion_ambrosia', 'pan_dorado'];
+    const found = order.find((id) => (state.inventory[id] || 0) > 0);
+    if (!found) {
+      audio.playError();
+      this.toast('No tienes pociones. Prepara Ambrosía o Pan en la Mesa de Crafteo.');
+      return;
+    }
+    const res = useConsumable(found);
+    if (res) {
+      audio.playPotion();
+      this.world.spawnParticles(this.world.player.x, this.world.player.y - 14, '#56c286', 12);
+      this.world.addFloatingText(this.world.player.x, this.world.player.y - 46, `+${res.hpGained} HP  +${res.enGained} EN`, '#7ee2aa');
+      this.refreshHUD();
+    }
+  }
+
+  toast(msg) {
+    const box = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  refreshHUD() {
+    renderHUD(this.world);
+  }
+
+  advanceDay() {
+    const summary = economy.advanceDay();
+    const stats = getPlayerStats();
+    state.energy = stats.maxEnergy;
+    state.hp = Math.min(stats.maxHp, state.hp + Math.round(stats.maxHp * 0.45));
+    state.timeOfDay = 0.24;
+    audio.playUpgrade();
+
+    const extras = [];
+    if (summary.passiveGold > 0) extras.push(`+${summary.passiveGold} oro de tus bazares`);
+    if (summary.producedCount > 0) extras.push(`+${summary.producedCount} recursos en talleres`);
+    const extraText = extras.length ? ` · ${extras.join(' · ')}` : '';
+    this.toast(`Amanece el Día ${state.day}. Energía restaurada${extraText}.`);
+
+    saveGame();
+    this.refreshHUD();
+    if (this.currentModal) this.renderModal();
+  }
+
+  openModal(type) {
+    this.currentModal = type;
+    document.getElementById('game-modal').classList.remove('hidden');
+    this.renderModal();
+  }
+
+  closeModal() {
+    this.currentModal = null;
+    document.getElementById('game-modal').classList.add('hidden');
+  }
+
+  renderModal() {
+    const titleEl = document.getElementById('modal-title');
+    const titleIconEl = document.getElementById('modal-title-icon');
+    const goldBadgeEl = document.getElementById('modal-gold-display');
+    const tabsEl = document.getElementById('modal-tabs');
+    const bodyEl = document.getElementById('modal-body');
+
+    tabsEl.innerHTML = '';
+    bodyEl.innerHTML = '';
+
+    const hdrIconKey = MODAL_HEADER_ICONS[this.currentModal] || 'gold_coin';
+    if (titleIconEl) titleIconEl.innerHTML = iconHTML(hdrIconKey, 24);
+    if (goldBadgeEl) goldBadgeEl.innerHTML = `${iconHTML('gold_coin', 16)} <span>${state.gold}</span>`;
+
+    if (this.currentModal === 'market') renderMarketModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'craft') renderCraftModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'build') renderBuildModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'character') renderCharacterModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'map') renderMapModal(this, titleEl, bodyEl);
+    else if (this.currentModal === 'quests') renderQuestsModal(this, titleEl, bodyEl);
+    else if (this.currentModal === 'news') renderNewsModal(this, titleEl, bodyEl);
+  }
+
+  startSailing(destId, cost) {
+    if (state.gold < cost || this.isSailing) return;
+    state.gold -= cost;
+    this.closeModal();
+    this.isSailing = true;
+
+    const dest = GameData.islandMap[destId];
+    const sailTier = GameData.shipUpgrades.sails[state.ship.sails - 1];
+    const modal = document.getElementById('sailing-modal');
+    const bar = document.getElementById('sailing-bar');
+    const shipEl = document.getElementById('sailing-ship');
+    const logEl = document.getElementById('sailing-log');
+    document.getElementById('sailing-title').textContent = `Rumbo a ${dest.name}...`;
+    bar.style.width = '0%';
+    shipEl.style.left = '5%';
+    logEl.textContent = 'Vientos del Egeo impulsan tu nave...';
+    modal.classList.remove('hidden');
+
+    let progress = 0;
+    let eventTriggered = false;
+    const stepMs = Math.max(42, Math.round(85 / sailTier.speed));
+
+    const timer = setInterval(() => {
+      progress += 6;
+      bar.style.width = `${Math.min(100, progress)}%`;
+      shipEl.style.left = `${5 + Math.min(82, progress * 0.82)}%`;
+
+      if (!eventTriggered && progress >= 48) {
+        eventTriggered = true;
+        const r = Math.random();
+        if (r < 0.36) {
+          const bonus = 18 + Math.floor(Math.random() * 28);
+          state.gold += bonus;
+          logEl.textContent = `¡Rescataste un ánfora con monedas! +${bonus} de oro.`;
+          audio.playCoin();
+        } else if (r < 0.68 && addItem('atun', 1) > 0) {
+          recordGathered('atun', 1);
+          logEl.textContent = '¡Pesca en alta mar! +1 Atún Plateado.';
+          audio.playSplash();
+        } else {
+          logEl.textContent = 'Brisa de Céfiro: travesía veloz y despejada.';
+        }
+      }
+
+      if (progress >= 100) {
+        clearInterval(timer);
+        this.isSailing = false;
+        modal.classList.add('hidden');
+        state.stats.trips++;
+        economy.advanceDay();
+        const stats = getPlayerStats();
+        state.energy = Math.min(stats.maxEnergy, state.energy + 30);
+        state.hp = Math.min(stats.maxHp, state.hp + 25);
+        this.world.loadIsland(destId);
+        audio.playUpgrade();
+        this.toast(`Arribaste a ${dest.name} (Día ${state.day})`);
+        this.refreshHUD();
+      }
+    }, stepMs);
+  }
+
+  startFishing(spot) {
+    this.activeFishSpot = spot;
+    const rodLv = state.tools.rod;
+    const zoneWidth = 18 + rodLv * 6;
+    const zoneStart = 20 + Math.random() * (60 - zoneWidth);
+    this.fishingState = { pos: 0, dir: 1, speed: 1.5 - rodLv * 0.12, zoneStart, zoneEnd: zoneStart + zoneWidth };
+
+    const zoneEl = document.getElementById('fishing-zone');
+    zoneEl.style.left = `${zoneStart}%`;
+    zoneEl.style.width = `${zoneWidth}%`;
+    document.getElementById('fishing-modal').classList.remove('hidden');
+
+    const tick = () => {
+      const fs = this.fishingState;
+      fs.pos += fs.dir * fs.speed;
+      if (fs.pos >= 97) { fs.pos = 97; fs.dir = -1; }
+      if (fs.pos <= 0) { fs.pos = 0; fs.dir = 1; }
+      document.getElementById('fishing-cursor').style.left = `${fs.pos}%`;
+      this.fishingAnim = requestAnimationFrame(tick);
+    };
+    this.fishingAnim = requestAnimationFrame(tick);
+  }
+
+  pullFish() {
+    const fs = this.fishingState;
+    this.stopFishing();
+    state.energy = Math.max(0, state.energy - 6);
+
+    if (fs && fs.pos >= fs.zoneStart - 2 && fs.pos <= fs.zoneEnd + 2) {
+      const pool = this.activeFishSpot.pool;
+      const maxIndex = Math.min(pool.length - 1, state.tools.rod - 1);
+      const fishId = pool[Math.floor(Math.random() * (maxIndex + 1))];
+      const added = addItem(fishId, 1);
+      const item = GameData.itemMap[fishId];
+      if (added > 0) {
+        recordGathered(fishId, added);
+        audio.playCoin();
+        this.world.addFloatingText(this.world.player.x, this.world.player.y - 45, `+1 ${item.name}`, '#67bfe0');
+        if (addXP(16)) this.toast(`¡Nivel ${state.level} alcanzado!`);
+      } else {
+        this.toast('¡Bodega llena! Vende mercancía o construye un Almacén.');
+      }
+    } else {
+      audio.playError();
+      this.world.addFloatingText(this.world.player.x, this.world.player.y - 45, '¡Se escapó el pez!', '#ff7b72');
+    }
+    saveGame();
+    this.refreshHUD();
+  }
+
+  stopFishing() {
+    if (this.fishingAnim) cancelAnimationFrame(this.fishingAnim);
+    this.fishingAnim = null;
+    document.getElementById('fishing-modal').classList.add('hidden');
+  }
+}

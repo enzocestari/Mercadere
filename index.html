@@ -3,84 +3,180 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f172a" />
-  <title>Archipiélago Mercante 2.5D</title>
+  <meta name="theme-color" content="#1c1610" />
+  <meta name="description" content="Mercadere — ARPG clásico vista aérea inspirado en Titan Quest con mercados dinámicos, crafteo interactivo, combate mítico y construcción." />
+  <title>Mercadere — Crónicas del Egeo ARPG</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
-  <link rel="stylesheet" href="./css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/base.css" />
+  <link rel="stylesheet" href="./css/hud.css" />
+  <link rel="stylesheet" href="./css/modals.css" />
 </head>
 <body>
-  <canvas id="gameCanvas"></canvas>
+  <h1 class="sr-only">Mercadere — Crónicas del Egeo ARPG</h1>
+  <canvas id="gameCanvas" aria-label="Mundo 2.5D de Mercadere"></canvas>
 
-  <!-- HUD Superior apilado -->
+  <!-- HUD Superior ARPG -->
   <div class="hud-stack">
     <header class="hud-top">
       <div class="hud-left">
-        <div class="pill gold-pill">
-          <span class="ico">🪙</span>
-          <strong id="hud-gold">100</strong>
+        <button id="btn-hero-plate" class="hero-plate" title="Héroe, Equipo y Atributos (C)">
+          <div class="hero-crest">
+            <span data-icon="hero_shield" data-size="26"></span>
+            <span id="hud-level" class="hero-level-badge">1</span>
+            <span id="hud-attr-dot" class="hero-attr-dot hidden"></span>
+          </div>
+          <div class="hero-vitals">
+            <div class="vital-row">
+              <span class="vital-label">HP</span>
+              <div class="vital-track">
+                <div id="hud-hp-bar" class="vital-fill hp" style="width:100%"></div>
+                <span id="hud-hp-text" class="vital-text">100/100</span>
+              </div>
+            </div>
+            <div class="vital-row">
+              <span class="vital-label">EN</span>
+              <div class="vital-track">
+                <div id="hud-energy-bar" class="vital-fill energy" style="width:100%"></div>
+                <span id="hud-energy-text" class="vital-text">100/100</span>
+              </div>
+            </div>
+            <div class="xp-track" title="Experiencia">
+              <div id="hud-xp-bar" class="xp-fill" style="width:0%"></div>
+            </div>
+          </div>
+        </button>
+
+        <div class="hud-pill gold-pill" title="Dracmas de Oro">
+          <span data-icon="gold_coin" data-size="22"></span>
+          <strong id="hud-gold">180</strong>
         </div>
-        <div class="pill island-pill">
-          <span class="ico">🏝️</span>
+
+        <div class="hud-pill island-pill">
+          <span data-icon="build_temple" data-size="22"></span>
           <div>
-            <div id="hud-island" class="hud-title">Isla Verde</div>
+            <div id="hud-island" class="hud-title">Ágora de Olivos</div>
             <div id="hud-day" class="hud-sub">Día 1 · Mañana</div>
           </div>
         </div>
       </div>
 
       <div class="hud-right">
-        <div class="pill stat-pill">
-          <span>⚡</span>
-          <div class="mini-bar"><div id="hud-energy-bar" class="mini-fill energy"></div></div>
-          <small id="hud-energy-text">100</small>
+        <div class="hud-pill" title="Capacidad de Bodega">
+          <span data-icon="bag_cargo" data-size="20"></span>
+          <strong id="hud-cargo">0/30</strong>
         </div>
-        <div class="pill stat-pill">
-          <span>🎒</span>
-          <small id="hud-cargo">0/25</small>
-        </div>
-        <button class="icon-btn" id="btn-sound" title="Sonido">🔊</button>
-        <button class="icon-btn" id="btn-news" title="Economía y Perfil">📰</button>
+        <button class="icon-btn" id="btn-sound" title="Activar o silenciar sonido">
+          <span data-icon="sound_on" data-size="20"></span>
+        </button>
+        <button class="icon-btn" id="btn-news" title="Crónica Económica y Guardado">
+          <span data-icon="chronicle" data-size="20"></span>
+        </button>
       </div>
     </header>
 
     <div class="economy-ticker" id="hud-ticker">
-      <span class="badge" id="hud-cycle">Estabilidad</span>
-      <span id="hud-event-text">Mercados tranquilos en el archipiélago.</span>
+      <span class="herald-badge" id="hud-cycle">Estabilidad</span>
+      <span id="hud-event-text">Mercados serenos a lo largo del Archipiélago Egeo.</span>
     </div>
   </div>
 
-  <!-- Controles Inferiores Móviles -->
+  <!-- Barra Contextual de Modo Construcción -->
+  <div id="build-mode-bar" class="build-mode-bar hidden">
+    <div class="build-mode-info">
+      <strong id="build-mode-name">Construyendo...</strong>
+      <small id="build-mode-hint">Mueve el cursor o camina para posicionar · Haz clic en el terreno o confirma</small>
+    </div>
+    <div class="build-mode-actions">
+      <button id="btn-build-confirm" class="btn btn-gold">Construir aquí</button>
+      <button id="btn-build-cancel" class="btn btn-danger">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- Controles Inferiores -->
   <div class="controls-layer">
-    <div id="joystick-zone" class="joystick-zone">
+    <div id="joystick-zone" class="joystick-zone" aria-label="Joystick de movimiento">
       <div id="joystick-base" class="joystick-base">
         <div id="joystick-knob" class="joystick-knob"></div>
       </div>
     </div>
 
-    <nav class="quick-dock">
-      <button class="dock-btn" data-open="market"><span>🏪</span><small>Mercado</small></button>
-      <button class="dock-btn" data-open="inventory"><span>🎒</span><small>Carga</small></button>
-      <button class="dock-btn" data-open="forge"><span>⚒️</span><small>Mejoras</small></button>
-      <button class="dock-btn" data-open="map"><span>⛵</span><small>Zarpar</small></button>
-      <button class="dock-btn" data-open="quests"><span>📜</span><small>Misiones</small></button>
+    <nav class="quick-dock" aria-label="Menú principal ARPG">
+      <button class="dock-btn" data-open="market">
+        <span class="dock-key">M</span>
+        <span class="dock-ico" data-icon="market_scales" data-size="24"></span>
+        <small>Mercado</small>
+      </button>
+      <button class="dock-btn" data-open="craft">
+        <span class="dock-key">F</span>
+        <span class="dock-ico" data-icon="craft_anvil" data-size="24"></span>
+        <small>Crafteo</small>
+      </button>
+      <button class="dock-btn" data-open="build">
+        <span class="dock-key">B</span>
+        <span class="dock-ico" data-icon="build_temple" data-size="24"></span>
+        <small>Construir</small>
+      </button>
+      <button class="dock-btn" data-open="character">
+        <span class="dock-key">C</span>
+        <span class="dock-ico" data-icon="hero_shield" data-size="24"></span>
+        <small>Héroe</small>
+      </button>
+      <button class="dock-btn" data-open="map">
+        <span class="dock-key">N</span>
+        <span class="dock-ico" data-icon="sail_ship" data-size="24"></span>
+        <small>Zarpar</small>
+      </button>
+      <button class="dock-btn" data-open="quests">
+        <span class="dock-key">Q</span>
+        <span class="dock-ico" data-icon="quest_scroll" data-size="24"></span>
+        <small>Misiones</small>
+      </button>
     </nav>
 
     <div class="action-cluster">
-      <button id="btn-sleep" class="secondary-action" title="Descansar y avanzar día">🌙<span>Día+</span></button>
-      <button id="btn-action" class="primary-action disabled">
-        <span id="action-icon">🧭</span>
-        <small id="action-label">Explorar</small>
+      <div class="skill-column">
+        <div class="skill-row">
+          <button id="btn-potion" class="skill-btn" title="Beber Poción de Ambrosía (1)">
+            <span data-icon="pocion_ambrosia" data-size="22"></span>
+            <small>Curar</small>
+            <span id="hud-potion-count" class="skill-badge">2</span>
+          </button>
+          <button id="btn-whirlwind" class="skill-btn" title="Torbellino de Bronce (2)">
+            <span data-icon="whirlwind_skill" data-size="22"></span>
+            <small>Giro</small>
+            <span id="hud-whirl-cd" class="skill-cd-overlay hidden"></span>
+          </button>
+        </div>
+        <button id="btn-sleep" class="skill-btn" title="Descansar y avanzar al siguiente día">
+          <span data-icon="moon_rest" data-size="20"></span>
+          <small>Día+</small>
+        </button>
+      </div>
+
+      <button id="btn-action" class="primary-action idle-mode" title="Atacar / Recolectar / Interactuar (Espacio / E)">
+        <span id="action-icon" data-icon="espada_bronce" data-size="30"></span>
+        <small id="action-label">Atacar</small>
       </button>
     </div>
   </div>
 
-  <!-- Modal Principal -->
-  <div id="game-modal" class="modal-backdrop hidden">
+  <!-- Modal Principal ARPG -->
+  <div id="game-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2 id="modal-title">Menú</h2>
-        <button id="modal-close" class="close-btn">✕</button>
+        <div class="modal-title-wrap">
+          <span id="modal-title-icon"></span>
+          <h2 id="modal-title">Menú</h2>
+        </div>
+        <div class="modal-header-right">
+          <div class="modal-gold-badge" id="modal-gold-display"></div>
+          <button id="modal-close" class="close-btn" aria-label="Cerrar menú">✕</button>
+        </div>
       </div>
       <div id="modal-tabs" class="modal-tabs"></div>
       <div id="modal-body" class="modal-body"></div>
@@ -88,84 +184,35 @@
   </div>
 
   <!-- Minijuego de Pesca -->
-  <div id="fishing-modal" class="modal-backdrop hidden">
+  <div id="fishing-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="fishing-card">
-      <h3>🎣 ¡Pica un pez!</h3>
-      <p>Toca <strong>JALAR</strong> cuando el anzuelo pase por la zona verde.</p>
+      <h3>¡Pica en el Egeo!</h3>
+      <p style="font-size:12px;color:var(--text-warm)">Toca <strong>JALAR</strong> cuando el marcador dorado cruce la zona verde.</p>
       <div class="fishing-track">
         <div id="fishing-zone" class="fishing-zone"></div>
         <div id="fishing-cursor" class="fishing-cursor"></div>
       </div>
       <div class="fishing-actions">
-        <button id="btn-fish-pull" class="btn btn-primary btn-lg">🎣 ¡JALAR CAÑA!</button>
+        <button id="btn-fish-pull" class="btn btn-gold btn-lg">¡Jalar Caña!</button>
         <button id="btn-fish-cancel" class="btn btn-ghost">Soltar</button>
       </div>
     </div>
   </div>
 
   <!-- Modal de Navegación -->
-  <div id="sailing-modal" class="modal-backdrop hidden">
+  <div id="sailing-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="sailing-card">
       <div class="sailing-sea">
-        <div id="sailing-ship" class="sailing-ship">⛵</div>
+        <div id="sailing-ship" class="sailing-ship" data-icon="sail_ship" data-size="44"></div>
       </div>
-      <h3 id="sailing-title">Navegando...</h3>
+      <h3 id="sailing-title">Surcando el Egeo...</h3>
       <div class="progress-track"><div id="sailing-bar" class="progress-fill"></div></div>
-      <p id="sailing-log" class="sailing-log">Vientos favorables en alta mar...</p>
+      <p id="sailing-log" class="sailing-log">Vientos favorables desde el puerto...</p>
     </div>
   </div>
 
-  <div id="toast-container" class="toast-container"></div>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- Cargador limpio con autodiagnóstico de rutas -->
-  <script type="module">
-    function showDebugError(title, detail) {
-      let box = document.getElementById('debug-error-box');
-      if (!box) {
-        box = document.createElement('div');
-        box.id = 'debug-error-box';
-        box.style.cssText = 'position:fixed;left:12px;right:12px;top:155px;max-height:58vh;z-index:9999;background:rgba(15,23,42,0.97);color:#fca5a5;border:2px solid #ef4444;border-radius:14px;padding:14px;overflow:auto;font:12px/1.45 monospace;white-space:pre-wrap;box-shadow:0 12px 32px rgba(0,0,0,0.6);';
-        document.body.appendChild(box);
-      }
-      box.textContent += `❌ ${title}\n${detail}\n\n`;
-    }
-
-    async function diagnoseFiles() {
-      const files = [
-        './js/main.js',
-        './data/items.js',
-        './data/islands.js',
-        './data/quests.js',
-        './js/engine/state.js',
-        './js/engine/audio.js',
-        './js/engine/economy.js',
-        './js/engine/renderer25d.js',
-        './js/systems/world.js',
-        './js/systems/ui.js'
-      ];
-      const report = [];
-      for (const f of files) {
-        try {
-          const res = await fetch(f, { cache: 'no-store' });
-          report.push(`${res.ok ? '✅' : '❌'} ${f} (${res.status})`);
-        } catch (e) {
-          report.push(`❌ ${f} (${e.message})`);
-        }
-      }
-      showDebugError('Estado de archivos', report.join('\n'));
-    }
-
-    window.addEventListener('error', (e) => {
-      showDebugError('Error de ejecución', `${e.message}\n${e.filename}:${e.lineno}`);
-    });
-    window.addEventListener('unhandledrejection', (e) => {
-      showDebugError('Promesa rechazada', e.reason?.stack || e.reason?.message || String(e.reason));
-    });
-
-    import('./js/main.js').catch(async (err) => {
-      showDebugError('Error al cargar módulos', err?.message || String(err));
-      await diagnoseFiles();
-    });
-  </script>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
