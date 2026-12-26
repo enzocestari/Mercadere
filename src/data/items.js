@@ -242,36 +242,36 @@ export const ITEMS_DATA = {
       name: 'Hacha de Leñador',
       iconKey: 'tool_axe',
       tiers: [
-        { level: 1, title: 'Hacha Primitiva', power: 1 },
-        { level: 2, title: 'Hacha de Hierro Forjado', power: 2 },
-        { level: 3, title: 'Hacha de Bronce Templado', power: 3 },
-        { level: 4, title: 'Hacha de Plata Rúnica', power: 4 },
-        { level: 5, title: 'Hacha de Acero Imperial', power: 5 },
-        { level: 6, title: 'Hacha de Mitril Mítico', power: 6 }
+        { level: 1, title: 'Hacha Primitiva', power: 10 },
+        { level: 2, title: 'Hacha de Hierro Forjado', power: 18 },
+        { level: 3, title: 'Hacha de Bronce Templado', power: 28 },
+        { level: 4, title: 'Hacha de Plata Rúnica', power: 40 },
+        { level: 5, title: 'Hacha de Acero Imperial', power: 55 },
+        { level: 6, title: 'Hacha de Mitril Mítico', power: 75 }
       ]
     },
     pickaxe: {
       name: 'Pico de Minero',
       iconKey: 'tool_pickaxe',
       tiers: [
-        { level: 1, title: 'Pico Primitivo', power: 1 },
-        { level: 2, title: 'Pico de Hierro Forjado', power: 2 },
-        { level: 3, title: 'Pico de Bronce Templado', power: 3 },
-        { level: 4, title: 'Pico de Plata Rúnica', power: 4 },
-        { level: 5, title: 'Pico de Acero Imperial', power: 5 },
-        { level: 6, title: 'Pico de Mitril Mítico', power: 6 }
+        { level: 1, title: 'Pico Primitivo', power: 10 },
+        { level: 2, title: 'Pico de Hierro Forjado', power: 18 },
+        { level: 3, title: 'Pico de Bronce Templado', power: 28 },
+        { level: 4, title: 'Pico de Plata Rúnica', power: 40 },
+        { level: 5, title: 'Pico de Acero Imperial', power: 55 },
+        { level: 6, title: 'Pico de Mitril Mítico', power: 75 }
       ]
     },
     hoe: {
       name: 'Pala / Azada Agrícola',
       iconKey: 'tool_hoe',
       tiers: [
-        { level: 1, title: 'Pala / Azada Primitiva', power: 1 },
-        { level: 2, title: 'Pala de Hierro Forjado', power: 2 },
-        { level: 3, title: 'Pala de Bronce Templado', power: 3 },
-        { level: 4, title: 'Pala de Plata Rúnica', power: 4 },
-        { level: 5, title: 'Pala de Acero Imperial', power: 5 },
-        { level: 6, title: 'Pala de Mitril Mítico', power: 6 }
+        { level: 1, title: 'Pala / Azada Primitiva', power: 10 },
+        { level: 2, title: 'Pala de Hierro Forjado', power: 18 },
+        { level: 3, title: 'Pala de Bronce Templado', power: 28 },
+        { level: 4, title: 'Pala de Plata Rúnica', power: 40 },
+        { level: 5, title: 'Pala de Acero Imperial', power: 55 },
+        { level: 6, title: 'Pala de Mitril Mítico', power: 75 }
       ]
     },
     rod: {
@@ -290,12 +290,12 @@ export const ITEMS_DATA = {
       name: 'Martillo de Obra',
       iconKey: 'workbench',
       tiers: [
-        { level: 1, title: 'Martillo Primitivo', power: 1 },
-        { level: 2, title: 'Martillo de Hierro Forjado', power: 2 },
-        { level: 3, title: 'Martillo de Bronce Templado', power: 3 },
-        { level: 4, title: 'Martillo de Plata Rúnica', power: 4 },
-        { level: 5, title: 'Martillo de Acero Imperial', power: 5 },
-        { level: 6, title: 'Martillo de Mitril Mítico', power: 6 }
+        { level: 1, title: 'Martillo Primitivo', power: 10 },
+        { level: 2, title: 'Martillo de Hierro Forjado', power: 18 },
+        { level: 3, title: 'Martillo de Bronce Templado', power: 28 },
+        { level: 4, title: 'Martillo de Plata Rúnica', power: 40 },
+        { level: 5, title: 'Martillo de Acero Imperial', power: 55 },
+        { level: 6, title: 'Martillo de Mitril Mítico', power: 75 }
       ]
     }
   },

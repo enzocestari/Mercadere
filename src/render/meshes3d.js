@@ -1069,9 +1069,15 @@ export function createNodeMesh3D(n) {
       depleted.visible = node.depleted;
       if (!node.depleted) {
         if (node.hitFlash > 0) {
-          intact.position.x = Math.sin(timeSec * 65) * 3.5;
+          const amp = Math.min(1, node.hitFlash / 0.22);
+          intact.position.x = Math.sin(timeSec * 72) * 3.8 * amp;
+          intact.position.z = Math.cos(timeSec * 58) * 1.8 * amp;
+          if (node.kind === 'tree') {
+            intact.rotation.z = Math.sin(timeSec * 65) * 0.08 * amp;
+          }
         } else {
           intact.position.x = 0;
+          intact.position.z = 0;
           if (node.kind === 'tree') {
             intact.rotation.z = Math.sin(timeSec * 1.8 + node.x * 0.04) * 0.035;
           }
@@ -1079,6 +1085,106 @@ export function createNodeMesh3D(n) {
       }
     }
   };
+}
+
+const TOOL_ALLOY_COLORS = [
+  { color: 0x8b8378, emissive: 0x000000, emI: 0, metalness: 0.2, roughness: 0.78 },  // 0 fallback
+  { color: 0x9c9284, emissive: 0x000000, emI: 0, metalness: 0.28, roughness: 0.72 }, // Lv.1 Primitivo (piedra/hueso)
+  { color: 0x94a3b8, emissive: 0x000000, emI: 0, metalness: 0.72, roughness: 0.36 }, // Lv.2 Hierro
+  { color: 0xd99038, emissive: 0x3a1d04, emI: 0.12, metalness: 0.78, roughness: 0.3 }, // Lv.3 Bronce
+  { color: 0xe2e8f0, emissive: 0x64748b, emI: 0.22, metalness: 0.88, roughness: 0.22 }, // Lv.4 Plata
+  { color: 0xcbd5e1, emissive: 0x38bdf8, emI: 0.18, metalness: 0.9, roughness: 0.2 },  // Lv.5 Acero
+  { color: 0x38bdf8, emissive: 0x0284c7, emI: 0.55, metalness: 0.92, roughness: 0.16 } // Lv.6 Mitril
+];
+
+/**
+ * Construye una herramienta o arma 3D en unidades de mundo para el socket mixamorig:RightHand.
+ * Eje +Y del grupo apunta a lo largo del mango/hoja saliendo de la mano.
+ */
+export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null) {
+  const g = new THREE.Group();
+  const alloy = TOOL_ALLOY_COLORS[Math.max(0, Math.min(6, tier | 0))] || TOOL_ALLOY_COLORS[1];
+  const woodMat = stdMat(0x6b3e1b, 0.84, 0.06);
+  const gripMat = stdMat(0x3a2010, 0.88, 0.05);
+  const headMat = stdMat(
+    bladeColorHex || alloy.color,
+    alloy.roughness,
+    alloy.metalness,
+    alloy.emissive,
+    alloy.emI
+  );
+  const goldMat = stdMat(0xdca846, 0.32, 0.82);
+
+  if (kind === 'axe') {
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 25, 8), woodMat));
+    shaft.position.y = 9;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 6.5, 8), gripMat);
+    wrap.position.y = 0.5;
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 3.4), goldMat);
+    collar.position.y = 19.5;
+    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.5, 8.2, 8.8), headMat));
+    blade.position.set(0, 19.5, 4.6);
+    const edge = addShadow(new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4), headMat));
+    edge.rotation.set(Math.PI / 2, Math.PI / 4, 0);
+    edge.scale.set(0.32, 1, 1.25);
+    edge.position.set(0, 19.5, 9.4);
+    g.add(shaft, wrap, collar, blade, edge);
+  } else if (kind === 'pickaxe') {
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 25, 8), woodMat));
+    shaft.position.y = 9;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.38, 6.5, 8), gripMat);
+    wrap.position.y = 0.5;
+    const hub = addShadow(new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 4.4), headMat));
+    hub.position.y = 20.5;
+    const tipFront = addShadow(new THREE.Mesh(new THREE.ConeGeometry(1.85, 10.5, 6), headMat));
+    tipFront.rotation.x = Math.PI * 0.56;
+    tipFront.position.set(0, 19.7, 6.4);
+    const tipBack = addShadow(new THREE.Mesh(new THREE.ConeGeometry(1.7, 8.8, 6), headMat));
+    tipBack.rotation.x = -Math.PI * 0.56;
+    tipBack.position.set(0, 19.8, -5.6);
+    g.add(shaft, wrap, hub, tipFront, tipBack);
+  } else if (kind === 'hoe') {
+    // Pala / Azada agrícola bien reconocible
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, 26, 8), woodMat));
+    shaft.position.y = 9.5;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.32, 6, 8), gripMat);
+    wrap.position.y = 0.5;
+    const spade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(6.8, 8.8, 1.1), headMat));
+    spade.position.set(0, 23.5, 0.5);
+    spade.rotation.x = 0.14;
+    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(4.7, 4.5, 4), headMat));
+    tip.rotation.y = Math.PI / 4;
+    tip.scale.set(1, 1, 0.24);
+    tip.position.set(0, 29.5, 1.1);
+    g.add(shaft, wrap, spade, tip);
+  } else if (kind === 'hammer') {
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 24, 8), woodMat));
+    shaft.position.y = 8.5;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 6.5, 8), gripMat);
+    wrap.position.y = 0.5;
+    const head = addShadow(new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.6, 12.2), headMat));
+    head.position.set(0, 20, 0);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(6.0, 6.0, 2.4), goldMat);
+    band.position.set(0, 20, 0);
+    g.add(shaft, wrap, head, band);
+  } else {
+    // Espada ARPG prominente
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 7.5, 8), gripMat);
+    grip.position.y = 0.5;
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 0), goldMat);
+    pommel.position.y = -3.8;
+    const guard = addShadow(new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 9.6), goldMat));
+    guard.position.y = 4.6;
+    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.0, 21.5, 3.6), headMat));
+    blade.position.y = 16.0;
+    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(2.5, 5.8, 4), headMat));
+    tip.rotation.y = Math.PI / 4;
+    tip.scale.set(0.38, 1, 1);
+    tip.position.y = 29.4;
+    g.add(grip, pommel, guard, blade, tip);
+  }
+
+  return g;
 }
 
 export function createFarmPlotMesh3D(plot) {

@@ -249,6 +249,65 @@ class ModelLoaderManager {
     const wrapper = new THREE.Group();
     wrapper.add(clone);
 
+    // Socket en mano derecha (mixamorig:RightHand) normalizado a unidades de mundo
+    let rightHandBone = null;
+    clone.traverse((child) => {
+      if (!rightHandBone && child.isBone && /mixamorig:?RightHand$|^RightHand$/i.test(child.name)) {
+        rightHandBone = child;
+      }
+    });
+    if (!rightHandBone) {
+      clone.traverse((child) => {
+        if (
+          !rightHandBone &&
+          child.isBone &&
+          /right.*hand/i.test(child.name) &&
+          !/thumb|index|middle|ring|pinky|finger|end/i.test(child.name)
+        ) {
+          rightHandBone = child;
+        }
+      });
+    }
+
+    let handSocket = null;
+    let currentHeldSig = '';
+    if (rightHandBone) {
+      wrapper.updateMatrixWorld(true);
+      const boneWorldScale = new THREE.Vector3();
+      rightHandBone.getWorldScale(boneWorldScale);
+      const avgBoneScale = Math.max(0.0001, (boneWorldScale.x + boneWorldScale.y + boneWorldScale.z) / 3);
+      const invScale = 1 / avgBoneScale;
+
+      handSocket = new THREE.Group();
+      handSocket.name = 'RightHandSocket';
+      // Escala generosa (1.22x) y orientación clara en agarre Mixamo al caminar y en Right_Hand_Sword_Slash
+      handSocket.scale.setScalar(invScale * 1.22);
+      handSocket.position.set(0, 2.2 * invScale, 0.8 * invScale);
+      handSocket.rotation.set(Math.PI * 0.48, 0.15, -0.18);
+      rightHandBone.add(handSocket);
+    }
+
+    const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null) => {
+      if (!handSocket) return;
+      const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}` : '';
+      if (sig === currentHeldSig) return;
+      currentHeldSig = sig;
+      while (handSocket.children.length > 0) {
+        handSocket.remove(handSocket.children[0]);
+      }
+      if (!kind || typeof meshBuilder !== 'function') {
+        handSocket.visible = false;
+        return;
+      }
+      const mesh = meshBuilder(kind, tier, bladeColorHex);
+      if (mesh) {
+        handSocket.add(mesh);
+        handSocket.visible = true;
+      } else {
+        handSocket.visible = false;
+      }
+    };
+
     let mixer = null;
     const actions = {};
     let activeAction = null;
@@ -311,8 +370,10 @@ class ModelLoaderManager {
     return {
       isGLB: true,
       root: wrapper,
+      handSocket,
       mixer,
       setAnimation,
+      setHeldItem,
       setTint,
       setRefineGlow,
       update(dt) {

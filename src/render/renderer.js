@@ -15,6 +15,7 @@ import {
   createRuinMesh3D,
   createNodeMesh3D,
   createFarmPlotMesh3D,
+  createHeldItemMesh3D,
   lerpAngle
 } from './meshes3d.js';
 
@@ -466,6 +467,56 @@ export class GameRenderer {
       this.heroRig.root.position.set(p.x, 0, p.y);
       this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * 14);
       this.heroRig.setAnimation(p.swingTimer > 0 ? 'attack' : p.moving ? 'walk' : 'idle');
+
+      // Herramienta / arma visible en mano derecha (vacía si no hay nada equipado)
+      if (this.heroRig.setHeldItem) {
+        let heldKind = null;
+        let heldTier = 1;
+        let heldColor = null;
+        const activeHand = state.equipment?.activeHand || null;
+        const near = world.nearestTarget;
+
+        if (activeHand === 'none') {
+          heldKind = null;
+        } else if (p.swingTimer > 0 && p.swingType === 'axe') {
+          if ((state.tools.axe || 0) > 0) {
+            heldKind = 'axe';
+            heldTier = state.tools.axe;
+          }
+        } else if (p.swingTimer > 0 && p.swingType === 'pick') {
+          if ((state.tools.pickaxe || 0) > 0) {
+            heldKind = 'pickaxe';
+            heldTier = state.tools.pickaxe;
+          }
+        } else if (p.swingTimer > 0 && p.swingType === 'hoe') {
+          if ((state.tools.hoe || 0) > 0) {
+            heldKind = 'hoe';
+            heldTier = state.tools.hoe;
+          }
+        } else if (building.isBuildMode() && (state.tools.hammer || 0) > 0) {
+          heldKind = 'hammer';
+          heldTier = state.tools.hammer;
+        } else if (activeHand && activeHand !== 'weapon' && (state.tools[activeHand] || 0) > 0) {
+          heldKind = activeHand;
+          heldTier = state.tools[activeHand];
+        } else if (near?.kind === 'tree' && (state.tools.axe || 0) > 0) {
+          heldKind = 'axe';
+          heldTier = state.tools.axe;
+        } else if (near?.kind === 'rock' && (state.tools.pickaxe || 0) > 0) {
+          heldKind = 'pickaxe';
+          heldTier = state.tools.pickaxe;
+        } else if (near?.kind === 'farm' && (state.tools.hoe || 0) > 0) {
+          heldKind = 'hoe';
+          heldTier = state.tools.hoe;
+        } else if (state.equipment?.weapon && state.equipment.weapon !== 'none' && stats.weapon) {
+          heldKind = 'sword';
+          heldTier = Math.max(1, stats.weapon.tier || 1);
+          heldColor = stats.weapon.bladeColor || null;
+        }
+
+        this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D);
+      }
+
       if (p.hitFlash > 0) {
         this.heroRig.setTint(0xff4433, 0.8);
       } else {
@@ -789,13 +840,16 @@ export class GameRenderer {
       if (n.depleted || n.hp >= n.maxHp) continue;
       const pos = this.projectToScreen(n.x, n.kind === 'tree' ? 66 : 36, n.y);
       if (!pos) continue;
-      const bw = 36;
-      const bh = 4.5;
+      const bw = 40;
+      const bh = 5;
       const ratio = Math.max(0, Math.min(1, n.hp / Math.max(1, n.maxHp)));
-      ctx.fillStyle = 'rgba(12, 10, 8, 0.86)';
+      ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
       ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
-      ctx.fillStyle = n.kind === 'tree' ? '#56c286' : '#f5c85b';
+      ctx.fillStyle = n.kind === 'tree' ? '#56c286' : '#e5b853';
       ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
+      ctx.strokeStyle = 'rgba(210, 168, 96, 0.55)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
     }
 
     // 2. Barras de vida de Enemigos

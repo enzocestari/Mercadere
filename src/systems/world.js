@@ -106,16 +106,18 @@ export class WorldSystem {
         const x = 195 + rand() * (isl.size.w - 390);
         const y = 195 + rand() * (isl.size.h - 390);
         if (this.isBlockedForSpawn(x, y, isl)) continue;
+        const nodeTier = item ? item.tier : 1;
+        const maxHp = nodeTier <= 1 ? 100 : 100 + (nodeTier - 1) * 50;
         this.nodes.push({
           kind,
           item: itemId,
-          tier: item ? item.tier : 1,
+          tier: nodeTier,
           x,
           y,
           radius: kind === 'tree' ? 18 : 20,
           variant: Math.floor(rand() * 3),
-          hp: 2 + (item ? item.tier : 1),
-          maxHp: 2 + (item ? item.tier : 1),
+          hp: maxHp,
+          maxHp,
           hitFlash: 0,
           depleted: false,
           respawnTimer: 0
@@ -774,9 +776,20 @@ export class WorldSystem {
     if (state.energy < CONFIG.PLAYER.GATHER_ENERGY) return this.noEnergy();
 
     const isTree = node.kind === 'tree';
-    const toolLevel = isTree ? (state.tools.axe || 0) : (state.tools.pickaxe || 0);
-    // Permite recolectar Tier 1 a mano (1 daño/golpe) para nunca quedar bloqueado al empezar sin herramientas
-    if (node.tier > 1 && toolLevel < node.tier) {
+    const matchingToolKey = isTree ? 'axe' : 'pickaxe';
+    const ownedMatchLevel = state.tools[matchingToolKey] || 0;
+    const activeHand = state.equipment?.activeHand || null;
+
+    // Daño por golpe según herramienta equipada:
+    // Mano vacía o herramienta incorrecta: 5 | Nv.1: 10 | Nv.2 Hierro: 18 | Nv.3 Bronce: 28 | Nv.4 Plata: 40 | Nv.5 Acero: 55 | Nv.6 Mitril: 75
+    const TOOL_DAMAGE_TABLE = [5, 10, 18, 28, 40, 55, 75];
+    let effectiveLevel = ownedMatchLevel;
+    if (activeHand) {
+      effectiveLevel = activeHand === matchingToolKey ? ownedMatchLevel : 0;
+    }
+
+    // Nodos Tier 2+ siguen requiriendo la herramienta correspondiente de ese nivel
+    if (node.tier > 1 && ownedMatchLevel < node.tier) {
       audio.playError();
       this.addFloatingText(node.x, node.y - 38, `Requiere ${isTree ? 'Hacha' : 'Pico'} Nv.${node.tier}`, '#ff7b72');
       return;
@@ -784,14 +797,13 @@ export class WorldSystem {
 
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
-    this.player.swingTimer = 0.24;
+    this.player.swingTimer = 0.28;
     this.player.swingType = isTree ? 'axe' : 'pick';
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
 
-    const strBonus = state.attributes.str >= 4 ? 1 : 0;
-    const hitPower = Math.max(1, toolLevel + strBonus);
-    node.hp -= hitPower;
-    node.hitFlash = 0.16;
+    const hitPower = TOOL_DAMAGE_TABLE[Math.max(0, Math.min(TOOL_DAMAGE_TABLE.length - 1, effectiveLevel))] || 5;
+    node.hp = Math.max(0, node.hp - hitPower);
+    node.hitFlash = 0.22;
 
     if (isTree) audio.playChop();
     else audio.playMine();
@@ -799,11 +811,17 @@ export class WorldSystem {
     this.renderer.triggerShake(3.8);
     const sparkColor = node.item === 'oro_mineral' ? '#f5c84c' : node.item === 'mitril' ? '#38bdf8' : isTree ? '#c4863b' : '#cbd5e1';
     this.spawnParticles(node.x, node.y - 16, sparkColor, 9, 'shard');
+    this.addFloatingText(
+      node.x + (Math.random() - 0.5) * 12,
+      node.y - (isTree ? 44 : 28),
+      `-${hitPower}`,
+      hitPower >= 10 ? '#f8d275' : '#e2e8f0'
+    );
 
     if (node.hp <= 0) {
       node.depleted = true;
       node.respawnTimer = 25;
-      const qty = 1 + (toolLevel >= 3 ? 1 : 0);
+      const qty = 1 + (effectiveLevel >= 3 ? 1 : 0);
       const added = addItem(node.item, qty);
       const itemObj = GameData.itemMap[node.item];
       if (added > 0) {
