@@ -46,7 +46,56 @@ export const MODEL_MANIFEST = {
     rotY: 0
   },
 
-  // Estaciones de la Isla Refugio estilo Rust (Modelos estáticos .glb)
+  // Construcciones y estaciones (Modelos estáticos .glb de Meshy.ai)
+  market_stall: {
+    url: './assets/models/market_stall.glb',
+    enabled: false,
+    targetHeight: 46,
+    yOffset: 0,
+    rotY: 0
+  },
+  artisan_forge: {
+    url: './assets/models/artisan_forge.glb',
+    enabled: false,
+    targetHeight: 50,
+    yOffset: 0,
+    rotY: 0
+  },
+  stone_warehouse: {
+    url: './assets/models/stone_warehouse.glb',
+    enabled: false,
+    targetHeight: 54,
+    yOffset: 0,
+    rotY: 0
+  },
+  watchtower: {
+    url: './assets/models/watchtower.glb',
+    enabled: false,
+    targetHeight: 82,
+    yOffset: 0,
+    rotY: 0
+  },
+  healing_shrine: {
+    url: './assets/models/healing_shrine.glb',
+    enabled: false,
+    targetHeight: 52,
+    yOffset: 0,
+    rotY: 0
+  },
+  lumber_camp: {
+    url: './assets/models/lumber_camp.glb',
+    enabled: false,
+    targetHeight: 44,
+    yOffset: 0,
+    rotY: 0
+  },
+  bronze_brazier: {
+    url: './assets/models/bronze_brazier.glb',
+    enabled: false,
+    targetHeight: 38,
+    yOffset: 0,
+    rotY: 0
+  },
   workbench: {
     url: './assets/models/workbench.glb',
     enabled: false,
@@ -176,24 +225,29 @@ class ModelLoaderManager {
         const clip = gltf.animations.find((c) => regex.test(c.name)) || (fallbackIdx !== null ? gltf.animations[fallbackIdx] : null);
         return clip ? mixer.clipAction(clip) : null;
       };
-      actions.idle = mapClip(/idle|stand|breath/i, 0);
-      actions.walk = mapClip(/walk|run|jog|move/i, 0);
-      actions.attack = mapClip(/attack|slash|hit|swing|punch|strike/i, null);
-      actions.death = mapClip(/death|die|fall/i, null);
+      actions.idle = mapClip(/idle|stand|breath|wait/i, 0);
+      actions.walk = mapClip(/walk|run|jog|move|locomotion/i, gltf.animations.length > 1 ? 1 : 0);
+      actions.attack = mapClip(/attack|slash|hit|swing|punch|strike|chop/i, null);
+      actions.death = mapClip(/death|die|fall|defeat/i, null);
+      if (actions.attack) {
+        actions.attack.setLoop(THREE.LoopOnce, 1);
+        actions.attack.clampWhenFinished = false;
+      }
       if (actions.death) {
         actions.death.setLoop(THREE.LoopOnce, 1);
         actions.death.clampWhenFinished = true;
       }
     }
 
-    const setAnimation = (name) => {
-      if (!mixer || activeName === name) return;
+    const setAnimation = (name, force = false) => {
+      if (!mixer) return;
       const next = actions[name] || actions.idle;
       if (!next) return;
+      if (!force && activeName === name && next.isRunning()) return;
       if (activeAction && activeAction !== next) {
-        activeAction.fadeOut(0.14);
+        activeAction.fadeOut(0.12);
       }
-      next.reset().fadeIn(0.14).play();
+      next.reset().fadeIn(0.12).play();
       activeAction = next;
       activeName = name;
     };

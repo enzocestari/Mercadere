@@ -593,31 +593,127 @@ export function createConstructionMesh3D(c, def) {
   const w = def.w || 58;
   const h = def.h || 52;
 
-  if (c.type === 'watchtower') {
-    const tower = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(16, 20, 62, 8), stdMat(0xd6ccb8, 0.82, 0.06)));
-    tower.position.y = 31;
-    const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(23, 20, 8), stdMat(0xb84a2a, 0.75, 0.1)));
-    roof.position.y = 72;
-    g.add(tower, roof);
+  if (c.type === 'bronze_brazier') {
+    const plinth = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(11, 14, 7, 8), stdMat(0xc7bdab, 0.84, 0.06)));
+    plinth.position.y = 3.5;
+    const stem = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(3.8, 5.2, 18, 8), stdMat(0xb67b36, 0.42, 0.72)));
+    stem.position.y = 16;
+    const bowl = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(11.5, 6.2, 7.5, 10), stdMat(0x9a6427, 0.38, 0.78)));
+    bowl.position.y = 27;
+    const ember = new THREE.Mesh(
+      new THREE.SphereGeometry(7.2, 8, 6),
+      stdMat(0xff6b1a, 0.4, 0.1, 0xff4500, 1.2)
+    );
+    ember.scale.set(1, 0.45, 1);
+    ember.position.y = 30.5;
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(6.4, 15, 7),
+      stdMat(0xffc947, 0.3, 0.05, 0xff8c00, 1.4)
+    );
+    flame.position.y = 38;
+    g.add(plinth, stem, bowl, ember, flame);
+    g.userData.flameTarget = flame;
+    g.userData.labelY = 52;
+  } else if (c.type === 'watchtower') {
+    const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(21, 24, 8, 8), stdMat(0xbab09c, 0.86, 0.05)));
+    base.position.y = 4;
+    const tower = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(15, 19, 58, 8), stdMat(0xd6ccb8, 0.82, 0.06)));
+    tower.position.y = 35;
+    const deck = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(20, 18, 6, 8), stdMat(0x7c4a21, 0.86, 0.06)));
+    deck.position.y = 66;
+    const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(23, 20, 8), stdMat(0x8f4226, 0.74, 0.12)));
+    roof.position.y = 79;
+    g.add(base, tower, deck, roof);
+    g.userData.labelY = 92;
   } else if (c.type === 'healing_shrine') {
     const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(28, 32, 8, 12), stdMat(0xe5dccb, 0.75, 0.08)));
     base.position.y = 4;
+    const colMat = stdMat(0xf0e9da, 0.75, 0.06);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const col = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 26, 8), colMat));
+      col.position.set(Math.cos(a) * 20, 21, Math.sin(a) * 20);
+      g.add(col);
+    }
     const crystal = new THREE.Mesh(
       new THREE.OctahedronGeometry(11, 0),
-      stdMat(0x56c286, 0.25, 0.2, 0x38a169, 0.9)
+      stdMat(0x56c286, 0.25, 0.2, 0x38a169, 0.95)
     );
     crystal.position.y = 34;
     g.add(base, crystal);
     g.userData.spinTarget = crystal;
-  } else {
-    const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 6, h), stdMat(0xbdb29c, 0.84, 0.05)));
+    g.userData.labelY = 56;
+  } else if (c.type === 'artisan_forge') {
+    const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 6, h), stdMat(0x8c8275, 0.88, 0.06)));
     base.position.y = 3;
-    const body = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 8, 30, h - 8), stdMat(0xe2d8c5, 0.8, 0.06)));
-    body.position.y = 21;
-    const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, h) * 0.7, 20, 4), stdMat(0xb6833c, 0.55, 0.35)));
+    const hearth = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w * 0.54, 24, h * 0.56), stdMat(0x5c4b42, 0.86, 0.08)));
+    hearth.position.set(-w * 0.14, 18, -h * 0.08);
+    const chimney = addShadow(new THREE.Mesh(new THREE.BoxGeometry(18, 28, 18), stdMat(0x4b3f38, 0.9, 0.06)));
+    chimney.position.set(-w * 0.18, 42, -h * 0.12);
+    const fire = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 10, 12),
+      stdMat(0xffa726, 0.35, 0.1, 0xff5722, 1.35)
+    );
+    fire.position.set(-w * 0.14, 14, h * 0.2);
+    const anvilBase = addShadow(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), stdMat(0x6b401d, 0.88, 0.04)));
+    anvilBase.position.set(w * 0.24, 11, h * 0.08);
+    const anvil = addShadow(new THREE.Mesh(new THREE.BoxGeometry(18, 7, 10), stdMat(0x475569, 0.42, 0.78)));
+    anvil.position.set(w * 0.24, 19.5, h * 0.08);
+    g.add(base, hearth, chimney, fire, anvilBase, anvil);
+    g.userData.flameTarget = fire;
+    g.userData.labelY = 62;
+  } else if (c.type === 'market_stall') {
+    const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 5, h), stdMat(0x8c6239, 0.88, 0.04)));
+    deck.position.y = 2.5;
+    const counter = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 14, 15, 14), stdMat(0x6d4522, 0.85, 0.05)));
+    counter.position.set(0, 12.5, h * 0.24);
+    const postMat = stdMat(0x523117, 0.9, 0.04);
+    for (const [px, pz, ph] of [[-w * 0.42, -h * 0.38, 36], [w * 0.42, -h * 0.38, 36], [-w * 0.42, h * 0.36, 30], [w * 0.42, h * 0.36, 30]]) {
+      const post = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, ph, 7), postMat));
+      post.position.set(px, 5 + ph / 2, pz);
+      g.add(post);
+    }
+    const awning = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w + 6, 4.5, h + 6), stdMat(0xb84c2b, 0.74, 0.08)));
+    awning.position.set(0, 39, 0);
+    awning.rotation.x = 0.12;
+    const stripe = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w * 0.36, 4.8, h + 7), stdMat(0xf5e6c8, 0.76, 0.05)));
+    stripe.position.set(0, 39.2, 0);
+    stripe.rotation.x = 0.12;
+    const crate = addShadow(new THREE.Mesh(new THREE.BoxGeometry(14, 12, 14), stdMat(0xa67442, 0.84, 0.05)));
+    crate.position.set(-w * 0.24, 11, -h * 0.1);
+    const amphora = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(4.5, 6, 14, 8), stdMat(0xc46d3b, 0.72, 0.08)));
+    amphora.position.set(w * 0.24, 12, -h * 0.12);
+    g.add(deck, counter, awning, stripe, crate, amphora);
+    g.userData.labelY = 52;
+  } else if (c.type === 'lumber_camp') {
+    const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 5, h), stdMat(0x7c5330, 0.88, 0.04)));
+    deck.position.y = 2.5;
+    const shed = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 26, h * 0.76), stdMat(0x9a6b3e, 0.84, 0.05)));
+    shed.position.set(-w * 0.16, 18, 0);
+    const roof = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w * 0.64, 5, h * 0.86), stdMat(0x5c3c22, 0.84, 0.06)));
+    roof.position.set(-w * 0.16, 33, 0);
+    roof.rotation.z = -0.14;
+    const logMat = stdMat(0x6b401d, 0.9, 0.04);
+    for (let i = 0; i < 3; i++) {
+      const log = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 28, 7), logMat));
+      log.rotation.x = Math.PI / 2;
+      log.position.set(w * 0.24 + (i - 1) * 7.5, 9, 4);
+      g.add(log);
+    }
+    g.add(deck, shed, roof);
+    g.userData.labelY = 48;
+  } else {
+    // stone_warehouse u otra construcción general de mármol
+    const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 7, h), stdMat(0xbdb29c, 0.84, 0.05)));
+    base.position.y = 3.5;
+    const body = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 10, 32, h - 10), stdMat(0xe5dccb, 0.8, 0.06)));
+    body.position.y = 23;
+    const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, h) * 0.7, 22, 4), stdMat(def.roofColor || 0x9c6e44, 0.68, 0.14)));
     roof.rotation.y = Math.PI / 4;
-    roof.position.y = 46;
+    roof.scale.set(w / Math.max(w, h), 1, h / Math.max(w, h));
+    roof.position.y = 50;
     g.add(base, body, roof);
+    g.userData.labelY = 66;
   }
   return g;
 }

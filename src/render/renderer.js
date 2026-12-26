@@ -173,6 +173,8 @@ export class GameRenderer {
     this.telegraphPool = [];
     this.slashPool = [];
     this.projPool = [];
+    this.arcGeo = new THREE.RingGeometry(0.58, 1.0, 18, 1, -Math.PI * 0.45, Math.PI * 0.9);
+    this.ringGeo = new THREE.RingGeometry(0.62, 1.0, 28);
   }
 
   onMeshyModelReady(key) {
@@ -188,6 +190,12 @@ export class GameRenderer {
         if (rig.enemyType === key && !rig.isGLB) {
           this.dynamicGroup.remove(rig.root);
           this.enemyRigs.delete(uid);
+        }
+      }
+      for (const [uid, mesh] of this.constructionMeshes.entries()) {
+        if (mesh.userData?.constructionType === key && !mesh.userData?.isGLB) {
+          this.islandGroup.remove(mesh);
+          this.constructionMeshes.delete(uid);
         }
       }
     }
@@ -222,7 +230,16 @@ export class GameRenderer {
     this.minimapTop = this.w < 780 ? 150 : 104;
   }
 
+  disposeGroupGeometries(group) {
+    group.traverse((child) => {
+      if (child.isMesh && child.geometry) {
+        child.geometry.dispose();
+      }
+    });
+  }
+
   prepareIsland(island) {
+    this.disposeGroupGeometries(this.islandGroup);
     this.islandGroup.clear();
     for (const rig of this.enemyRigs.values()) this.dynamicGroup.remove(rig.root);
     this.enemyRigs.clear();
@@ -395,13 +412,26 @@ export class GameRenderer {
       activeUids.add(c.uid);
       let mesh = this.constructionMeshes.get(c.uid);
       if (!mesh) {
-        mesh = createConstructionMesh3D(c, def);
+        if (modelLoader.hasReadyModel(c.type)) {
+          const glbInst = modelLoader.createInstance(c.type);
+          mesh = glbInst.root;
+          mesh.position.set(c.x, 0, c.y);
+          mesh.userData.isGLB = true;
+          mesh.userData.labelY = (def.h || 52) + 10;
+        } else {
+          mesh = createConstructionMesh3D(c, def);
+        }
+        mesh.userData.constructionType = c.type;
         this.islandGroup.add(mesh);
         this.constructionMeshes.set(c.uid, mesh);
       }
       if (mesh.userData.spinTarget) {
         mesh.userData.spinTarget.rotation.y = timeSec * 1.4;
         mesh.userData.spinTarget.position.y = 34 + Math.sin(timeSec * 3) * 3;
+      }
+      if (mesh.userData.flameTarget) {
+        const flk = 0.88 + Math.sin(timeSec * 11 + c.x) * 0.16;
+        mesh.userData.flameTarget.scale.set(0.92 + Math.cos(timeSec * 9) * 0.08, flk, 0.92 + Math.sin(timeSec * 9) * 0.08);
       }
     }
     for (const [uid, mesh] of this.constructionMeshes.entries()) {
@@ -418,9 +448,12 @@ export class GameRenderer {
       this.heroRig.root.position.set(p.x, 0, p.y);
       this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * 14);
       this.heroRig.setAnimation(p.swingTimer > 0 ? 'attack' : p.moving ? 'walk' : 'idle');
-      if (p.hitFlash > 0) this.heroRig.setTint(0xff4433, 0.8);
-      else this.heroRig.setTint(0x000000, 0);
-      this.heroRig.setRefineGlow((stats.weapon?.tier || 1) >= 4 ? 9 : 0, timeSec);
+      if (p.hitFlash > 0) {
+        this.heroRig.setTint(0xff4433, 0.8);
+      } else {
+        this.heroRig.setTint(0x000000, 0);
+        this.heroRig.setRefineGlow((stats.weapon?.tier || 1) >= 4 ? 9 : 0, timeSec);
+      }
       this.heroRig.update(dt);
     } else {
       this.heroRig.updateStyle(stats);
@@ -547,16 +580,20 @@ export class GameRenderer {
           side: THREE.DoubleSide,
           depthWrite: false
         });
-        mesh = new THREE.Mesh(new THREE.RingGeometry(0.62, 1.0, 28), mat);
+        mesh = new THREE.Mesh(this.ringGeo, mat);
         mesh.rotation.x = -Math.PI / 2;
         this.fxGroup.add(mesh);
         this.slashPool.push(mesh);
       }
+      const isArc = fx.kind === 'arc';
+      const targetGeo = isArc ? this.arcGeo : this.ringGeo;
+      if (mesh.geometry !== targetGeo) mesh.geometry = targetGeo;
       mesh.visible = true;
       mesh.material.color.set(fx.color || '#f5c85b');
-      mesh.material.opacity = alpha * 0.85;
+      mesh.material.opacity = alpha * 0.88;
       const expand = fx.kind === 'shockwave' ? 0.35 + (1 - alpha) * 0.85 : 0.85 + (1 - alpha) * 0.25;
       mesh.position.set(fx.x, fx.kind === 'shockwave' ? 2 : 18, fx.y);
+      mesh.rotation.z = isArc ? -(fx.angle || 0) : timeSec * 6;
       mesh.scale.setScalar((fx.radius || 46) * expand);
     }
     for (let i = sIdx; i < this.slashPool.length; i++) {
@@ -643,22 +680,93 @@ export class GameRenderer {
     const isl = world.island;
     if (!isl) return;
 
-    // 1. Etiquetas de NPCs
+    const drawPlaque = (sx, sy, label, borderColor = 'rgba(215, 168, 92, 0.55)', textColor = '#f7efe0') => {
+      const tw = ctx.measureText(label).width + 14;
+      ctx.fillStyle = 'rgba(14, 11, 8, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(sx - tw / 2, sy - 11, tw, 17, 5);
+      ctx.fill();
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = textColor;
+      ctx.fillText(label, sx, sy + 1);
+    };
+
     ctx.textAlign = 'center';
+
+    // 0. Placas de edificios de la ciudad
+    ctx.font = '700 10.5px Inter, system-ui, sans-serif';
+    for (const b of isl.buildings || []) {
+      const title = b.label || b.name;
+      if (!title) continue;
+      const yH = b.type === 'dock' ? 24 : 84;
+      const pos = this.projectToScreen(b.x + b.w / 2, yH, b.y + b.h / 2);
+      if (!pos || pos.x < -80 || pos.x > this.w + 80 || pos.y < -30 || pos.y > this.h + 30) continue;
+      drawPlaque(pos.x, pos.y, title, 'rgba(245, 200, 91, 0.65)', '#f6dfa4');
+    }
+
+    // 0.5. Placas de construcciones del jugador (+ botín acumulado)
+    ctx.font = '600 10px Inter, system-ui, sans-serif';
+    for (const c of getIslandConstructions(isl.id)) {
+      const def = GameData.buildingMap[c.type];
+      if (!def || def.isFarmPlot) continue;
+      const mesh = this.constructionMeshes.get(c.uid);
+      const labelY = mesh?.userData?.labelY || 58;
+      const pos = this.projectToScreen(c.x, labelY, c.y);
+      if (!pos || pos.x < -80 || pos.x > this.w + 80 || pos.y < -30 || pos.y > this.h + 30) continue;
+      const stars = '★'.repeat(c.level || 1);
+      drawPlaque(pos.x, pos.y, `${def.name} ${stars}`, 'rgba(86, 194, 134, 0.68)', '#e2f8ec');
+
+      if (c.storedLoot) {
+        const totalLoot = Object.values(c.storedLoot).reduce((s, v) => s + v, 0);
+        if (totalLoot > 0) {
+          drawPlaque(pos.x, pos.y - 19, `+${totalLoot} botín`, 'rgba(245, 200, 91, 0.85)', '#fde68a');
+        }
+      }
+    }
+
+    // 0.8. Etiqueta del fantasma en Modo Construcción
+    if (building.isBuildMode() && building.activeType) {
+      const def = GameData.buildingMap[building.activeType];
+      if (def) {
+        const pos = this.projectToScreen(building.ghost.x, 42, building.ghost.y);
+        if (pos) {
+          ctx.font = '700 11px Inter, system-ui, sans-serif';
+          const ok = building.ghost.valid;
+          const msg = ok ? `✓ ${def.name}` : `✕ ${building.ghost.reason || 'Bloqueado'}`;
+          drawPlaque(
+            pos.x,
+            pos.y,
+            msg,
+            ok ? 'rgba(86, 194, 134, 0.9)' : 'rgba(239, 83, 71, 0.9)',
+            ok ? '#a7f3d0' : '#fecaca'
+          );
+        }
+      }
+    }
+
+    // 1. Etiquetas de NPCs
     ctx.font = '600 10.5px Inter, system-ui, sans-serif';
     for (const npc of isl.npcs || []) {
       const pos = this.projectToScreen(npc.x, 48, npc.y);
       if (!pos || pos.x < -60 || pos.x > this.w + 60 || pos.y < -40 || pos.y > this.h + 40) continue;
-      const tw = ctx.measureText(npc.name).width + 12;
-      ctx.fillStyle = 'rgba(14, 11, 8, 0.8)';
-      ctx.beginPath();
-      ctx.roundRect(pos.x - tw / 2, pos.y - 11, tw, 16, 5);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(215, 168, 92, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = '#f7efe0';
-      ctx.fillText(npc.name, pos.x, pos.y + 0.5);
+      drawPlaque(pos.x, pos.y, npc.name);
+    }
+
+    // 1.5. Barras de vida de árboles y vetas al recolectar
+    for (let i = 0; i < world.nodes.length; i++) {
+      const n = world.nodes[i];
+      if (n.depleted || n.hp >= n.maxHp) continue;
+      const pos = this.projectToScreen(n.x, n.kind === 'tree' ? 66 : 36, n.y);
+      if (!pos) continue;
+      const bw = 36;
+      const bh = 4.5;
+      const ratio = Math.max(0, Math.min(1, n.hp / Math.max(1, n.maxHp)));
+      ctx.fillStyle = 'rgba(12, 10, 8, 0.86)';
+      ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
+      ctx.fillStyle = n.kind === 'tree' ? '#56c286' : '#f5c85b';
+      ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
     }
 
     // 2. Barras de vida de Enemigos
