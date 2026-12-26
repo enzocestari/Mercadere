@@ -11,7 +11,7 @@ export const MODEL_MANIFEST = {
   hero: {
     url: './assets/models/hero_base.glb',
     enabled: true,
-    targetHeight: 56,
+    targetHeight: 61.6,
     yOffset: 0,
     rotY: 0
   },

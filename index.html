@@ -28,69 +28,84 @@
   <h1 class="sr-only">Mercadere — Crónicas del Egeo ARPG</h1>
   <canvas id="gameCanvas" aria-label="Mundo 3D de Mercadere"></canvas>
 
-  <!-- HUD Superior ARPG -->
+  <!-- HUD Minimalista ARPG -->
   <div class="hud-stack">
     <header class="hud-top">
       <div class="hud-left">
-        <button id="btn-hero-plate" class="hero-plate" title="Héroe, Equipo y Atributos (C)">
-          <div class="hero-crest">
-            <span data-icon="hero_shield" data-size="26"></span>
-            <span id="hud-level" class="hero-level-badge">1</span>
-            <span id="hud-attr-dot" class="hero-attr-dot hidden"></span>
-          </div>
-          <div class="hero-vitals">
-            <div class="vital-row">
-              <span class="vital-label">HP</span>
-              <div class="vital-track">
-                <div id="hud-hp-bar" class="vital-fill hp" style="width:100%"></div>
-                <span id="hud-hp-text" class="vital-text">100/100</span>
+        <div class="hero-status-card">
+          <button id="btn-hero-plate" class="hero-plate" title="Héroe, Equipo y Atributos (C)">
+            <div class="hero-crest">
+              <span data-icon="hero_shield" data-size="22"></span>
+              <span id="hud-level" class="hero-level-badge">1</span>
+              <span id="hud-attr-dot" class="hero-attr-dot hidden"></span>
+            </div>
+            <div class="hero-vitals">
+              <div class="vital-row">
+                <span class="vital-label">HP</span>
+                <div class="vital-track">
+                  <div id="hud-hp-bar" class="vital-fill hp" style="width:100%"></div>
+                  <span id="hud-hp-text" class="vital-text">100/100</span>
+                </div>
+              </div>
+              <div class="vital-row">
+                <span class="vital-label">EN</span>
+                <div class="vital-track">
+                  <div id="hud-energy-bar" class="vital-fill energy" style="width:100%"></div>
+                  <span id="hud-energy-text" class="vital-text">100/100</span>
+                </div>
+              </div>
+              <div class="xp-track" title="Experiencia">
+                <div id="hud-xp-bar" class="xp-fill" style="width:0%"></div>
               </div>
             </div>
-            <div class="vital-row">
-              <span class="vital-label">EN</span>
-              <div class="vital-track">
-                <div id="hud-energy-bar" class="vital-fill energy" style="width:100%"></div>
-                <span id="hud-energy-text" class="vital-text">100/100</span>
-              </div>
-            </div>
-            <div class="xp-track" title="Experiencia">
-              <div id="hud-xp-bar" class="xp-fill" style="width:0%"></div>
-            </div>
-          </div>
-        </button>
+          </button>
 
-        <div class="hud-pill gold-pill" title="Dracmas de Oro">
-          <span data-icon="gold_coin" data-size="22"></span>
-          <strong id="hud-gold">180</strong>
-        </div>
-
-        <div class="hud-pill island-pill">
-          <span data-icon="build_temple" data-size="22"></span>
-          <div>
-            <div id="hud-island" class="hud-title">Ágora de Olivos</div>
-            <div id="hud-day" class="hud-sub">Día 1 · Mañana</div>
+          <div class="hero-meta-strip">
+            <span class="meta-gold" title="Dracmas de Oro">
+              <span data-icon="gold_coin" data-size="14"></span>
+              <strong id="hud-gold">180</strong>
+            </span>
+            <span class="meta-sep">·</span>
+            <span id="hud-day" class="meta-day">Día 1</span>
+            <span class="meta-sep">·</span>
+            <span class="meta-cargo" title="Capacidad de Bodega">
+              <span data-icon="bag_cargo" data-size="13"></span>
+              <span id="hud-cargo">0/30</span>
+            </span>
           </div>
         </div>
       </div>
 
       <div class="hud-right">
-        <div class="hud-pill" title="Capacidad de Bodega">
-          <span data-icon="bag_cargo" data-size="20"></span>
-          <strong id="hud-cargo">0/30</strong>
+        <div id="hud-minimap-wrap" class="minimap-widget collapsed">
+          <button class="icon-btn minimap-toggle" id="btn-minimap" type="button" title="Minimapa" aria-expanded="false">
+            <span data-icon="build_temple" data-size="16"></span>
+            <span id="hud-island" class="minimap-label">Mapa</span>
+          </button>
+          <div class="minimap-panel">
+            <canvas id="hud-minimap-canvas" width="96" height="96"></canvas>
+          </div>
         </div>
         <button class="icon-btn" id="btn-sound" title="Activar o silenciar sonido">
-          <span data-icon="sound_on" data-size="20"></span>
+          <span data-icon="sound_on" data-size="17"></span>
         </button>
         <button class="icon-btn" id="btn-news" title="Crónica Económica y Guardado">
-          <span data-icon="chronicle" data-size="20"></span>
+          <span data-icon="chronicle" data-size="17"></span>
         </button>
       </div>
     </header>
 
-    <div class="economy-ticker" id="hud-ticker">
+    <!-- Conservados ocultos para compatibilidad sin ensuciar la pantalla (info visible en Diario/Crónica) -->
+    <div class="economy-ticker hidden" id="hud-ticker" aria-hidden="true">
       <span class="herald-badge" id="hud-cycle">Estabilidad</span>
-      <span id="hud-event-text">Mercados serenos a lo largo del Archipiélago Egeo.</span>
+      <span id="hud-event-text"></span>
     </div>
+  </div>
+
+  <!-- Etiqueta flotante contextual (solo visible en rango de interacción) -->
+  <div id="hud-proximity-tag" class="proximity-tag hidden" aria-live="polite">
+    <span id="hud-proximity-icon" class="proximity-tag-ico"></span>
+    <span id="hud-proximity-name" class="proximity-tag-name"></span>
   </div>
 
   <!-- Barra Contextual de Modo Construcción -->
@@ -116,17 +131,17 @@
     <nav class="quick-dock" aria-label="Acciones personales del jugador">
       <button class="dock-btn" data-open="character">
         <span class="dock-key">C</span>
-        <span class="dock-ico" data-icon="hero_shield" data-size="24"></span>
+        <span class="dock-ico" data-icon="hero_shield" data-size="19"></span>
         <small>Héroe</small>
       </button>
       <button class="dock-btn" data-open="handcraft">
         <span class="dock-key">H</span>
-        <span class="dock-ico" data-icon="hand_craft" data-size="24"></span>
+        <span class="dock-ico" data-icon="hand_craft" data-size="19"></span>
         <small>Manos</small>
       </button>
       <button class="dock-btn" data-open="diary">
         <span class="dock-key">J</span>
-        <span class="dock-ico" data-icon="quest_scroll" data-size="24"></span>
+        <span class="dock-ico" data-icon="quest_scroll" data-size="19"></span>
         <small>Diario</small>
       </button>
     </nav>
@@ -135,24 +150,24 @@
       <div class="skill-column">
         <div class="skill-row">
           <button id="btn-potion" class="skill-btn" title="Beber Poción de Ambrosía (1)">
-            <span data-icon="pocion_ambrosia" data-size="22"></span>
+            <span data-icon="pocion_ambrosia" data-size="18"></span>
             <small>Curar</small>
             <span id="hud-potion-count" class="skill-badge">2</span>
           </button>
           <button id="btn-whirlwind" class="skill-btn" title="Torbellino de Bronce (2)">
-            <span data-icon="whirlwind_skill" data-size="22"></span>
+            <span data-icon="whirlwind_skill" data-size="18"></span>
             <small>Giro</small>
             <span id="hud-whirl-cd" class="skill-cd-overlay hidden"></span>
           </button>
         </div>
-        <button id="btn-sleep" class="skill-btn" title="Descansar y avanzar al siguiente día">
-          <span data-icon="moon_rest" data-size="20"></span>
+        <button id="btn-sleep" class="skill-btn skill-btn-sm" title="Descansar y avanzar al siguiente día">
+          <span data-icon="moon_rest" data-size="16"></span>
           <small>Día+</small>
         </button>
       </div>
 
       <button id="btn-action" class="primary-action idle-mode" title="Atacar / Recolectar / Interactuar (Espacio / E)">
-        <span id="action-icon" data-icon="espada_bronce" data-size="30"></span>
+        <span id="action-icon" data-icon="espada_bronce" data-size="25"></span>
         <small id="action-label">Atacar</small>
       </button>
     </div>
