@@ -24,6 +24,14 @@ export const GameData = {
   quests: QUESTS_DATA
 };
 
+export const WEAPON_GEMS = {
+  resina_ambar: { id: 'resina_ambar', name: 'Ámbar Solar', color: '#f59e0b', hex: 0xf59e0b, atk: 4, crit: 0.04, bonusLabel: '+4 ATK · +4% Crít' },
+  plata: { id: 'plata', name: 'Gema de Plata', color: '#e2e8f0', hex: 0xe2e8f0, atk: 6, hp: 18, bonusLabel: '+6 ATK · +18 HP' },
+  oro_mineral: { id: 'oro_mineral', name: 'Gema de Oro', color: '#facc15', hex: 0xfacc15, atk: 5, tradePct: 10, bonusLabel: '+5 ATK · +10% Comercio' },
+  rubi: { id: 'rubi', name: 'Rubí Carmesí', color: '#f43f5e', hex: 0xf43f5e, atk: 10, crit: 0.08, bonusLabel: '+10 ATK · +8% Crít' },
+  mitril: { id: 'mitril', name: 'Cristal de Mitril', color: '#38bdf8', hex: 0x38bdf8, atk: 14, def: 5, crit: 0.1, bonusLabel: '+14 ATK · +5 DEF · +10% Crít' }
+};
+
 export function createInitialState() {
   return {
     gold: 180,
@@ -42,8 +50,10 @@ export function createInitialState() {
     equipment: {
       weapon: 'espada_bronce',
       armor: 'tunica_viajero',
-      amulet: 'none'
+      amulet: 'none',
+      activeHand: 'weapon'
     },
+    weaponGems: {},
     unlockedWeapons: ['espada_bronce'],
     unlockedArmors: ['tunica_viajero'],
     unlockedAmulets: ['none'],
@@ -101,6 +111,7 @@ function hydrateState(parsed) {
     ...parsed,
     attributes: { ...base.attributes, ...(parsed.attributes || {}) },
     equipment: { ...base.equipment, ...(parsed.equipment || {}) },
+    weaponGems: { ...(parsed.weaponGems || {}) },
     unlockedWeapons: Array.isArray(parsed.unlockedWeapons) && parsed.unlockedWeapons.length > 0
       ? parsed.unlockedWeapons
       : base.unlockedWeapons,
@@ -210,6 +221,9 @@ export function getPlayerStats() {
   const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
   const weaponUpgradeLv = getGearUpgradeLevel('weapon', weapon.id);
   const armorUpgradeLv = getGearUpgradeLevel('armor', armor.id);
+  const weaponRefinePlus = Math.max(0, weaponUpgradeLv - 1);
+  const weaponGemId = state.weaponGems?.[weapon.id] || null;
+  const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
 
@@ -220,6 +234,7 @@ export function getPlayerStats() {
     (armor.bonusHp || 0) +
     (armorUpgradeLv - 1) * 18 +
     (amulet.bonusHp || 0) +
+    (weaponGem?.hp || 0) +
     refugeBonuses.bonusHp;
 
   const maxEnergy =
@@ -233,7 +248,8 @@ export function getPlayerStats() {
     (state.level - 1) * 2 +
     (str - 1) * 4 +
     (weapon.atk || 0) +
-    (weaponUpgradeLv - 1) * 5 +
+    weaponRefinePlus * 5 +
+    (weaponGem?.atk || 0) +
     (amulet.atk || 0);
 
   const def =
@@ -242,10 +258,19 @@ export function getPlayerStats() {
     (vit - 1) * 2 +
     (armor.def || 0) +
     (armorUpgradeLv - 1) * 3 +
+    (weaponGem?.def || 0) +
     (amulet.def || 0);
 
-  const critChance = Math.min(0.68, (weapon.crit || 0.08) + (weaponUpgradeLv - 1) * 0.02 + (str - 1) * 0.015);
-  const tradeBonus = 1 + (trade - 1) * 0.04 + (amulet.tradePct || 0) / 100 + refugeBonuses.sellBonusPct / 100;
+  const critChance = Math.min(
+    0.68,
+    (weapon.crit || 0.08) + weaponRefinePlus * 0.02 + (weaponGem?.crit || 0) + (str - 1) * 0.015
+  );
+  const tradeBonus =
+    1 +
+    (trade - 1) * 0.04 +
+    (amulet.tradePct || 0) / 100 +
+    (weaponGem?.tradePct || 0) / 100 +
+    refugeBonuses.sellBonusPct / 100;
   const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(45, (state.level - 1) * 3);
 
   let craftBonusPct = 0;
@@ -266,6 +291,8 @@ export function getPlayerStats() {
     armor,
     amulet,
     weaponUpgradeLv,
+    weaponRefinePlus,
+    weaponGem,
     armorUpgradeLv,
     craftBonusPct,
     refugeBonuses

@@ -287,9 +287,9 @@ class ModelLoaderManager {
       rightHandBone.add(handSocket);
     }
 
-    const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null) => {
+    const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null, refinePlus = 0, gemColorHex = null) => {
       if (!handSocket) return;
-      const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}` : '';
+      const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}|${refinePlus}|${gemColorHex || ''}` : '';
       if (sig === currentHeldSig) return;
       currentHeldSig = sig;
       while (handSocket.children.length > 0) {
@@ -299,7 +299,7 @@ class ModelLoaderManager {
         handSocket.visible = false;
         return;
       }
-      const mesh = meshBuilder(kind, tier, bladeColorHex);
+      const mesh = meshBuilder(kind, tier, bladeColorHex, refinePlus, gemColorHex);
       if (mesh) {
         handSocket.add(mesh);
         handSocket.visible = true;

@@ -307,6 +307,47 @@ export class CraftingSystem {
   equipWeapon(weaponId) {
     if (!(state.unlockedWeapons || []).includes(weaponId)) return false;
     state.equipment.weapon = weaponId;
+    state.equipment.activeHand = 'weapon';
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
+  }
+
+  setActiveHand(handKey) {
+    const allowed = ['weapon', 'axe', 'pickaxe', 'hoe', 'hammer', 'none'];
+    if (!allowed.includes(handKey)) return false;
+    if (handKey !== 'weapon' && handKey !== 'none' && (state.tools[handKey] || 0) <= 0) return false;
+    state.equipment.activeHand = handKey;
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
+  }
+
+  socketWeaponGem(weaponId, gemId) {
+    if (!(state.unlockedWeapons || []).includes(weaponId)) return { ok: false, reason: 'Arma no desbloqueada' };
+    if ((state.inventory[gemId] || 0) <= 0) {
+      audio.playError();
+      return { ok: false, reason: 'No tienes esa gema en tu mochila' };
+    }
+    if (!state.weaponGems) state.weaponGems = {};
+    const prev = state.weaponGems[weaponId];
+    if (prev === gemId) return { ok: false, reason: 'Esa gema ya está engarzada' };
+    if (prev) addItem(prev, 1);
+    removeItem(gemId, 1);
+    state.weaponGems[weaponId] = gemId;
+    audio.playUpgrade();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true };
+  }
+
+  unsocketWeaponGem(weaponId) {
+    if (!state.weaponGems || !state.weaponGems[weaponId]) return false;
+    const prev = state.weaponGems[weaponId];
+    delete state.weaponGems[weaponId];
+    addItem(prev, 1);
     audio.playCraft();
     saveGame();
     bus.emit('state_changed');

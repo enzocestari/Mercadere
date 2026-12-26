@@ -773,6 +773,7 @@ export class WorldSystem {
   }
 
   handleGather(node) {
+    if (this.player.swingTimer > 0) return;
     if (state.energy < CONFIG.PLAYER.GATHER_ENERGY) return this.noEnergy();
 
     const isTree = node.kind === 'tree';
@@ -784,7 +785,7 @@ export class WorldSystem {
     // Mano vacía o herramienta incorrecta: 5 | Nv.1: 10 | Nv.2 Hierro: 18 | Nv.3 Bronce: 28 | Nv.4 Plata: 40 | Nv.5 Acero: 55 | Nv.6 Mitril: 75
     const TOOL_DAMAGE_TABLE = [5, 10, 18, 28, 40, 55, 75];
     let effectiveLevel = ownedMatchLevel;
-    if (activeHand) {
+    if (activeHand && activeHand !== 'weapon') {
       effectiveLevel = activeHand === matchingToolKey ? ownedMatchLevel : 0;
     }
 
@@ -797,7 +798,8 @@ export class WorldSystem {
 
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
-    this.player.swingTimer = 0.28;
+    // Cadencia realista: más lento a mano vacía, más ágil con herramienta adecuada
+    this.player.swingTimer = effectiveLevel > 0 ? 0.44 : 0.62;
     this.player.swingType = isTree ? 'axe' : 'pick';
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
 

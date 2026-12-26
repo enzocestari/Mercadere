@@ -514,7 +514,9 @@ export class GameRenderer {
           heldColor = stats.weapon.bladeColor || null;
         }
 
-        this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D);
+        const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
+        const heldGemHex = heldKind === 'sword' ? (stats.weaponGem?.hex || null) : null;
+        this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex);
       }
 
       if (p.hitFlash > 0) {

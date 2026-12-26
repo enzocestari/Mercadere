@@ -1097,21 +1097,31 @@ const TOOL_ALLOY_COLORS = [
   { color: 0x38bdf8, emissive: 0x0284c7, emI: 0.55, metalness: 0.92, roughness: 0.16 } // Lv.6 Mitril
 ];
 
+const REFINE_GLOW_TIERS = [
+  null,                                             // +0
+  { emissive: 0xd97706, intensity: 0.28, aura: 0 }, // +1 Brillo bronce cálido
+  { emissive: 0xf59e0b, intensity: 0.5, aura: 0.2 }, // +2 Destello dorado
+  { emissive: 0xfacc15, intensity: 0.78, aura: 0.34 }, // +3 Aura solar dorada
+  { emissive: 0x38bdf8, intensity: 1.0, aura: 0.44 }, // +4 Resplandor arcano celeste
+  { emissive: 0xa855f7, intensity: 1.25, aura: 0.55 } // +5+ Aura mítica
+];
+
 /**
  * Construye una herramienta o arma 3D en unidades de mundo para el socket mixamorig:RightHand.
- * Eje +Y del grupo apunta a lo largo del mango/hoja saliendo de la mano.
+ * Soporta brillo progresivo +1, +2, +3, +4, +5+ y cristal de gema engarzada.
  */
-export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null) {
+export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null, refinePlus = 0, gemColorHex = null) {
   const g = new THREE.Group();
   const alloy = TOOL_ALLOY_COLORS[Math.max(0, Math.min(6, tier | 0))] || TOOL_ALLOY_COLORS[1];
+  const refineCfg = REFINE_GLOW_TIERS[Math.max(0, Math.min(5, refinePlus | 0))] || null;
   const woodMat = stdMat(0x6b3e1b, 0.84, 0.06);
   const gripMat = stdMat(0x3a2010, 0.88, 0.05);
   const headMat = stdMat(
     bladeColorHex || alloy.color,
-    alloy.roughness,
-    alloy.metalness,
-    alloy.emissive,
-    alloy.emI
+    refineCfg ? Math.max(0.14, alloy.roughness - 0.12) : alloy.roughness,
+    refineCfg ? Math.min(0.95, alloy.metalness + 0.15) : alloy.metalness,
+    refineCfg ? refineCfg.emissive : alloy.emissive,
+    refineCfg ? Math.max(alloy.emI, refineCfg.intensity) : alloy.emI
   );
   const goldMat = stdMat(0xdca846, 0.32, 0.82);
 
@@ -1144,7 +1154,6 @@ export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null) {
     tipBack.position.set(0, 19.8, -5.6);
     g.add(shaft, wrap, hub, tipFront, tipBack);
   } else if (kind === 'hoe') {
-    // Pala / Azada agrícola bien reconocible
     const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, 26, 8), woodMat));
     shaft.position.y = 9.5;
     const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.32, 6, 8), gripMat);
@@ -1168,7 +1177,7 @@ export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null) {
     band.position.set(0, 20, 0);
     g.add(shaft, wrap, head, band);
   } else {
-    // Espada ARPG prominente
+    // Espada ARPG prominente con brillo +1/+2/+3/+4/+5 y engarce de gema
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 7.5, 8), gripMat);
     grip.position.y = 0.5;
     const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 0), goldMat);
@@ -1182,6 +1191,29 @@ export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null) {
     tip.scale.set(0.38, 1, 1);
     tip.position.y = 29.4;
     g.add(grip, pommel, guard, blade, tip);
+
+    // Aura luminosa alrededor de la hoja desde +2 en adelante
+    if (refineCfg && refineCfg.aura > 0) {
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: refineCfg.emissive,
+        transparent: true,
+        opacity: refineCfg.aura,
+        depthWrite: false
+      });
+      const auraBlade = new THREE.Mesh(new THREE.BoxGeometry(2.2, 24.5, 5.2), auraMat);
+      auraBlade.position.y = 17.5;
+      g.add(auraBlade);
+    }
+
+    // Cristal de gema engarzado en la guarda
+    if (gemColorHex) {
+      const gemMat = stdMat(gemColorHex, 0.12, 0.3, gemColorHex, 1.1);
+      const gemL = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), gemMat);
+      gemL.position.set(1.5, 4.7, 0);
+      const gemR = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), gemMat);
+      gemR.position.set(-1.5, 4.7, 0);
+      g.add(gemL, gemR);
+    }
   }
 
   return g;

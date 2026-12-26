@@ -1,7 +1,9 @@
 import {
   GameData,
+  WEAPON_GEMS,
   state,
   getPlayerStats,
+  getGearUpgradeLevel,
   getCargoUsed,
   getMaxCargo,
   getRankTitle,
@@ -144,7 +146,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   let quickEquipHtml = '';
   if (activeSlot) {
     const slotCfg = {
-      weapon: { title: 'Cambiar Arma', list: state.unlockedWeapons || [], map: GameData.weapons, cur: state.equipment.weapon },
+      weapon: { title: 'Armas y Engarce de Gemas', list: state.unlockedWeapons || [], map: GameData.weapons, cur: state.equipment.weapon },
       armor: { title: 'Cambiar Armadura', list: state.unlockedArmors || [], map: GameData.armors, cur: state.equipment.armor },
       amulet: { title: 'Cambiar Reliquia', list: state.unlockedAmulets || [], map: GameData.amulets, cur: state.equipment.amulet }
     }[activeSlot];
@@ -154,15 +156,48 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         .map((id) => {
           const item = slotCfg.map[id];
           if (!item) return '';
-          const eq = slotCfg.cur === id;
+          const eq = slotCfg.cur === id && (activeSlot !== 'weapon' || state.equipment.activeHand !== 'none');
+          const plusLv = activeSlot === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', id) - 1) : 0;
+          const plusTag = plusLv > 0 ? ` +${plusLv}` : '';
           return `
             <button class="mu-quick-chip rarity-${item.rarity || 'common'} ${eq ? 'equipped' : ''}" data-quick-eq="${activeSlot}:${id}">
               ${iconHTML(item.iconKey, 20)}
-              <span>${item.name}${eq ? ' ✓' : ''}</span>
+              <span>${item.name}${plusTag}${eq ? ' ✓' : ''}</span>
             </button>
           `;
         })
         .join('');
+
+      const emptyHandBtn =
+        activeSlot === 'weapon'
+          ? `<button class="mu-quick-chip ${state.equipment.activeHand === 'none' ? 'equipped' : ''}" data-set-hand="none"><span>Mano vacía${state.equipment.activeHand === 'none' ? ' ✓' : ''}</span></button>`
+          : '';
+
+      let gemSectionHtml = '';
+      if (activeSlot === 'weapon' && stats.weapon) {
+        const curGem = stats.weaponGem;
+        const gemButtons = Object.values(WEAPON_GEMS)
+          .map((g) => {
+            const qty = state.inventory[g.id] || 0;
+            const isCur = curGem?.id === g.id;
+            return `
+              <button class="mu-quick-chip ${isCur ? 'equipped' : ''}" data-socket-gem="${g.id}" ${qty <= 0 && !isCur ? 'disabled style="opacity:0.45"' : ''} title="${g.bonusLabel}">
+                <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${g.color};box-shadow:0 0 6px ${g.color}"></span>
+                <span>${g.name} (${qty})</span>
+              </button>
+            `;
+          })
+          .join('');
+        gemSectionHtml = `
+          <div style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(210,168,96,0.2)">
+            <div class="section-heading" style="margin-bottom:5px">
+              <span style="font-size:11px">Gema en ${stats.weapon.name}: ${curGem ? `<strong style="color:${curGem.color}">${curGem.name} (${curGem.bonusLabel})</strong>` : 'Vacía'}</span>
+              ${curGem ? '<button class="btn btn-ghost btn-sm" id="btn-unsocket-gem" style="padding:2px 6px;font-size:10px">Quitar</button>' : ''}
+            </div>
+            <div class="mu-quick-equip-row">${gemButtons}</div>
+          </div>
+        `;
+      }
 
       quickEquipHtml = `
         <div class="mu-quick-equip">
@@ -170,18 +205,25 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
             <span>${slotCfg.title}</span>
             <button class="btn btn-ghost btn-sm" id="btn-close-quick-eq" style="padding:2px 7px">Cerrar</button>
           </div>
-          <div class="mu-quick-equip-row">${chips || '<span class="card-sub">Forja nuevo equipo en la Mesa de Crafteo.</span>'}</div>
+          <div class="mu-quick-equip-row">${chips}${emptyHandBtn || ''}${!chips ? '<span class="card-sub">Forja nuevo equipo en la Mesa de Crafteo.</span>' : ''}</div>
+          ${gemSectionHtml}
         </div>
       `;
     }
   }
 
+  const activeHand = state.equipment?.activeHand || 'weapon';
   const toolsSummary = [
     { key: 'axe', label: 'Hacha', icon: 'tool_axe', lv: state.tools.axe },
     { key: 'pickaxe', label: 'Pico', icon: 'tool_pickaxe', lv: state.tools.pickaxe },
-    { key: 'rod', label: 'Caña', icon: 'tool_rod', lv: state.tools.rod },
-    { key: 'hoe', label: 'Azada', icon: 'farm_terrace', lv: state.tools.hoe }
+    { key: 'hoe', label: 'Pala', icon: 'tool_hoe', lv: state.tools.hoe },
+    { key: 'hammer', label: 'Martillo', icon: 'workbench', lv: state.tools.hammer }
   ];
+
+  const weaponPlusLabel = stats.weaponRefinePlus > 0 ? ` +${stats.weaponRefinePlus}` : '';
+  const weaponGemDot = stats.weaponGem
+    ? `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${stats.weaponGem.color};box-shadow:0 0 6px ${stats.weaponGem.color};margin-left:3px;vertical-align:middle"></span>`
+    : '';
 
   leftCol.innerHTML = `
     <div class="section-heading">
@@ -191,12 +233,12 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
     <div class="mu-paperdoll-stage">
       <div class="mu-paperdoll-col">
-        <button class="mu-equip-slot rarity-${stats.weapon.rarity || 'common'} ${activeSlot === 'weapon' ? 'active-slot' : ''}" data-open-slot="weapon" title="${stats.weapon.name}">
+        <button class="mu-equip-slot rarity-${stats.weapon.rarity || 'common'} ${activeSlot === 'weapon' ? 'active-slot' : ''}" data-open-slot="weapon" title="${stats.weapon.name}${weaponPlusLabel}">
           <span class="mu-slot-label">Arma</span>
           ${iconHTML(stats.weapon.iconKey, 36)}
-          <span class="mu-slot-tier">T${stats.weapon.tier || 1}</span>
+          <span class="mu-slot-tier">${stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : `T${stats.weapon.tier || 1}`}</span>
         </button>
-        <div class="card-sub" style="text-align:center;font-size:10px;line-height:1.15">${stats.weapon.name}</div>
+        <div class="card-sub" style="text-align:center;font-size:10px;line-height:1.15">${stats.weapon.name}${weaponPlusLabel}${weaponGemDot}</div>
       </div>
 
       <div class="mu-hero-figure">
@@ -225,10 +267,10 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       ${toolsSummary
         .map(
           (t) => `
-          <div class="mu-tool-cell" title="${t.label} Nivel ${t.lv}">
+          <button type="button" class="mu-tool-cell" data-set-hand="${activeHand === t.key ? 'weapon' : t.key}" ${t.lv <= 0 ? 'disabled style="opacity:0.45"' : ''} style="${activeHand === t.key ? 'border-color:#f5c85b;box-shadow:0 0 8px rgba(245,200,91,0.35)' : ''}" title="${t.label} Nv.${t.lv} (toca para empuñar)">
             ${iconHTML(t.icon, 22)}
             <small>${t.label} Nv.${t.lv}</small>
-          </div>
+          </button>
         `
         )
         .join('')}
@@ -441,6 +483,41 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
   });
+
+  leftCol.querySelectorAll('[data-set-hand]').forEach((btn) => {
+    btn.onclick = () => {
+      if (crafting.setActiveHand(btn.dataset.setHand)) {
+        ui.refreshHUD();
+        ui.renderModal();
+      }
+    };
+  });
+
+  leftCol.querySelectorAll('[data-socket-gem]').forEach((btn) => {
+    btn.onclick = () => {
+      const gemId = btn.dataset.socketGem;
+      const res = crafting.socketWeaponGem(state.equipment.weapon, gemId);
+      if (res.ok) {
+        const g = WEAPON_GEMS[gemId];
+        ui.toast(`Gema engarzada: ${g?.name || gemId} (${g?.bonusLabel || ''})`);
+        ui.refreshHUD();
+        ui.renderModal();
+      } else if (res.reason) {
+        ui.toast(res.reason);
+      }
+    };
+  });
+
+  const unsocketBtn = leftCol.querySelector('#btn-unsocket-gem');
+  if (unsocketBtn) {
+    unsocketBtn.onclick = () => {
+      if (crafting.unsocketWeaponGem(state.equipment.weapon)) {
+        ui.toast('Gema retirada y devuelta a tu mochila.');
+        ui.refreshHUD();
+        ui.renderModal();
+      }
+    };
+  }
 
   leftCol.querySelectorAll('[data-attr]').forEach((btn) => {
     btn.onclick = () => {
