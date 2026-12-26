@@ -1,179 +1,348 @@
+import * as THREE from 'three';
 import { CONFIG } from '../config/constants.js';
-import { GameData, state, getIslandConstructions } from '../core/state.js';
+import { GameData, state, getPlayerStats, getIslandConstructions } from '../core/state.js';
 import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
 import { bakeIslandTerrain } from './textures.js';
+import { modelLoader } from './modelLoader.js';
 import {
-  drawPlayerSprite,
-  drawEnemySprite,
-  drawNpcSprite,
-  drawRuinProp,
-  drawResourceNode
-} from './sprites.js';
-import {
-  drawTownBuilding,
-  drawPlayerConstruction,
-  drawBuildGhost
-} from './structures.js';
-import {
-  drawMoveRipple,
-  drawTargetRing,
-  drawSlashEffects,
-  drawProjectiles,
-  drawParticles,
-  drawAmbientMotes,
-  drawFloatingTexts,
-  drawNightLights
-} from './effects.js';
+  createHeroRig3D,
+  createEnemyRig3D,
+  createNpcMesh3D,
+  createTownBuildingMesh3D,
+  createConstructionMesh3D,
+  createRuinMesh3D,
+  createNodeMesh3D,
+  createFarmPlotMesh3D,
+  lerpAngle
+} from './meshes3d.js';
 
 export class GameRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.camera = { x: 0, y: 0, shake: 0 };
-    this.terrainCache = new Map();
     this.w = window.innerWidth;
     this.h = window.innerHeight;
+    this.camera = { x: 0, y: 0, shake: 0 };
+    this.minimapTop = 148;
+    this.lastTime = 0;
+
+    // 1. WebGLRenderer optimizado para GPU móvil con exposición luminosa
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setSize(this.w, this.h, false);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.38;
+
+    // 2. Escena + Cámara Isométrica ARPG (alejada 2x)
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b3b5b);
+    this.scene.fog = new THREE.Fog(0x0b3b5b, 1600, 3800);
+
+    this.cam3d = new THREE.PerspectiveCamera(42, this.w / this.h, 60, 4600);
+    this.camTarget = new THREE.Vector3(800, 0, 600);
+
+    // Raycaster para screenToWorld exacto sobre el plano del suelo (y = 0)
+    this.raycaster = new THREE.Raycaster();
+    this.ndc = new THREE.Vector2();
+    this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this.rayHit = new THREE.Vector3();
+    this.projVec = new THREE.Vector3();
+
+    // 3. Iluminación Mediterránea Día/Noche brillante + Antorchas con decay=0
+    this.ambientLight = new THREE.AmbientLight(0xfff4e0, 0.55);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0xfff8e6, 0x627358, 1.35);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff3d6, 2.2);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 80;
+    this.sunLight.shadow.camera.far = 2400;
+    const d = 840;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0006;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Antorcha del héroe (decay=0 para iluminación clara en Three.js r170)
+    this.heroTorch = new THREE.PointLight(0xffc26b, 0, 380, 0);
+    this.scene.add(this.heroTorch);
+
+    // Pool de 4 antorchas de ciudad/edificios para atardecer y noche
+    this.townLights = [];
+    for (let i = 0; i < 4; i++) {
+      const pl = new THREE.PointLight(0xffa94d, 0, 340, 0);
+      this.scene.add(pl);
+      this.townLights.push(pl);
+    }
+
+    // 4. Grupos de escena
+    this.islandGroup = new THREE.Group();
+    this.dynamicGroup = new THREE.Group();
+    this.fxGroup = new THREE.Group();
+    this.scene.add(this.islandGroup, this.dynamicGroup, this.fxGroup);
+
+    // Océano amplio bajo la isla (sin bordes visibles al alejar 2x)
+    this.oceanMat = new THREE.MeshStandardMaterial({
+      color: 0x0c5b82,
+      roughness: 0.28,
+      metalness: 0.3
+    });
+    this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(9500, 9500), this.oceanMat);
+    this.oceanMesh.rotation.x = -Math.PI / 2;
+    this.oceanMesh.position.y = -3.5;
+    this.oceanMesh.receiveShadow = true;
+    this.scene.add(this.oceanMesh);
+
+    // 5. Rig del Héroe + Mapas de instancias activas
+    this.terrainTexCache = new Map();
+    this.heroRig = createHeroRig3D();
+    this.dynamicGroup.add(this.heroRig.root);
+    this.enemyRigs = new Map();
+    this.nodeMeshes = new Map();
+    this.constructionMeshes = new Map();
+    this.farmMeshes = new Map();
+    this.fishingRipples = [];
+
+    this.setupGroundIndicators();
+
+    // 6. Capa 2D Overlay para HP bars, textos flotantes, partículas y minimapa
+    this.overlayCanvas = document.createElement('canvas');
+    this.overlayCanvas.id = 'hudOverlayCanvas';
+    this.overlayCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:5;';
+    document.body.insertBefore(this.overlayCanvas, this.canvas.nextSibling);
+    this.octx = this.overlayCanvas.getContext('2d');
+
+    modelLoader.onModelReady((key) => this.onMeshyModelReady(key));
+    modelLoader.preloadEnabled();
+
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
-  resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.w = window.innerWidth;
-    this.h = window.innerHeight;
-    this.canvas.width = Math.floor(this.w * dpr);
-    this.canvas.height = Math.floor(this.h * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  setupGroundIndicators() {
+    this.targetRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf5c85b,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    this.targetRing = new THREE.Mesh(new THREE.RingGeometry(22, 28, 28), this.targetRingMat);
+    this.targetRing.rotation.x = -Math.PI / 2;
+    this.targetRing.position.y = 1.8;
+    this.targetRing.visible = false;
+    this.fxGroup.add(this.targetRing);
+
+    this.moveRippleMat = new THREE.MeshBasicMaterial({
+      color: 0xf5c85b,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    this.moveRipple = new THREE.Mesh(new THREE.RingGeometry(11, 16, 24), this.moveRippleMat);
+    this.moveRipple.rotation.x = -Math.PI / 2;
+    this.moveRipple.position.y = 1.5;
+    this.moveRipple.visible = false;
+    this.fxGroup.add(this.moveRipple);
+
+    this.buildGhostMat = new THREE.MeshBasicMaterial({
+      color: 0x56c286,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false
+    });
+    this.buildGhostBox = new THREE.Mesh(new THREE.BoxGeometry(1, 34, 1), this.buildGhostMat);
+    this.buildGhostBox.position.y = 17;
+    this.buildGhostBox.visible = false;
+    this.fxGroup.add(this.buildGhostBox);
+
+    this.telegraphPool = [];
+    this.slashPool = [];
+    this.projPool = [];
   }
 
-  prepareIsland(island) {
-    if (!this.terrainCache.has(island.id)) {
-      this.terrainCache.set(island.id, bakeIslandTerrain(island));
+  onMeshyModelReady(key) {
+    if (key === 'hero') {
+      const glbInst = modelLoader.createInstance('hero');
+      if (glbInst) {
+        this.dynamicGroup.remove(this.heroRig.root);
+        this.heroRig = glbInst;
+        this.dynamicGroup.add(this.heroRig.root);
+      }
+    } else {
+      for (const [uid, rig] of this.enemyRigs.entries()) {
+        if (rig.enemyType === key && !rig.isGLB) {
+          this.dynamicGroup.remove(rig.root);
+          this.enemyRigs.delete(uid);
+        }
+      }
     }
   }
 
+  resize() {
+    this.w = window.innerWidth;
+    this.h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    this.cam3d.aspect = this.w / Math.max(1, this.h);
+    this.cam3d.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(this.w, this.h, false);
+
+    this.overlayCanvas.width = Math.floor(this.w * dpr);
+    this.overlayCanvas.height = Math.floor(this.h * dpr);
+    this.octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    this.updateMinimapAnchor();
+  }
+
+  updateMinimapAnchor() {
+    const ticker = document.getElementById('hud-ticker') || document.querySelector('.economy-ticker');
+    if (ticker) {
+      const rect = ticker.getBoundingClientRect();
+      if (rect.bottom > 40) {
+        this.minimapTop = Math.round(rect.bottom + 10);
+        return;
+      }
+    }
+    this.minimapTop = this.w < 780 ? 150 : 104;
+  }
+
+  prepareIsland(island) {
+    this.islandGroup.clear();
+    for (const rig of this.enemyRigs.values()) this.dynamicGroup.remove(rig.root);
+    this.enemyRigs.clear();
+    this.nodeMeshes.clear();
+    this.constructionMeshes.clear();
+    this.farmMeshes.clear();
+    this.fishingRipples = [];
+
+    let tex = this.terrainTexCache.get(island.id);
+    if (!tex) {
+      const bakedCanvas = bakeIslandTerrain(island);
+      tex = new THREE.CanvasTexture(bakedCanvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      this.terrainTexCache.set(island.id, tex);
+    }
+
+    const groundGeo = new THREE.PlaneGeometry(island.size.w, island.size.h);
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      transparent: true,
+      roughness: 0.9,
+      metalness: 0.03
+    });
+    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.set(island.size.w / 2, 0, island.size.h / 2);
+    groundMesh.receiveShadow = true;
+    this.islandGroup.add(groundMesh);
+
+    const deepColor = new THREE.Color(island.palette.waterDeep || '#0b3b5b');
+    this.oceanMat.color.copy(deepColor);
+    this.scene.background = deepColor.clone();
+    this.scene.fog.color.copy(deepColor);
+
+    for (const b of island.buildings || []) {
+      this.islandGroup.add(createTownBuildingMesh3D(b));
+    }
+
+    for (const r of island.ruins || []) {
+      this.islandGroup.add(createRuinMesh3D(r));
+    }
+
+    for (const npc of island.npcs || []) {
+      this.islandGroup.add(createNpcMesh3D(npc));
+    }
+
+    const fishMat = new THREE.MeshBasicMaterial({
+      color: 0xbaf0ff,
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    for (const spot of island.resources?.fish || []) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(12, 16, 22), fishMat.clone());
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(spot.x, 1.2, spot.y);
+      this.islandGroup.add(ring);
+      this.fishingRipples.push({ mesh: ring, phase: spot.x * 0.05 });
+    }
+
+    // Ubicar antorchas fijas en los edificios principales de la isla
+    const litBuildings = (island.buildings || []).filter((b) => b.type !== 'dock');
+    for (let i = 0; i < this.townLights.length; i++) {
+      const b = litBuildings[i];
+      if (b) {
+        this.townLights[i].position.set(b.x + b.w / 2, 65, b.y + b.h + 18);
+        this.townLights[i].userData.active = true;
+      } else {
+        this.townLights[i].intensity = 0;
+        this.townLights[i].userData.active = false;
+      }
+    }
+
+    this.updateMinimapAnchor();
+  }
+
   snapCameraTo(wx, wy) {
+    this.camTarget.set(wx, 0, wy);
     this.camera.x = wx - this.w / 2;
     this.camera.y = wy - this.h / 2;
+    this.applyCameraTransform(0, 0);
+  }
+
+  applyCameraTransform(shakeX, shakeZ) {
+    // Cámara alejada 2x para visión amplia ARPG/MMO
+    const zoomScale = this.w < 720 ? 1.12 : 1.0;
+    const height = 870 * zoomScale;
+    const distZ = 690 * zoomScale;
+    this.cam3d.position.set(
+      this.camTarget.x + shakeX,
+      height,
+      this.camTarget.z + distZ + shakeZ
+    );
+    this.cam3d.lookAt(this.camTarget.x + shakeX * 0.4, 10, this.camTarget.z + shakeZ * 0.4);
   }
 
   screenToWorld(sx, sy) {
+    this.ndc.x = (sx / Math.max(1, this.w)) * 2 - 1;
+    this.ndc.y = -(sy / Math.max(1, this.h)) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.cam3d);
+    const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.rayHit);
+    if (hit) {
+      return { x: hit.x, y: hit.z };
+    }
+    return { x: this.camTarget.x, y: this.camTarget.z };
+  }
+
+  projectToScreen(wx, wy, wz) {
+    this.projVec.set(wx, wy, wz).project(this.cam3d);
+    if (this.projVec.z > 1) return null;
     return {
-      x: sx + this.camera.x,
-      y: sy + this.camera.y
+      x: (this.projVec.x * 0.5 + 0.5) * this.w,
+      y: (-this.projVec.y * 0.5 + 0.5) * this.h
     };
   }
 
   triggerShake(amount = 5) {
     this.camera.shake = Math.max(this.camera.shake, amount);
-  }
-
-  render(world, timeSec) {
-    const ctx = this.ctx;
-    const isl = world.island;
-    if (!isl) return;
-
-    // Smooth camera tracking
-    const targetX = world.player.x - this.w / 2;
-    const targetY = world.player.y - this.h / 2;
-    this.camera.x += (targetX - this.camera.x) * CONFIG.CAMERA.LERP;
-    this.camera.y += (targetY - this.camera.y) * CONFIG.CAMERA.LERP;
-
-    let sx = 0;
-    let sy = 0;
-    if (this.camera.shake > 0.2) {
-      sx = (Math.random() - 0.5) * this.camera.shake * 2;
-      sy = (Math.random() - 0.5) * this.camera.shake * 2;
-      this.camera.shake *= CONFIG.CAMERA.SHAKE_DECAY;
-    }
-
-    ctx.save();
-
-    // 1. Deep Aegean Ocean Backdrop
-    ctx.fillStyle = isl.palette.waterDeep;
-    ctx.fillRect(0, 0, this.w, this.h);
-
-    ctx.translate(-Math.round(this.camera.x + sx), -Math.round(this.camera.y + sy));
-
-    // 2. Animated ocean waves & shimmering sun sparkles
-    this.drawOceanWaves(ctx, isl, timeSec);
-
-    // 3. Pre-baked Mediterranean Island Terrain Canvas
-    const terrainCanvas = this.terrainCache.get(isl.id);
-    if (terrainCanvas) {
-      ctx.drawImage(terrainCanvas, 0, 0);
-    }
-
-    // 4. Ground-layer interactables: Farm plots, fishing spots, move ripple, target ring
-    this.drawFarmPlots(ctx, world, timeSec);
-    this.drawFishingSpots(ctx, isl, timeSec);
-    drawMoveRipple(ctx, world.moveTarget);
-    if (world.nearestTarget && !building.isBuildMode()) {
-      drawTargetRing(ctx, world.nearestTarget, timeSec);
-    }
-
-    // 5. Y-Sorted 2.5D Painter's Algorithm Queue
-    const drawList = [];
-
-    for (const b of isl.buildings) {
-      drawList.push({ y: b.y + b.h, draw: () => drawTownBuilding(ctx, b, timeSec) });
-    }
-
-    for (const r of isl.ruins || []) {
-      drawList.push({ y: r.y, draw: () => drawRuinProp(ctx, r) });
-    }
-
-    for (const c of getIslandConstructions(isl.id)) {
-      const def = GameData.buildingMap[c.type];
-      if (!def || def.isFarmPlot) continue;
-      drawList.push({ y: c.y + def.h / 2, draw: () => drawPlayerConstruction(ctx, c, timeSec) });
-    }
-
-    for (const n of world.nodes) {
-      drawList.push({ y: n.y, draw: () => drawResourceNode(ctx, n, timeSec) });
-    }
-
-    for (const npc of isl.npcs || []) {
-      drawList.push({ y: npc.y, draw: () => drawNpcSprite(ctx, npc, timeSec) });
-    }
-
-    for (const en of combat.enemies) {
-      if (en.dead) continue;
-      drawList.push({ y: en.y, draw: () => drawEnemySprite(ctx, en, timeSec) });
-    }
-
-    drawList.push({
-      y: world.player.y,
-      draw: () => drawPlayerSprite(ctx, world.player, timeSec)
-    });
-
-    drawList.sort((a, b) => a.y - b.y);
-    for (const entry of drawList) entry.draw();
-
-    // 6. Combat slashes, arrows, particles, ambient motes, build ghost & floating text
-    drawSlashEffects(ctx, world.slashEffects);
-    drawProjectiles(ctx, combat.projectiles);
-    drawParticles(ctx, world.particles);
-
-    const nightStrength = this.getNightStrength();
-    drawAmbientMotes(ctx, world.ambientMotes, timeSec, nightStrength > 0.35);
-    drawBuildGhost(ctx, building, timeSec);
-
-    // 7. World-space warm torchlight pools at dusk/night
-    if (nightStrength > 0.05) {
-      const lights = this.collectLightSources(isl, world);
-      drawNightLights(ctx, lights, timeSec, nightStrength);
-    }
-
-    drawFloatingTexts(ctx, world.floatingTexts);
-    ctx.restore();
-
-    // 8. Atmospheric Sunlight / Twilight Color Grading & Soft Vignette
-    this.drawAtmosphere(ctx, nightStrength);
-
-    // 9. Titan Quest style Bronze Tactical Minimap (top-right)
-    this.drawMinimap(ctx, world);
   }
 
   getNightStrength() {
@@ -184,164 +353,399 @@ export class GameRenderer {
     return 0;
   }
 
-  collectLightSources(isl, world) {
-    const lights = [
-      { x: world.player.x, y: world.player.y - 16, radius: 135 }
-    ];
-    for (const b of isl.buildings) {
-      if (b.type === 'craft' || b.type === 'market') {
-        lights.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, radius: 185 });
-      }
-    }
-    for (const c of getIslandConstructions(isl.id)) {
-      const def = GameData.buildingMap[c.type];
-      if (def?.lightRadius) {
-        lights.push({ x: c.x, y: c.y - 16, radius: def.lightRadius });
-      }
-    }
-    return lights;
-  }
-
-  drawOceanWaves(ctx, isl, t) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(220, 245, 255, 0.13)';
-    ctx.lineWidth = 2;
-    const minX = Math.max(-180, Math.floor(this.camera.x / 130) * 130 - 130);
-    const maxX = Math.min(isl.size.w + 220, this.camera.x + this.w + 150);
-    const minY = Math.max(-160, Math.floor(this.camera.y / 85) * 85 - 85);
-    const maxY = Math.min(isl.size.h + 220, this.camera.y + this.h + 120);
-
-    for (let y = minY; y < maxY; y += 85) {
-      for (let x = minX; x < maxX; x += 130) {
-        const waveX = x + Math.sin(t * 1.3 + y * 0.025) * 20;
-        ctx.beginPath();
-        ctx.moveTo(waveX, y);
-        ctx.quadraticCurveTo(waveX + 22, y - 6, waveX + 44, y);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-
-  drawFarmPlots(ctx, world, t) {
-    const farmState = state.farms[world.island.id] || {};
+  syncWorldEntities(world, timeSec, dt) {
+    const isl = world.island;
     const now = Date.now();
 
-    for (const plot of world.getAllFarmPlots()) {
-      // Stone-bordered Mediterranean soil bed
-      ctx.fillStyle = '#5c4b37';
-      ctx.beginPath();
-      ctx.roundRect(plot.x - 25, plot.y - 19, 50, 38, 6);
-      ctx.fill();
-      ctx.fillStyle = '#4e311a';
-      ctx.beginPath();
-      ctx.roundRect(plot.x - 22, plot.y - 16, 44, 32, 4);
-      ctx.fill();
+    for (let i = 0; i < world.nodes.length; i++) {
+      const n = world.nodes[i];
+      let entry = this.nodeMeshes.get(n);
+      if (!entry) {
+        entry = createNodeMesh3D(n);
+        this.islandGroup.add(entry.group);
+        this.nodeMeshes.set(n, entry);
+      }
+      entry.update(n, timeSec);
+    }
 
-      // Furrows
-      ctx.fillStyle = '#6c4424';
-      for (let r = -10; r <= 10; r += 8) {
-        ctx.fillRect(plot.x - 17, plot.y + r, 34, 3.5);
+    const farmState = state.farms[isl.id] || {};
+    const activeFarmKeys = new Set();
+    for (const plot of world.getAllFarmPlots()) {
+      activeFarmKeys.add(plot.key);
+      let entry = this.farmMeshes.get(plot.key);
+      if (!entry) {
+        entry = createFarmPlotMesh3D(plot);
+        this.islandGroup.add(entry.group);
+        this.farmMeshes.set(plot.key, entry);
+      }
+      entry.update(farmState[plot.key], now, timeSec);
+    }
+    for (const [key, entry] of this.farmMeshes.entries()) {
+      if (!activeFarmKeys.has(key)) {
+        this.islandGroup.remove(entry.group);
+        this.farmMeshes.delete(key);
+      }
+    }
+
+    const constructions = getIslandConstructions(isl.id);
+    const activeUids = new Set();
+    for (const c of constructions) {
+      const def = GameData.buildingMap[c.type];
+      if (!def || def.isFarmPlot) continue;
+      activeUids.add(c.uid);
+      let mesh = this.constructionMeshes.get(c.uid);
+      if (!mesh) {
+        mesh = createConstructionMesh3D(c, def);
+        this.islandGroup.add(mesh);
+        this.constructionMeshes.set(c.uid, mesh);
+      }
+      if (mesh.userData.spinTarget) {
+        mesh.userData.spinTarget.rotation.y = timeSec * 1.4;
+        mesh.userData.spinTarget.position.y = 34 + Math.sin(timeSec * 3) * 3;
+      }
+    }
+    for (const [uid, mesh] of this.constructionMeshes.entries()) {
+      if (!activeUids.has(uid)) {
+        this.islandGroup.remove(mesh);
+        this.constructionMeshes.delete(uid);
+      }
+    }
+
+    const stats = getPlayerStats();
+    if (this.heroRig.isGLB) {
+      const p = world.player;
+      const targetRot = Math.PI / 2 - (p.angle ?? Math.PI / 2);
+      this.heroRig.root.position.set(p.x, 0, p.y);
+      this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * 14);
+      this.heroRig.setAnimation(p.swingTimer > 0 ? 'attack' : p.moving ? 'walk' : 'idle');
+      if (p.hitFlash > 0) this.heroRig.setTint(0xff4433, 0.8);
+      else this.heroRig.setTint(0x000000, 0);
+      this.heroRig.setRefineGlow((stats.weapon?.tier || 1) >= 4 ? 9 : 0, timeSec);
+      this.heroRig.update(dt);
+    } else {
+      this.heroRig.updateStyle(stats);
+      this.heroRig.animate(world.player, timeSec, dt);
+    }
+
+    for (let i = 0; i < combat.enemies.length; i++) {
+      const en = combat.enemies[i];
+      let rig = this.enemyRigs.get(en.uid);
+      if (!rig) {
+        const def = GameData.enemies[en.type];
+        if (!def) continue;
+        rig = modelLoader.hasReadyModel(en.type)
+          ? modelLoader.createInstance(en.type)
+          : createEnemyRig3D(en.type, def);
+        rig.enemyType = en.type;
+        this.dynamicGroup.add(rig.root);
+        this.enemyRigs.set(en.uid, rig);
       }
 
-      const crop = farmState[plot.key];
-      if (!crop) continue;
-
-      const elapsed = (now - crop.plantedAt) / 1000;
-      const pct = Math.min(1, elapsed / crop.growSeconds);
-      const sway = Math.sin(t * 3 + plot.x) * 2;
-
-      if (pct < 0.4) {
-        ctx.fillStyle = '#84cc16';
-        for (const ox of [-10, 0, 10]) {
-          ctx.beginPath();
-          ctx.arc(plot.x + ox, plot.y + 1, 3.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (pct < 1) {
-        ctx.fillStyle = '#4d9a38';
-        for (const ox of [-11, -2, 7]) {
-          ctx.fillRect(plot.x + ox + sway * 0.4, plot.y - 13, 4.5, 16);
+      if (rig.isGLB) {
+        const visible = !en.dead || en.deathAnim > 0;
+        rig.root.visible = visible;
+        if (visible) {
+          const targetRot = Math.PI / 2 - (en.angle ?? Math.PI / 2);
+          rig.root.position.set(en.x, 0, en.y);
+          rig.root.rotation.y = lerpAngle(rig.root.rotation.y, targetRot, dt * 10);
+          rig.setAnimation(en.dead ? 'death' : en.attackAnimTimer > 0 ? 'attack' : 'walk');
+          rig.setTint(en.hitFlash > 0 ? 0xffffff : 0x000000, en.hitFlash > 0 ? 0.75 : 0);
+          rig.update(dt);
         }
       } else {
-        // Lush golden harvest aura + painted swaying stalks
-        ctx.fillStyle = 'rgba(245, 200, 91, 0.25)';
-        ctx.beginPath();
-        ctx.ellipse(plot.x, plot.y - 4, 21, 13, 0, 0, Math.PI * 2);
-        ctx.fill();
+        rig.animate(en, timeSec, dt);
+      }
+    }
 
-        const cType = crop.growsInto;
-        for (const ox of [-12, -4, 4, 12]) {
-          ctx.strokeStyle = cType === 'trigo' ? '#d49a2a' : '#3a6b2c';
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.moveTo(plot.x + ox, plot.y + 5);
-          ctx.quadraticCurveTo(plot.x + ox + sway, plot.y - 8, plot.x + ox + sway * 1.4, plot.y - 16);
-          ctx.stroke();
+    for (let i = 0; i < this.fishingRipples.length; i++) {
+      const fr = this.fishingRipples[i];
+      const sc = 0.7 + ((timeSec * 0.9 + fr.phase) % 1) * 1.1;
+      fr.mesh.scale.setScalar(sc);
+      fr.mesh.material.opacity = Math.max(0, 0.7 - (sc - 0.7) * 0.6);
+    }
+  }
 
-          ctx.fillStyle =
-            cType === 'cafe' ? '#9333ea' :
-            cType === 'especias' ? '#e11d48' :
-            cType === 'algodon' ? '#65a30d' : '#f5c84c';
-          ctx.beginPath();
-          ctx.ellipse(plot.x + ox + sway * 1.4, plot.y - 16, 3.2, 5, 0.15, 0, Math.PI * 2);
-          ctx.fill();
-        }
+  updateFX3D(world, timeSec) {
+    if (world.nearestTarget && !building.isBuildMode()) {
+      const t = world.nearestTarget;
+      const isEnemy = t.kind === 'enemy';
+      this.targetRing.visible = true;
+      this.targetRing.position.set(t.x, 1.8, t.y);
+      const pulse = 1 + Math.sin(timeSec * 6.5) * 0.08;
+      this.targetRing.scale.setScalar(pulse);
+      this.targetRingMat.color.setHex(isEnemy ? 0xef5347 : 0xf5c85b);
+    } else {
+      this.targetRing.visible = false;
+    }
+
+    if (world.moveTarget && world.moveTarget.ripple > 0) {
+      const p = 1 - world.moveTarget.ripple;
+      this.moveRipple.visible = true;
+      this.moveRipple.position.set(world.moveTarget.x, 1.5, world.moveTarget.y);
+      this.moveRipple.scale.setScalar(0.6 + p * 1.8);
+      this.moveRippleMat.opacity = world.moveTarget.ripple * 0.82;
+    } else {
+      this.moveRipple.visible = false;
+    }
+
+    if (building.isBuildMode() && building.activeType) {
+      const def = GameData.buildingMap[building.activeType];
+      if (def) {
+        this.buildGhostBox.visible = true;
+        this.buildGhostBox.scale.set(def.w || 54, 1, def.h || 54);
+        this.buildGhostBox.position.set(building.ghost.x, 17, building.ghost.y);
+        this.buildGhostMat.color.setHex(building.ghost.valid ? 0x56c286 : 0xef5347);
+      }
+    } else {
+      this.buildGhostBox.visible = false;
+    }
+
+    let tIdx = 0;
+    for (let i = 0; i < combat.enemies.length; i++) {
+      const en = combat.enemies[i];
+      if (en.dead || en.windupTimer <= 0 || en.windupDuration <= 0) continue;
+      let pair = this.telegraphPool[tIdx++];
+      if (!pair) {
+        const outerMat = new THREE.MeshBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
+        const innerMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false });
+        const outer = new THREE.Mesh(new THREE.CircleGeometry(1, 28), outerMat);
+        outer.rotation.x = -Math.PI / 2;
+        outer.position.y = 1.4;
+        const inner = new THREE.Mesh(new THREE.CircleGeometry(1, 28), innerMat);
+        inner.rotation.x = -Math.PI / 2;
+        inner.position.y = 1.7;
+        this.fxGroup.add(outer, inner);
+        pair = { outer, inner, outerMat, innerMat };
+        this.telegraphPool.push(pair);
+      }
+      const prog = Math.max(0.05, Math.min(1, 1 - en.windupTimer / en.windupDuration));
+      const r = en.telegraphRadius || 32;
+      pair.outer.visible = true;
+      pair.inner.visible = true;
+      pair.outer.position.set(en.telegraphX, 1.4, en.telegraphY);
+      pair.outer.scale.setScalar(r);
+      pair.inner.position.set(en.telegraphX, 1.7, en.telegraphY);
+      pair.inner.scale.setScalar(r * prog);
+      pair.innerMat.color.setHex(en.telegraphKind === 'slam' ? 0xf97316 : 0xef4444);
+    }
+    for (let i = tIdx; i < this.telegraphPool.length; i++) {
+      this.telegraphPool[i].outer.visible = false;
+      this.telegraphPool[i].inner.visible = false;
+    }
+
+    let sIdx = 0;
+    for (let i = 0; i < world.slashEffects.length; i++) {
+      const fx = world.slashEffects[i];
+      const alpha = Math.max(0, Math.min(1, fx.life));
+      if (alpha <= 0.01) continue;
+      let mesh = this.slashPool[sIdx++];
+      if (!mesh) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xf5c85b,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        mesh = new THREE.Mesh(new THREE.RingGeometry(0.62, 1.0, 28), mat);
+        mesh.rotation.x = -Math.PI / 2;
+        this.fxGroup.add(mesh);
+        this.slashPool.push(mesh);
+      }
+      mesh.visible = true;
+      mesh.material.color.set(fx.color || '#f5c85b');
+      mesh.material.opacity = alpha * 0.85;
+      const expand = fx.kind === 'shockwave' ? 0.35 + (1 - alpha) * 0.85 : 0.85 + (1 - alpha) * 0.25;
+      mesh.position.set(fx.x, fx.kind === 'shockwave' ? 2 : 18, fx.y);
+      mesh.scale.setScalar((fx.radius || 46) * expand);
+    }
+    for (let i = sIdx; i < this.slashPool.length; i++) {
+      this.slashPool[i].visible = false;
+    }
+
+    let pIdx = 0;
+    for (let i = 0; i < combat.projectiles.length; i++) {
+      const pr = combat.projectiles[i];
+      let mesh = this.projPool[pIdx++];
+      if (!mesh) {
+        mesh = new THREE.Mesh(
+          new THREE.ConeGeometry(2.8, 18, 6),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        mesh.rotation.x = Math.PI / 2;
+        this.fxGroup.add(mesh);
+        this.projPool.push(mesh);
+      }
+      mesh.visible = true;
+      mesh.position.set(pr.x, 24, pr.y);
+      mesh.rotation.z = -pr.angle + Math.PI / 2;
+    }
+    for (let i = pIdx; i < this.projPool.length; i++) {
+      this.projPool[i].visible = false;
+    }
+  }
+
+  updateLighting(world, nightStrength, timeSec) {
+    const p = world.player;
+    const tod = state.timeOfDay;
+    const isDusk = tod > 0.56 && tod <= 0.78;
+    const flicker = 0.94 + Math.sin(timeSec * 8.5) * 0.06;
+
+    // El sol y su sombra siguen al jugador cubriendo toda la cámara alejada
+    this.sunLight.position.set(p.x - 360, 680, p.y + 300);
+    this.sunLight.target.position.set(p.x, 0, p.y);
+    this.heroTorch.position.set(p.x, 62, p.y);
+
+    if (nightStrength > 0.05) {
+      // Noche de luna clara + antorchas cálidas (siempre 100% legible)
+      this.sunLight.color.setHex(0x9ec5ff);
+      this.sunLight.intensity = 2.1 - nightStrength * 0.75; // mínimo 1.35
+      this.hemiLight.color.setHex(0x8bb6f2);
+      this.hemiLight.groundColor.setHex(0x3f4959);
+      this.hemiLight.intensity = 1.3 - nightStrength * 0.35; // mínimo 0.95
+      this.ambientLight.color.setHex(0x98b9eb);
+      this.ambientLight.intensity = 0.58 + nightStrength * 0.08;
+      this.heroTorch.intensity = nightStrength * 2.4 * flicker;
+    } else if (isDusk) {
+      // Atardecer dorado cálido
+      this.sunLight.color.setHex(0xffc37d);
+      this.sunLight.intensity = 1.95;
+      this.hemiLight.color.setHex(0xffe0b5);
+      this.hemiLight.groundColor.setHex(0x5f5547);
+      this.hemiLight.intensity = 1.22;
+      this.ambientLight.color.setHex(0xffe4c4);
+      this.ambientLight.intensity = 0.55;
+      this.heroTorch.intensity = 0.9 * flicker;
+    } else {
+      // Día mediterráneo luminoso
+      this.sunLight.color.setHex(0xfff4d9);
+      this.sunLight.intensity = 2.25;
+      this.hemiLight.color.setHex(0xfff9ea);
+      this.hemiLight.groundColor.setHex(0x6c7d61);
+      this.hemiLight.intensity = 1.38;
+      this.ambientLight.color.setHex(0xfff5e4);
+      this.ambientLight.intensity = 0.58;
+      this.heroTorch.intensity = 0;
+    }
+
+    const townTorchPower = nightStrength > 0.05 ? nightStrength * 2.1 * flicker : isDusk ? 0.85 * flicker : 0;
+    for (let i = 0; i < this.townLights.length; i++) {
+      const tl = this.townLights[i];
+      if (tl.userData.active) {
+        tl.intensity = townTorchPower;
       }
     }
   }
 
-  drawFishingSpots(ctx, isl, t) {
-    for (const spot of isl.resources.fish) {
-      const r1 = 10 + ((t * 14) % 20);
-      const r2 = 10 + (((t * 14) + 10) % 20);
-      ctx.strokeStyle = 'rgba(225, 250, 255, 0.52)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(spot.x, spot.y, r1, r1 * 0.62, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(spot.x, spot.y, r2, r2 * 0.62, 0, 0, Math.PI * 2);
-      ctx.stroke();
+  renderOverlay2D(world) {
+    const ctx = this.octx;
+    ctx.clearRect(0, 0, this.w, this.h);
+    const isl = world.island;
+    if (!isl) return;
 
-      // Darting fish silhouette
-      const fx = spot.x + Math.cos(t * 2.4 + spot.x) * 8;
-      const fy = spot.y + Math.sin(t * 2.4 + spot.x) * 4;
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
+    // 1. Etiquetas de NPCs
+    ctx.textAlign = 'center';
+    ctx.font = '600 10.5px Inter, system-ui, sans-serif';
+    for (const npc of isl.npcs || []) {
+      const pos = this.projectToScreen(npc.x, 48, npc.y);
+      if (!pos || pos.x < -60 || pos.x > this.w + 60 || pos.y < -40 || pos.y > this.h + 40) continue;
+      const tw = ctx.measureText(npc.name).width + 12;
+      ctx.fillStyle = 'rgba(14, 11, 8, 0.8)';
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 7, 3, Math.atan2(Math.cos(t * 2.4), -Math.sin(t * 2.4)), 0, Math.PI * 2);
+      ctx.roundRect(pos.x - tw / 2, pos.y - 11, tw, 16, 5);
       ctx.fill();
-    }
-  }
-
-  drawAtmosphere(ctx, nightStrength) {
-    const tod = state.timeOfDay;
-    // Warm golden Mediterranean sunlight wash during afternoon
-    if (tod > 0.56 && tod <= 0.76) {
-      const warmth = Math.sin(((tod - 0.56) / 0.2) * Math.PI) * 0.16;
-      ctx.fillStyle = `rgba(217, 130, 38, ${warmth.toFixed(3)})`;
-      ctx.fillRect(0, 0, this.w, this.h);
+      ctx.strokeStyle = 'rgba(215, 168, 92, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#f7efe0';
+      ctx.fillText(npc.name, pos.x, pos.y + 0.5);
     }
 
-    // Crisp Aegean twilight/night grading
-    if (nightStrength > 0.01) {
-      ctx.fillStyle = `rgba(10, 18, 36, ${(nightStrength * 0.42).toFixed(3)})`;
-      ctx.fillRect(0, 0, this.w, this.h);
+    // 2. Barras de vida de Enemigos
+    for (let i = 0; i < combat.enemies.length; i++) {
+      const en = combat.enemies[i];
+      if (en.dead) continue;
+      const def = GameData.enemies[en.type];
+      if (en.hp >= en.maxHp && !def?.isElite) continue;
+
+      const isBoss = Boolean(def?.isElite);
+      const pos = this.projectToScreen(en.x, isBoss ? 82 : 56, en.y);
+      if (!pos) continue;
+
+      const bw = isBoss ? 60 : 40;
+      const bh = isBoss ? 6 : 5;
+      const ratio = Math.max(0, Math.min(1, en.hp / en.maxHp));
+
+      if (isBoss && def) {
+        ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(12, 10, 8, 0.84)';
+        ctx.beginPath();
+        ctx.roundRect(pos.x - 50, pos.y - 19, 100, 13, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fdba74';
+        ctx.fillText(def.name, pos.x, pos.y - 9);
+      }
+
+      ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
+      ctx.fillRect(pos.x - bw / 2 - 1.5, pos.y - 1.5, bw + 3, bh + 3);
+      ctx.fillStyle = isBoss ? '#ea580c' : '#dc2626';
+      ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
+      ctx.strokeStyle = isBoss ? '#f5c85b' : 'rgba(229, 190, 117, 0.55)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(pos.x - bw / 2 - 1.5, pos.y - 1.5, bw + 3, bh + 3);
     }
 
-    // Subtle ARPG perimeter vignette focusing attention on hero & terrain
-    const vig = ctx.createRadialGradient(
-      this.w / 2,
-      this.h / 2,
-      Math.min(this.w, this.h) * 0.34,
-      this.w / 2,
-      this.h / 2,
-      Math.max(this.w, this.h) * 0.75
-    );
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(8, 6, 4, 0.34)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, this.w, this.h);
+    // 3. Partículas proyectadas
+    for (let i = 0; i < world.particles.length; i++) {
+      const pt = world.particles[i];
+      const pos = this.projectToScreen(pt.x, 16, pt.y);
+      if (!pos) continue;
+      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life));
+      if (pt.shape === 'coin') {
+        ctx.fillStyle = '#ca8a04';
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y, 4.2, 3.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.ellipse(pos.x - 0.5, pos.y - 0.5, 2.3, 1.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.shape === 'shard') {
+        const s = pt.size * 0.9;
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pos.x - s * 0.5, pos.y - s * 0.5, s, s * 0.78);
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, pt.size * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // 4. Números de daño y botín flotantes
+    ctx.textAlign = 'center';
+    for (let i = 0; i < world.floatingTexts.length; i++) {
+      const ft = world.floatingTexts[i];
+      const pos = this.projectToScreen(ft.x, 44, ft.y);
+      if (!pos) continue;
+      const life = Math.max(0, Math.min(1, ft.life));
+      const isHit = typeof ft.text === 'string' && ft.text.startsWith('-');
+      const pop = life > 0.82 ? 1 + (life - 0.82) * 1.5 : 1;
+      const size = Math.round((isHit ? 14 : 13) * pop);
+
+      ctx.globalAlpha = life;
+      ctx.font = `800 ${size}px Inter, system-ui, sans-serif`;
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = 'rgba(12, 9, 6, 0.92)';
+      ctx.strokeText(ft.text, pos.x, pos.y);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, pos.x, pos.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // 5. Minimapa táctico de bronce
+    this.drawMinimap(ctx, world);
   }
 
   drawMinimap(ctx, world) {
@@ -349,11 +753,10 @@ export class GameRenderer {
     const mw = isNarrow ? 90 : 124;
     const mh = isNarrow ? 66 : 90;
     const mx = this.w - mw - 14;
-    const my = isNarrow ? 124 : 96;
+    const my = this.minimapTop;
     const isl = world.island;
 
     ctx.save();
-    // Ornate obsidian & bronze minimap plate
     ctx.fillStyle = 'rgba(15, 12, 9, 0.84)';
     ctx.beginPath();
     ctx.roundRect(mx, my, mw, mh, 10);
@@ -362,7 +765,6 @@ export class GameRenderer {
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Island silhouette
     ctx.fillStyle = isl.palette.grass;
     ctx.beginPath();
     ctx.roundRect(mx + 10, my + 8, mw - 20, mh - 16, 12);
@@ -371,19 +773,16 @@ export class GameRenderer {
     const mapX = (wx) => mx + (wx / isl.size.w) * mw;
     const mapY = (wy) => my + (wy / isl.size.h) * mh;
 
-    // Town buildings (gold squares)
     ctx.fillStyle = '#f5c85b';
     for (const b of isl.buildings) {
       ctx.fillRect(mapX(b.x + b.w / 2) - 2.5, mapY(b.y + b.h / 2) - 2.5, 5, 5);
     }
 
-    // Player constructions (emerald squares)
     ctx.fillStyle = '#56c286';
     for (const c of getIslandConstructions(isl.id)) {
       ctx.fillRect(mapX(c.x) - 2, mapY(c.y) - 2, 4, 4);
     }
 
-    // Active Enemies (crimson dots)
     ctx.fillStyle = '#ef5347';
     for (const en of combat.enemies) {
       if (en.dead) continue;
@@ -392,7 +791,6 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // Hero beacon
     const px = mapX(world.player.x);
     const py = mapY(world.player.y);
     ctx.fillStyle = '#ffffff';
@@ -404,5 +802,34 @@ export class GameRenderer {
     ctx.stroke();
 
     ctx.restore();
+  }
+
+  render(world, timeSec) {
+    const isl = world.island;
+    if (!isl) return;
+
+    const dt = this.lastTime > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastTime)) : 0.016;
+    this.lastTime = timeSec;
+
+    this.camTarget.x += (world.player.x - this.camTarget.x) * CONFIG.CAMERA.LERP;
+    this.camTarget.z += (world.player.y - this.camTarget.z) * CONFIG.CAMERA.LERP;
+    this.camera.x = this.camTarget.x - this.w / 2;
+    this.camera.y = this.camTarget.z - this.h / 2;
+
+    let sx = 0;
+    let sz = 0;
+    if (this.camera.shake > 0.2) {
+      sx = (Math.random() - 0.5) * this.camera.shake * 2.4;
+      sz = (Math.random() - 0.5) * this.camera.shake * 2.4;
+      this.camera.shake *= CONFIG.CAMERA.SHAKE_DECAY;
+    }
+    this.applyCameraTransform(sx, sz);
+
+    this.syncWorldEntities(world, timeSec, dt);
+    this.updateFX3D(world, timeSec);
+    this.updateLighting(world, this.getNightStrength(), timeSec);
+
+    this.renderer.render(this.scene, this.cam3d);
+    this.renderOverlay2D(world);
   }
 }

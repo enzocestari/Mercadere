@@ -16,6 +16,8 @@ import { combat } from './combat.js';
 import { building } from './building.js';
 import { isPointInsideIsland } from '../render/textures.js';
 
+const MAX_PARTICLES = 150;
+
 export class WorldSystem {
   constructor(renderer) {
     this.renderer = renderer;
@@ -27,11 +29,13 @@ export class WorldSystem {
     this.slashEffects = [];
     this.nearestTarget = null;
     this.moveTarget = null;
-    this.healTick = 0;
+    this.hitStopTimer = 0;
 
     this.player = {
       x: 800,
       y: 635,
+      vx: 0,
+      vy: 0,
       angle: Math.PI / 2,
       facing: 1,
       moving: false,
@@ -39,8 +43,13 @@ export class WorldSystem {
       swingTimer: 0,
       swingType: 'sword',
       swingIcon: '⚔️',
-      hitFlash: 0
+      hitFlash: 0,
+      invulnTimer: 0
     };
+  }
+
+  triggerHitStop(seconds = 0.025) {
+    this.hitStopTimer = Math.max(this.hitStopTimer, seconds);
   }
 
   loadIsland(islandId) {
@@ -53,10 +62,13 @@ export class WorldSystem {
 
     this.player.x = isl.spawn.x;
     this.player.y = isl.spawn.y;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.invulnTimer = 0;
     this.clearMoveTarget();
-    this.particles = [];
-    this.floatingTexts = [];
-    this.slashEffects = [];
+    this.particles.length = 0;
+    this.floatingTexts.length = 0;
+    this.slashEffects.length = 0;
     this.generateNodes(isl);
     this.generateAmbientMotes(isl);
     combat.spawnIslandEnemies(isl);
@@ -123,21 +135,16 @@ export class WorldSystem {
     if (!isPointInsideIsland(x, y, isl, 178)) return true;
     const tc = isl.townCenter || { x: 800, y: 520 };
     if (Math.hypot(x - tc.x, y - tc.y) < 300) return true;
-    // Camino hacia el muelle
     if (x > 690 && x < 910 && y > 540) return true;
-    // Parcelas base
     for (const fp of isl.farmPlots) {
       if (Math.hypot(x - fp.x, y - fp.y) < 75) return true;
     }
-    // Ruinas
     for (const r of isl.ruins || []) {
       if (Math.hypot(x - r.x, y - r.y) < 95) return true;
     }
-    // Construcciones ya hechas
     for (const c of getIslandConstructions(isl.id)) {
       if (Math.hypot(x - c.x, y - c.y) < 88) return true;
     }
-    // Otros nodos
     for (const n of this.nodes) {
       if (Math.hypot(n.x - x, n.y - y) < 72) return true;
     }
@@ -146,7 +153,6 @@ export class WorldSystem {
 
   setMoveTarget(worldX, worldY) {
     if (!this.island) return;
-    // ¿Tocó un enemigo cercano? Atacar o acercarse a él
     const tappedEnemy = combat.findNearestEnemy(worldX, worldY, 44);
     if (tappedEnemy) {
       const dist = Math.hypot(tappedEnemy.x - this.player.x, tappedEnemy.y - this.player.y);
@@ -172,13 +178,34 @@ export class WorldSystem {
   }
 
   update(dt, input, paused = false) {
+    // Micro-pausa de impacto (Hit-stop) para peso ARPG en golpes fuertes
+    if (!paused && this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
+
     const p = this.player;
     const stats = getPlayerStats();
 
     if (p.swingTimer > 0) p.swingTimer = Math.max(0, p.swingTimer - dt);
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
     if (!paused && this.island) {
+      // Empuje físico del héroe al recibir golpes
+      if (Math.abs(p.vx) > 4 || Math.abs(p.vy) > 4) {
+        const kx = p.x + p.vx * dt;
+        const ky = p.y + p.vy * dt;
+        if (!this.collidesPoint(kx, p.y)) p.x = kx;
+        if (!this.collidesPoint(p.x, ky)) p.y = ky;
+        const fric = Math.exp(-12 * dt);
+        p.vx *= fric;
+        p.vy *= fric;
+      } else {
+        p.vx = 0;
+        p.vy = 0;
+      }
+
       let vx = 0;
       let vy = 0;
 
@@ -233,7 +260,7 @@ export class WorldSystem {
         p.moving = Math.hypot(p.x - prevX, p.y - prevY) > 0.2;
         if (p.moving) {
           p.walkCycle += dt;
-          if (Math.random() < dt * 7) {
+          if (Math.random() < dt * 6 && this.particles.length < MAX_PARTICLES) {
             this.particles.push({
               x: p.x + (Math.random() - 0.5) * 10,
               y: p.y + 4,
@@ -241,6 +268,7 @@ export class WorldSystem {
               vy: -10 - Math.random() * 14,
               size: 2.5 + Math.random() * 2,
               color: 'rgba(215, 195, 155, 0.7)',
+              shape: 'circle',
               life: 0.45,
               gravity: 25
             });
@@ -250,7 +278,6 @@ export class WorldSystem {
         p.moving = false;
       }
 
-      // En modo construcción, si se mueve con joystick/teclado, acercar el fantasma
       if (building.isBuildMode() && input.manual) {
         building.updateGhost(
           this,
@@ -259,10 +286,8 @@ export class WorldSystem {
         );
       }
 
-      // Regeneración pasiva en Ágora o Templo de Asclepio
       this.updatePassiveHealing(dt, stats);
 
-      // Ciclo día/noche
       state.timeOfDay += dt * CONFIG.WORLD.DAY_CYCLE_SPEED;
       if (state.timeOfDay >= 1) {
         state.timeOfDay = 0.22;
@@ -272,11 +297,11 @@ export class WorldSystem {
       p.moving = false;
     }
 
-    // Actualizar combate
     combat.update(dt, this, paused);
 
     // Actualizar nodos
-    for (const n of this.nodes) {
+    for (let i = 0; i < this.nodes.length; i++) {
+      const n = this.nodes[i];
       if (n.hitFlash > 0) n.hitFlash = Math.max(0, n.hitFlash - dt);
       if (n.depleted) {
         n.respawnTimer -= dt;
@@ -287,21 +312,30 @@ export class WorldSystem {
       }
     }
 
-    // Motas atmosféricas (polvo dorado / luciérnagas nocturnas)
-    for (const m of this.ambientMotes) {
+    // Motas atmosféricas
+    for (let i = 0; i < this.ambientMotes.length; i++) {
+      const m = this.ambientMotes[i];
       m.phase += dt * 1.4;
       m.x += Math.cos(m.phase * 0.7) * m.speed * dt;
       m.y += Math.sin(m.phase) * m.speed * 0.55 * dt;
     }
 
-    // Partículas
+    // Partículas (O(1) swap-and-pop + rebote en monedas)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.vy += (pt.gravity ?? 210) * dt;
-      pt.life -= dt * 1.75;
-      if (pt.life <= 0) this.particles.splice(i, 1);
+      if (pt.floorY !== undefined && pt.y > pt.floorY && pt.vy > 0) {
+        pt.y = pt.floorY;
+        pt.vy *= -0.45;
+        pt.vx *= 0.65;
+      }
+      pt.life -= dt * (pt.decay ?? 1.75);
+      if (pt.life <= 0) {
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
+      }
     }
 
     // Textos flotantes
@@ -309,14 +343,21 @@ export class WorldSystem {
       const ft = this.floatingTexts[i];
       ft.y -= 34 * dt;
       ft.life -= dt * 0.85;
-      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+      if (ft.life <= 0) {
+        this.floatingTexts[i] = this.floatingTexts[this.floatingTexts.length - 1];
+        this.floatingTexts.pop();
+      }
     }
 
-    // Efectos de tajo / torbellino
+    // Efectos de tajo / ondas expansivas
     for (let i = this.slashEffects.length - 1; i >= 0; i--) {
       const fx = this.slashEffects[i];
-      fx.life -= dt * (fx.kind === 'whirlwind' ? 2.6 : 4.6);
-      if (fx.life <= 0) this.slashEffects.splice(i, 1);
+      const rate = fx.kind === 'whirlwind' ? 2.6 : fx.kind === 'shockwave' ? 2.8 : 4.6;
+      fx.life -= dt * rate;
+      if (fx.life <= 0) {
+        this.slashEffects[i] = this.slashEffects[this.slashEffects.length - 1];
+        this.slashEffects.pop();
+      }
     }
 
     this.findNearestTarget();
@@ -339,7 +380,7 @@ export class WorldSystem {
         const def = GameData.buildingMap.healing_shrine;
         hpRate += (def.healRate || 9) * (c.level || 1);
         enRate += 5 * (c.level || 1);
-        if (Math.random() < dt * 6 && (state.hp < stats.maxHp || state.energy < stats.maxEnergy)) {
+        if (Math.random() < dt * 6 && this.particles.length < MAX_PARTICLES && (state.hp < stats.maxHp || state.energy < stats.maxEnergy)) {
           this.particles.push({
             x: p.x + (Math.random() - 0.5) * 24,
             y: p.y,
@@ -347,6 +388,7 @@ export class WorldSystem {
             vy: -42,
             size: 3,
             color: '#56c286',
+            shape: 'circle',
             life: 0.7,
             gravity: -15
           });
@@ -416,7 +458,6 @@ export class WorldSystem {
     const p = this.player;
     const candidates = [];
 
-    // 1. Enemigos cercanos (prioridad de combate ARPG!)
     const nearEnemy = combat.findNearestEnemy(p.x, p.y, CONFIG.PLAYER.MELEE_RANGE + 32);
     if (nearEnemy) {
       candidates.push({
@@ -431,7 +472,6 @@ export class WorldSystem {
       });
     }
 
-    // 2. Edificios base de la isla
     const bIconMap = { market: 'market_scales', craft: 'craft_anvil', guild: 'quest_scroll', dock: 'sail_ship' };
     for (const b of this.island.buildings) {
       const cx = b.x + b.w / 2;
@@ -443,7 +483,6 @@ export class WorldSystem {
       }
     }
 
-    // 3. Construcciones del jugador interactuables
     for (const c of getIslandConstructions(this.island.id)) {
       const def = GameData.buildingMap[c.type];
       if (!def || def.isFarmPlot) continue;
@@ -477,7 +516,6 @@ export class WorldSystem {
       }
     }
 
-    // 4. Parcelas agrícolas (base + construidas)
     const farmState = state.farms[this.island.id] || {};
     for (const plot of this.getAllFarmPlots()) {
       const d = Math.hypot(plot.x - p.x, plot.y - p.y);
@@ -494,7 +532,6 @@ export class WorldSystem {
       }
     }
 
-    // 5. Zonas de pesca
     for (const spot of this.island.resources.fish) {
       const d = Math.hypot(spot.x - p.x, spot.y - p.y);
       if (d < CONFIG.PLAYER.INTERACT_FISH_RANGE) {
@@ -502,7 +539,6 @@ export class WorldSystem {
       }
     }
 
-    // 6. Árboles y rocas
     for (const n of this.nodes) {
       if (n.depleted) continue;
       const d = Math.hypot(n.x - p.x, n.y - p.y);
@@ -600,7 +636,7 @@ export class WorldSystem {
 
     this.renderer.triggerShake(3.8);
     const sparkColor = node.item === 'oro_mineral' ? '#f5c84c' : node.item === 'mitril' ? '#38bdf8' : isTree ? '#c4863b' : '#cbd5e1';
-    this.spawnParticles(node.x, node.y - 16, sparkColor, 10);
+    this.spawnParticles(node.x, node.y - 16, sparkColor, 9, 'shard');
 
     if (node.hp <= 0) {
       node.depleted = true;
@@ -611,7 +647,6 @@ export class WorldSystem {
       if (added > 0) {
         recordGathered(node.item, added);
         this.addFloatingText(node.x, node.y - 42, `+${added} ${itemObj.name}`, '#56c286');
-        // Bonus drops (Amber from trees, Silver/Ruby from rich veins!)
         if (isTree && Math.random() < 0.26 && addItem('resina_ambar', 1) > 0) {
           this.addFloatingText(node.x, node.y - 60, '+1 Ámbar del Olivo', '#f5c85b');
         } else if (!isTree && node.tier >= 2 && Math.random() < 0.24) {
@@ -650,7 +685,7 @@ export class WorldSystem {
       delete farmMap[plotKey];
       recordGathered(existing.growsInto, added);
       audio.playPlant();
-      this.spawnParticles(x, y - 8, '#f5c85b', 11);
+      this.spawnParticles(x, y - 8, '#f5c85b', 10, 'circle');
       const out = GameData.itemMap[existing.growsInto];
       this.addFloatingText(x, y - 30, `+${added} ${out.name}`, '#fae096');
       if (Math.random() < 0.35 && addItem('hierba_olimpo', 1) > 0) {
@@ -684,7 +719,7 @@ export class WorldSystem {
       growSeconds: Math.max(8, Math.round(seed.growSeconds * speedFactor))
     };
     audio.playPlant();
-    this.spawnParticles(x, y, '#84cc16', 8);
+    this.spawnParticles(x, y, '#84cc16', 8, 'circle');
     this.addFloatingText(x, y - 26, `Plantado: ${seed.name}`, '#a3e635');
     saveGame();
     bus.emit('state_changed');
@@ -699,22 +734,62 @@ export class WorldSystem {
     this.slashEffects.push({ x, y, angle, radius, color, kind, life: 1.0 });
   }
 
-  spawnParticles(x, y, color, count) {
+  spawnDeathBurst(en) {
+    if (en.type === 'obsidian_golem') {
+      this.addSlashEffect(en.x, en.y, 0, 62, '#f97316', 'shockwave');
+      this.spawnParticles(en.x, en.y - 22, '#242029', 14, 'shard', en.y + 4);
+      this.spawnParticles(en.x, en.y - 22, '#f97316', 12, 'circle');
+    } else if (en.type === 'skeleton_hoplite') {
+      this.spawnParticles(en.x, en.y - 18, '#eae2ce', 12, 'shard', en.y + 4);
+      this.spawnParticles(en.x, en.y - 22, '#38bdf8', 9, 'circle');
+    } else {
+      this.spawnParticles(en.x, en.y - 14, '#d6c3a5', 10, 'circle');
+      this.spawnParticles(en.x, en.y - 16, '#9e2a2b', 6, 'shard', en.y + 4);
+    }
+
+    // Monedas doradas saltando y rebotando en el piso
+    const coins = en.type === 'obsidian_golem' ? 10 : 6;
+    for (let i = 0; i < coins; i++) {
+      if (this.particles.length >= MAX_PARTICLES) break;
+      this.particles.push({
+        x: en.x + (Math.random() - 0.5) * 14,
+        y: en.y - 16,
+        vx: (Math.random() - 0.5) * 150,
+        vy: -95 - Math.random() * 90,
+        size: 4.8,
+        color: '#facc15',
+        shape: 'coin',
+        floorY: en.y + 4 + (Math.random() - 0.5) * 10,
+        life: 1.15,
+        decay: 1.05,
+        gravity: 340
+      });
+    }
+  }
+
+  spawnParticles(x, y, color, count, shape = 'circle', floorY = undefined) {
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) break;
       this.particles.push({
         x,
         y,
-        vx: (Math.random() - 0.5) * 165,
-        vy: -55 - Math.random() * 115,
+        vx: (Math.random() - 0.5) * 175,
+        vy: -55 - Math.random() * 120,
         size: 3 + Math.random() * 3.8,
         color,
+        shape,
+        floorY,
         life: 1,
-        gravity: 230
+        decay: shape === 'shard' ? 1.45 : 1.75,
+        gravity: shape === 'shard' ? 290 : 215
       });
     }
   }
 
   addFloatingText(x, y, text, color = '#fff') {
+    if (this.floatingTexts.length > 28) {
+      this.floatingTexts.shift();
+    }
     this.floatingTexts.push({ x, y, text, color, life: 1.25 });
   }
 }
