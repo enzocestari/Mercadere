@@ -470,7 +470,8 @@ export class GameRenderer {
         this.heroRig.setTint(0xff4433, 0.8);
       } else {
         this.heroRig.setTint(0x000000, 0);
-        this.heroRig.setRefineGlow((stats.weapon?.tier || 1) >= 4 ? 9 : 0, timeSec);
+        const isMythic = (stats.weapon?.tier || 1) >= 4 || (stats.weaponUpgradeLv || 1) >= 6 || (stats.armorUpgradeLv || 1) >= 6;
+        this.heroRig.setRefineGlow(isMythic ? 9 : (stats.weaponUpgradeLv || 1) >= 4 ? 7 : 0, timeSec);
       }
       this.heroRig.update(dt);
     } else {

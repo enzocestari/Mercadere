@@ -11,6 +11,7 @@ import {
 } from '../core/state.js';
 import { economy } from '../systems/economy.js';
 import { crafting } from '../systems/crafting.js';
+import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
 import { iconHTML } from './icons.js';
 
@@ -112,13 +113,16 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   const stats = getPlayerStats();
   const bagFilter = ui.bagFilter || 'all';
   const allEntries = Object.entries(state.inventory).filter(([, q]) => q > 0);
+  const ownedTools = Object.entries(state.tools || {}).filter(([, lv]) => lv > 0);
   const filteredEntries = allEntries.filter(([id]) => {
     if (bagFilter === 'all') return true;
+    if (bagFilter === 'tool') return false;
     const it = GameData.itemMap[id];
     if (!it) return false;
     if (bagFilter === 'consumable') return it.category === 'consumable';
     if (bagFilter === 'seed') return it.category === 'seed';
-    return it.category !== 'consumable' && it.category !== 'seed';
+    if (bagFilter === 'building') return it.category === 'building';
+    return it.category !== 'consumable' && it.category !== 'seed' && it.category !== 'building';
   });
 
   if (!ui.selectedBagItemId || !state.inventory[ui.selectedBagItemId]) {
@@ -266,87 +270,127 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   const filters = [
     { id: 'all', label: `Todo (${allEntries.length})` },
     { id: 'material', label: 'Recursos' },
+    { id: 'tool', label: `Herramientas (${ownedTools.length})` },
+    { id: 'building', label: 'Edificios' },
     { id: 'consumable', label: 'Pociones' },
     { id: 'seed', label: 'Semillas' }
   ];
 
-  const totalCells = Math.max(30, Math.ceil(filteredEntries.length / 6) * 6);
-  const cellsHtml = [];
-  for (let i = 0; i < totalCells; i++) {
-    const entry = filteredEntries[i];
-    if (!entry) {
-      cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
-      continue;
-    }
-    const [id, qty] = entry;
-    const item = GameData.itemMap[id];
-    if (!item) {
-      cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
-      continue;
-    }
-    const sel = ui.selectedBagItemId === id;
-    const activeSeed = state.activeSeedId === id;
-    const isCons = item.category === 'consumable';
-    const badge = activeSeed
-      ? '<span class="slot-badge-top" style="color:#7ee2aa">ACT</span>'
-      : isCons
-        ? '<span class="slot-badge-top" style="color:#fda4af">USO</span>'
-        : '';
-
-    cellsHtml.push(`
-      <button class="mu-cell has-item rarity-${item.rarity || 'common'} ${sel ? 'selected' : ''}" data-sel-bag="${id}" title="${item.name}">
-        ${badge}
-        ${iconHTML(item.iconKey, 34)}
-        <span class="slot-qty">×${qty}</span>
-      </button>
-    `);
-  }
-
-  let tooltipHtml = '<div class="card-sub">Toca una casilla del inventario para inspeccionar el objeto, consumirlo o ver su mejor puerto de venta.</div>';
+  let cellsHtml = [];
+  let tooltipHtml = '<div class="card-sub">Toca una casilla del inventario para inspeccionar el objeto, usarlo o colocarlo en tu isla.</div>';
   const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
-  if (selItem && (state.inventory[selItem.id] || 0) > 0) {
-    const qty = state.inventory[selItem.id];
-    const here = economy.getSellPrice(state.currentIslandId, selItem.id);
-    const best = economy.getBestIslandFor(selItem.id);
-    const profitDiff = best ? best.price - here : 0;
-    const isConsumable = selItem.category === 'consumable';
-    const isSeed = selItem.category === 'seed';
-    const isActiveSeed = state.activeSeedId === selItem.id;
-    const rarity = selItem.rarity || 'common';
 
-    tooltipHtml = `
-      <div class="inspector-hero">
-        <div class="inspector-icon-pedestal rarity-${rarity}">${iconHTML(selItem.iconKey, 42)}</div>
-        <div style="flex:1;min-width:0">
-          <div class="card-title rarity-text-${rarity}">
-            ${selItem.name}
-            <span class="tag tag-gold">×${qty}</span>
+  if (bagFilter === 'tool') {
+    if (ownedTools.length === 0) {
+      tooltipHtml = '<div class="card-sub">Aún no tienes herramientas. Abre <strong>Manos (H)</strong> o tu <strong>Mesa de Crafteo</strong> para fabricar tu primer Pico, Hacha o Pala/Azada.</div>';
+    } else {
+      tooltipHtml = '<div class="card-sub">Para evolucionar tus herramientas con aleaciones (Hierro → Bronce → Plata → Acero → Mitril), acércate al <strong>Herrero Damón</strong> en Ciudad Safety.</div>';
+    }
+    const totalCells = Math.max(18, Math.ceil(ownedTools.length / 6) * 6);
+    for (let i = 0; i < totalCells; i++) {
+      const entry = ownedTools[i];
+      if (!entry) {
+        cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
+        continue;
+      }
+      const [toolKey, lv] = entry;
+      const tDef = GameData.tools[toolKey];
+      const tierObj = tDef?.tiers?.[lv - 1];
+      const rarity = lv >= 6 ? 'mythic' : lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common';
+      cellsHtml.push(`
+        <div class="mu-cell has-item rarity-${rarity}" title="${tierObj?.title || tDef?.name || toolKey} (Nv.${lv})">
+          <span class="slot-badge-top" style="color:#f5c85b">Nv.${lv}</span>
+          ${iconHTML(tDef?.iconKey || 'tool_pickaxe', 34)}
+          <span class="slot-qty" style="font-size:9px">${(tDef?.name || toolKey).split(' ')[0]}</span>
+        </div>
+      `);
+    }
+  } else {
+    const totalCells = Math.max(30, Math.ceil(filteredEntries.length / 6) * 6);
+    for (let i = 0; i < totalCells; i++) {
+      const entry = filteredEntries[i];
+      if (!entry) {
+        cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
+        continue;
+      }
+      const [id, qty] = entry;
+      const item = GameData.itemMap[id];
+      if (!item) {
+        cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
+        continue;
+      }
+      const sel = ui.selectedBagItemId === id;
+      const activeSeed = state.activeSeedId === id;
+      const isCons = item.category === 'consumable';
+      const isBld = item.category === 'building';
+      const badge = activeSeed
+        ? '<span class="slot-badge-top" style="color:#7ee2aa">ACT</span>'
+        : isBld
+          ? '<span class="slot-badge-top" style="color:#f5c85b">OBRA</span>'
+          : isCons
+            ? '<span class="slot-badge-top" style="color:#fda4af">USO</span>'
+            : '';
+
+      cellsHtml.push(`
+        <button class="mu-cell has-item rarity-${item.rarity || 'common'} ${sel ? 'selected' : ''}" data-sel-bag="${id}" title="${item.name}">
+          ${badge}
+          ${iconHTML(item.iconKey, 34)}
+          <span class="slot-qty">×${qty}</span>
+        </button>
+      `);
+    }
+
+    if (selItem && (state.inventory[selItem.id] || 0) > 0) {
+      const qty = state.inventory[selItem.id];
+      const here = economy.getSellPrice(state.currentIslandId, selItem.id);
+      const best = economy.getBestIslandFor(selItem.id);
+      const profitDiff = best ? best.price - here : 0;
+      const isConsumable = selItem.category === 'consumable';
+      const isSeed = selItem.category === 'seed';
+      const isBuilding = selItem.category === 'building';
+      const isActiveSeed = state.activeSeedId === selItem.id;
+      const rarity = selItem.rarity || 'common';
+      const bRule = isBuilding ? building.canBuildHere(selItem.buildingId, state.currentIslandId) : null;
+
+      tooltipHtml = `
+        <div class="inspector-hero">
+          <div class="inspector-icon-pedestal rarity-${rarity}">${iconHTML(selItem.iconKey, 42)}</div>
+          <div style="flex:1;min-width:0">
+            <div class="card-title rarity-text-${rarity}">
+              ${selItem.name}
+              <span class="tag tag-gold">×${qty}</span>
+            </div>
+            <div class="card-sub" style="color:var(--bronze-light)">${RARITY_LABELS[rarity] || 'Común'} · Tier ${selItem.tier || 1}</div>
+            <div class="card-sub">${selItem.desc || 'Mercancía comercial del Archipiélago.'}</div>
           </div>
-          <div class="card-sub" style="color:var(--bronze-light)">${RARITY_LABELS[rarity] || 'Común'} · Tier ${selItem.tier || 1}</div>
-          <div class="card-sub">${selItem.desc || 'Mercancía comercial del Archipiélago.'}</div>
         </div>
-      </div>
 
-      <div class="mu-stats-grid">
-        <div class="mu-stat-box"><span>Venta aquí</span><strong>${here} oro</strong></div>
-        <div class="mu-stat-box">
-          <span>Mejor puerto</span>
-          <strong>${best ? `${best.island.name} (${best.price})` : `${here}`}</strong>
-        </div>
-      </div>
+        ${isBuilding ? '' : `
+          <div class="mu-stats-grid">
+            <div class="mu-stat-box"><span>Venta aquí</span><strong>${here} oro</strong></div>
+            <div class="mu-stat-box">
+              <span>Mejor puerto</span>
+              <strong>${best ? `${best.island.name} (${best.price})` : `${here}`}</strong>
+            </div>
+          </div>
+        `}
 
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding-top:2px">
-        <span class="inline-price">
-          Lote: ${iconHTML('gold_coin', 15)} ${here * qty}
-          ${profitDiff > 0 ? `<span class="tag tag-up">+${profitDiff * qty} en ${best.island.name}</span>` : ''}
-        </span>
-        <div style="display:flex;gap:6px">
-          ${isConsumable ? '<button class="btn btn-success btn-sm" id="btn-bag-use">Consumir</button>' : ''}
-          ${isSeed && !isActiveSeed ? '<button class="btn btn-primary btn-sm" id="btn-bag-seed">Equipar semilla</button>' : ''}
-          ${isSeed && isActiveSeed ? '<span class="tag tag-up">Semilla Activa</span>' : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding-top:2px">
+          ${isBuilding
+            ? `<span class="card-sub">${bRule?.ok ? 'Listo para colocar físicamente en esta isla.' : bRule?.reason || 'Solo en Isla Refugio'}</span>`
+            : `<span class="inline-price">
+                 Lote: ${iconHTML('gold_coin', 15)} ${here * qty}
+                 ${profitDiff > 0 ? `<span class="tag tag-up">+${profitDiff * qty} en ${best.island.name}</span>` : ''}
+               </span>`}
+          <div style="display:flex;gap:6px">
+            ${isBuilding ? `<button class="btn btn-gold btn-sm" id="btn-bag-place" ${bRule?.ok ? '' : 'disabled'}>Colocar en el mapa</button>` : ''}
+            ${isConsumable ? '<button class="btn btn-success btn-sm" id="btn-bag-use">Consumir</button>' : ''}
+            ${isSeed && !isActiveSeed ? '<button class="btn btn-primary btn-sm" id="btn-bag-seed">Equipar semilla</button>' : ''}
+            ${isSeed && isActiveSeed ? '<span class="tag tag-up">Semilla Activa</span>' : ''}
+          </div>
         </div>
-      </div>
-    `;
+      `;
+    }
   }
 
   rightCol.innerHTML = `
@@ -421,6 +465,14 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
   });
+
+  const placeBtn = rightCol.querySelector('#btn-bag-place');
+  if (placeBtn && selItem && selItem.category === 'building') {
+    placeBtn.onclick = () => {
+      ui.closeModal();
+      building.startPlacementFromInventory(selItem.id, ui.world);
+    };
+  }
 
   const useBtn = rightCol.querySelector('#btn-bag-use');
   if (useBtn && selItem) {

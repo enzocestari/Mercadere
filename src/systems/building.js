@@ -7,6 +7,7 @@ import {
   getAllConstructions,
   getIslandConstructions,
   addItem,
+  removeItem,
   recordGathered,
   addXP,
   saveGame
@@ -19,6 +20,7 @@ import { refuge } from './refuge.js';
 export class BuildingSystem {
   constructor() {
     this.activeType = null;
+    this.activeKitItemId = null;
     this.ghost = { x: 0, y: 0, valid: false, reason: '' };
   }
 
@@ -47,7 +49,66 @@ export class BuildingSystem {
   canAfford(buildingId) {
     const def = GameData.buildingMap[buildingId];
     if (!def) return false;
-    return state.gold >= def.goldCost && hasMaterials(def.materials);
+    return state.gold >= (def.goldCost || 0) && hasMaterials(def.materials);
+  }
+
+  // Fabrica el kit de edificio y lo guarda en Inventario > Edificios
+  craftBuildingKit(buildingId) {
+    const def = GameData.buildingMap[buildingId];
+    if (!def) return { ok: false, reason: 'Plano inválido' };
+    if (def.unique && this.hasUniqueBuilt(buildingId)) {
+      audio.playError();
+      return { ok: false, reason: 'Edificio único ya construido' };
+    }
+    if (!this.canAfford(buildingId)) {
+      audio.playError();
+      return { ok: false, reason: 'Falta oro o materiales' };
+    }
+    const kitItem = GameData.items.find((i) => i.category === 'building' && i.buildingId === buildingId);
+    if (!kitItem) return { ok: false, reason: 'Este plano se coloca directo' };
+
+    state.gold -= def.goldCost || 0;
+    consumeMaterials(def.materials);
+    const added = addItem(kitItem.id, 1);
+    if (added <= 0) {
+      // Devolver recursos si la bodega estaba llena
+      state.gold += def.goldCost || 0;
+      for (const m of def.materials || []) addItem(m.id, m.qty);
+      audio.playError();
+      return { ok: false, reason: 'Bodega llena' };
+    }
+
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, kitItem };
+  }
+
+  // Coloca un edificio desde Inventario > Edificios (sin volver a cobrar materiales)
+  startPlacementFromInventory(kitItemId, world) {
+    const kit = GameData.itemMap[kitItemId];
+    if (!kit || kit.category !== 'building' || !kit.buildingId) return false;
+    if ((state.inventory[kitItemId] || 0) <= 0) {
+      audio.playError();
+      bus.emit('toast', 'No tienes este edificio en tu inventario.');
+      return false;
+    }
+    const def = GameData.buildingMap[kit.buildingId];
+    if (!def) return false;
+    const rule = this.canBuildHere(def.id, world.island?.id);
+    if (!rule.ok) {
+      audio.playError();
+      bus.emit('toast', rule.reason);
+      return false;
+    }
+
+    this.activeType = def.id;
+    this.activeKitItemId = kitItemId;
+    const startX = world.player.x + Math.cos(world.player.angle) * 86;
+    const startY = world.player.y + Math.sin(world.player.angle) * 86;
+    this.updateGhost(world, startX, startY);
+    bus.emit('build_mode_changed', { active: true, def });
+    return true;
   }
 
   startBuildMode(buildingId, world) {
@@ -65,6 +126,7 @@ export class BuildingSystem {
       return false;
     }
     this.activeType = buildingId;
+    this.activeKitItemId = null;
     const startX = world.player.x + Math.cos(world.player.angle) * 86;
     const startY = world.player.y + Math.sin(world.player.angle) * 86;
     this.updateGhost(world, startX, startY);
@@ -75,6 +137,7 @@ export class BuildingSystem {
   cancelBuildMode() {
     if (!this.activeType) return;
     this.activeType = null;
+    this.activeKitItemId = null;
     bus.emit('build_mode_changed', { active: false, def: null });
   }
 
@@ -113,47 +176,40 @@ export class BuildingSystem {
       cy - hh - margin < ry + rh
     );
 
-    // Proteger punto de aparición / rescate del Ágora
     if (!def.isFarmPlot && isl.spawn && Math.hypot(cx - isl.spawn.x, cy - isl.spawn.y) < radius + 54) {
-      return { valid: false, reason: 'Zona de paso del Ágora' };
+      return { valid: false, reason: 'Zona de paso del muelle' };
     }
 
-    // Edificios base de la isla
     for (const b of isl.buildings) {
       if (overlapsRect(b.x, b.y, b.w, b.h, 16)) {
         return { valid: false, reason: 'Espacio ocupado por edificio' };
       }
     }
 
-    // NPCs de la isla
     for (const npc of isl.npcs || []) {
       if (Math.hypot(cx - npc.x, cy - npc.y) < radius + 34) {
         return { valid: false, reason: `Muy cerca de ${npc.name}` };
       }
     }
 
-    // Ruinas decorativas
     for (const r of isl.ruins || []) {
       if (Math.hypot(cx - r.x, cy - r.y) < radius + 52) {
         return { valid: false, reason: 'Sobre ruinas antiguas' };
       }
     }
 
-    // Parcelas base
     for (const plot of isl.farmPlots) {
       if (Math.hypot(cx - plot.x, cy - plot.y) < radius + 28) {
         return { valid: false, reason: 'Sobre parcelas agrícolas' };
       }
     }
 
-    // Zonas de pesca
     for (const spot of isl.resources?.fish || []) {
       if (Math.hypot(cx - spot.x, cy - spot.y) < radius + 42) {
         return { valid: false, reason: 'Sobre zona de pesca' };
       }
     }
 
-    // Otras construcciones del jugador
     const placed = getIslandConstructions(isl.id);
     for (const c of placed) {
       const cDef = GameData.buildingMap[c.type];
@@ -163,7 +219,6 @@ export class BuildingSystem {
       }
     }
 
-    // Nodos de recursos activos
     for (const n of world.nodes) {
       if (n.depleted) continue;
       if (Math.hypot(cx - n.x, cy - n.y) < radius + 24) {
@@ -171,7 +226,6 @@ export class BuildingSystem {
       }
     }
 
-    // Jugador (evitar encerrarse en edificios sólidos)
     if (!def.isFarmPlot && Math.hypot(cx - world.player.x, cy - world.player.y) < radius + 12) {
       return { valid: false, reason: 'Aléjate un paso para construir' };
     }
@@ -182,7 +236,20 @@ export class BuildingSystem {
   confirmPlacement(world) {
     if (!this.activeType) return false;
     const def = GameData.buildingMap[this.activeType];
-    if (!def || !this.canAfford(def.id)) {
+    if (!def) {
+      this.cancelBuildMode();
+      return false;
+    }
+
+    const usingKit = Boolean(this.activeKitItemId);
+    if (usingKit) {
+      if ((state.inventory[this.activeKitItemId] || 0) <= 0) {
+        audio.playError();
+        bus.emit('toast', 'Ya no tienes este edificio en tu inventario.');
+        this.cancelBuildMode();
+        return false;
+      }
+    } else if (!this.canAfford(def.id)) {
       audio.playError();
       bus.emit('toast', 'No tienes recursos suficientes.');
       this.cancelBuildMode();
@@ -196,8 +263,12 @@ export class BuildingSystem {
       return false;
     }
 
-    state.gold -= def.goldCost;
-    consumeMaterials(def.materials);
+    if (usingKit) {
+      removeItem(this.activeKitItemId, 1);
+    } else {
+      state.gold -= def.goldCost || 0;
+      consumeMaterials(def.materials);
+    }
 
     const list = getIslandConstructions(world.island.id);
     const uid = `b_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
@@ -208,6 +279,7 @@ export class BuildingSystem {
       y: this.ghost.y,
       level: 1,
       storedLoot: {},
+      upgradeProgress: { gold: 0, mats: {} },
       attackTimer: 0
     };
     list.push(entry);
@@ -219,7 +291,7 @@ export class BuildingSystem {
     world.renderer.triggerShake(7);
     world.spawnParticles(entry.x, entry.y, '#e5be75', 20, 'shard');
     world.spawnParticles(entry.x, entry.y - 12, '#d9cbb3', 12, 'circle');
-    world.addFloatingText(entry.x, entry.y - 46, `🏛️ ¡Obra lista: ${def.name}!`, '#f5c85b');
+    world.addFloatingText(entry.x, entry.y - 46, `¡Obra lista: ${def.name}!`, '#f5c85b');
 
     this.cancelBuildMode();
     saveGame();
@@ -232,34 +304,96 @@ export class BuildingSystem {
     const def = GameData.buildingMap[construction.type];
     const nextLv = (construction.level || 1) + 1;
     return {
-      gold: Math.round(def.goldCost * nextLv * 0.9),
+      gold: Math.round((def.goldCost || 25) * nextLv * 0.9),
       materials: (def.materials || []).map((m) => ({ id: m.id, qty: Math.ceil(m.qty * nextLv * 0.75) }))
     };
   }
 
-  upgradeConstruction(islandId, uid) {
-    const list = getIslandConstructions(islandId);
-    const c = list.find((x) => x.uid === uid);
+  getUpgradeProgress(construction) {
+    if (!construction.upgradeProgress) {
+      construction.upgradeProgress = { gold: 0, mats: {} };
+    }
+    if (!construction.upgradeProgress.mats) {
+      construction.upgradeProgress.mats = {};
+    }
+    return construction.upgradeProgress;
+  }
+
+  depositUpgradeMaterial(islandId, uid, itemId, qty = 1) {
+    const c = getIslandConstructions(islandId).find((x) => x.uid === uid);
+    if (!c) return { ok: false, reason: 'No encontrado' };
+    const cost = this.getUpgradeCost(c);
+    const req = cost.materials.find((m) => m.id === itemId);
+    if (!req) return { ok: false, reason: 'Material no requerido' };
+    const prog = this.getUpgradeProgress(c);
+    const deposited = prog.mats[itemId] || 0;
+    const needed = Math.max(0, req.qty - deposited);
+    const have = state.inventory[itemId] || 0;
+    const toDeposit = Math.min(qty, needed, have);
+    if (toDeposit <= 0) {
+      audio.playError();
+      return { ok: false, reason: needed <= 0 ? 'Ya completo' : 'Sin material en mochila' };
+    }
+    removeItem(itemId, toDeposit);
+    prog.mats[itemId] = deposited + toDeposit;
+    audio.playPlant();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, deposited: toDeposit };
+  }
+
+  depositUpgradeGold(islandId, uid) {
+    const c = getIslandConstructions(islandId).find((x) => x.uid === uid);
+    if (!c) return { ok: false, reason: 'No encontrado' };
+    const cost = this.getUpgradeCost(c);
+    const prog = this.getUpgradeProgress(c);
+    const needed = Math.max(0, cost.gold - (prog.gold || 0));
+    const toDeposit = Math.min(needed, state.gold);
+    if (toDeposit <= 0) {
+      audio.playError();
+      return { ok: false, reason: needed <= 0 ? 'Oro ya completo' : 'Sin oro suficiente' };
+    }
+    state.gold -= toDeposit;
+    prog.gold = (prog.gold || 0) + toDeposit;
+    audio.playCoin();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, deposited: toDeposit };
+  }
+
+  isUpgradeReady(construction) {
+    const def = GameData.buildingMap[construction.type];
+    if (!def || (construction.level || 1) >= (def.maxLevel || 1)) return false;
+    const cost = this.getUpgradeCost(construction);
+    const prog = this.getUpgradeProgress(construction);
+    if ((prog.gold || 0) < cost.gold) return false;
+    return cost.materials.every((m) => (prog.mats[m.id] || 0) >= m.qty);
+  }
+
+  completeDepositedUpgrade(islandId, uid) {
+    const c = getIslandConstructions(islandId).find((x) => x.uid === uid);
     if (!c) return { ok: false, reason: 'No encontrado' };
     const def = GameData.buildingMap[c.type];
     if (!def || (c.level || 1) >= (def.maxLevel || 1)) {
       return { ok: false, reason: 'Nivel máximo alcanzado' };
     }
-    const cost = this.getUpgradeCost(c);
-    if (state.gold < cost.gold || !hasMaterials(cost.materials)) {
+    if (!this.isUpgradeReady(c)) {
       audio.playError();
-      return { ok: false, reason: 'Recursos insuficientes' };
+      return { ok: false, reason: 'Deposita todos los materiales y oro primero' };
     }
-    state.gold -= cost.gold;
-    consumeMaterials(cost.materials);
     c.level = (c.level || 1) + 1;
+    c.upgradeProgress = { gold: 0, mats: {} };
 
-    const leveled = addXP(30 * c.level);
+    const leveled = addXP(35 * c.level);
     audio.playUpgrade();
     saveGame();
     bus.emit('state_changed');
     if (leveled) bus.emit('level_up', { level: state.level });
-    return { ok: true, name: def.name, level: c.level };
+    return { ok: true, name: def.levelNames?.[c.level - 1] || def.name, level: c.level };
+  }
+
+  upgradeConstruction(islandId, uid) {
+    return this.completeDepositedUpgrade(islandId, uid);
   }
 
   demolishConstruction(islandId, uid) {

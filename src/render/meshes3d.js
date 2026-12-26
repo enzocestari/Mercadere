@@ -677,6 +677,24 @@ export function createConstructionMesh3D(c, def) {
       g.userData.spinTarget = core;
     }
     g.userData.labelY = 46;
+  } else if (c.type === 'build_table') {
+    const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 4, h), stdMat(0x7c5330, 0.88, 0.04)));
+    deck.position.y = 2;
+    const tableTop = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 10, 5, h - 12), stdMat(0x9a6b3e, 0.82, 0.06)));
+    tableTop.position.y = 23;
+    const legMat = stdMat(0x5c3c22, 0.88, 0.04);
+    for (const [lx, lz] of [[-w * 0.38, -h * 0.32], [w * 0.38, -h * 0.32], [-w * 0.38, h * 0.32], [w * 0.38, h * 0.32]]) {
+      const leg = addShadow(new THREE.Mesh(new THREE.BoxGeometry(5, 19, 5), legMat));
+      leg.position.set(lx, 11.5, lz);
+      g.add(leg);
+    }
+    // Plano arquitectónico celeste sobre la mesa
+    const blueprint = new THREE.Mesh(new THREE.BoxGeometry(30, 1.2, 22), stdMat(0x38bdf8, 0.45, 0.1, 0x0284c7, 0.35));
+    blueprint.position.set(-4, 26.2, 0);
+    const ruler = new THREE.Mesh(new THREE.BoxGeometry(16, 1.5, 3), stdMat(0xf5c85b, 0.35, 0.72));
+    ruler.position.set(14, 26.4, 4);
+    g.add(deck, tableTop, blueprint, ruler);
+    g.userData.labelY = 46;
   } else if (c.type === 'furnace') {
     const stoneColor = lv >= 2 ? 0x3b3532 : 0x7a7066;
     const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(24, 28, 12, 10), stdMat(stoneColor, 0.9, 0.06)));

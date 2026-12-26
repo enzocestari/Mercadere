@@ -3,12 +3,11 @@ import {
   state,
   getIslandConstructions,
   getCargoUsed,
-  getMaxCargo,
-  hasMaterials
+  getMaxCargo
 } from '../core/state.js';
 import { refuge } from '../systems/refuge.js';
-import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
+import { renderPhysicalUpgradeCard } from './modalStation.js';
 
 function renderCostChips(materials, gold) {
   const chips = [
@@ -122,30 +121,9 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   split.appendChild(bagCol);
   bodyEl.appendChild(split);
 
-  // Gestión: Mejorar / Recoger (solo si está vacío)
-  const canUpgrade = lv < (def.maxLevel || 1);
-  const upCost = canUpgrade ? building.getUpgradeCost(c) : null;
-  const canAffordUp = upCost && state.gold >= upCost.gold && hasMaterials(upCost.materials);
+  // Gestión física: Mejora por depósito de materiales / Recoger (solo si vacío)
   const isEmpty = usedSlots === 0;
-
-  const mgmtCard = document.createElement('div');
-  mgmtCard.className = 'card';
-  mgmtCard.innerHTML = `
-    <div class="card-info">
-      <div>
-        <div class="card-title">Gestión del Baúl</div>
-        <div class="card-sub">${canUpgrade ? 'Mejorar a Cofre de Hierro (30 casillas base + bonos de Cámara del Tesoro):' : 'Nivel máximo alcanzado.'}</div>
-        ${upCost ? renderCostChips(upCost.materials, upCost.gold) : ''}
-      </div>
-    </div>
-    <div class="card-actions">
-      ${canUpgrade ? `<button class="btn btn-gold btn-sm" id="ch-upgrade" ${canAffordUp ? '' : 'disabled'}>Mejorar</button>` : ''}
-      <button class="btn btn-danger btn-sm" id="ch-demolish" ${isEmpty ? '' : 'disabled'} title="${isEmpty ? 'Recoger baúl vacío' : 'Vacía el baúl antes de recogerlo'}">
-        ${isEmpty ? 'Recoger' : 'Vacía para recoger'}
-      </button>
-    </div>
-  `;
-  bodyEl.appendChild(mgmtCard);
+  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, true, isEmpty ? '' : 'Vacía para recoger');
 
   // Events
   modeBar.querySelector('#ch-mode-1').onclick = () => {
@@ -178,29 +156,4 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
   });
-
-  const upBtn = mgmtCard.querySelector('#ch-upgrade');
-  if (upBtn) {
-    upBtn.onclick = () => {
-      const res = building.upgradeConstruction(islandId, c.uid);
-      if (res.ok) {
-        ui.toast(`Baúl mejorado a Cofre de Hierro (Nv.${res.level}).`);
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  }
-
-  const demBtn = mgmtCard.querySelector('#ch-demolish');
-  if (demBtn && isEmpty) {
-    demBtn.onclick = () => {
-      if (!confirm('¿Recoger este baúl vacío y recuperar 50% de recursos?')) return;
-      const res = building.demolishConstruction(islandId, c.uid);
-      if (res.ok) {
-        ui.closeModal();
-        ui.toast('Baúl recogido.');
-        ui.refreshHUD();
-      }
-    };
-  }
 }

@@ -1,7 +1,7 @@
-import { GameData, state, getIslandConstructions, hasMaterials } from '../core/state.js';
+import { GameData, state, getIslandConstructions } from '../core/state.js';
 import { refuge, SMELT_RECIPES, FURNACE_FUELS } from '../systems/refuge.js';
-import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
+import { renderPhysicalUpgradeCard } from './modalStation.js';
 
 function renderCostChips(materials, gold) {
   const chips = [
@@ -151,27 +151,8 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   `;
   bodyEl.appendChild(outCard);
 
-  // Gestión: Mejorar / Recoger
-  const canUpgrade = lv < (def.maxLevel || 1);
-  const upCost = canUpgrade ? building.getUpgradeCost(c) : null;
-  const canAffordUp = upCost && state.gold >= upCost.gold && hasMaterials(upCost.materials);
-
-  const mgmtCard = document.createElement('div');
-  mgmtCard.className = 'card';
-  mgmtCard.innerHTML = `
-    <div class="card-info">
-      <div>
-        <div class="card-title">Gestión del Horno <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}/${def.maxLevel}</span></div>
-        <div class="card-sub">${canUpgrade ? 'Mejorar a Alto Horno (+45% velocidad, desbloquea Acero y Oricalco):' : 'Nivel máximo alcanzado.'}</div>
-        ${upCost ? renderCostChips(upCost.materials, upCost.gold) : ''}
-      </div>
-    </div>
-    <div class="card-actions">
-      ${canUpgrade ? `<button class="btn btn-gold btn-sm" id="fn-upgrade" ${canAffordUp ? '' : 'disabled'}>Mejorar</button>` : ''}
-      <button class="btn btn-danger btn-sm" id="fn-demolish">Recoger</button>
-    </div>
-  `;
-  bodyEl.appendChild(mgmtCard);
+  // Gestión: Mejora física por depósito de materiales / Recoger
+  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, true);
 
   // Wire events
   recCard.querySelectorAll('[data-smelt-rec]').forEach((btn) => {
@@ -206,25 +187,5 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
     else ui.toast('Tu bodega está llena o no hay lingotes.');
     ui.refreshHUD();
     ui.renderModal();
-  };
-
-  const upBtn = mgmtCard.querySelector('#fn-upgrade');
-  if (upBtn) {
-    upBtn.onclick = () => {
-      const res = building.upgradeConstruction(islandId, c.uid);
-      if (res.ok) {
-        ui.toast(`Horno mejorado a Alto Horno (Nv.${res.level}).`);
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  }
-
-  mgmtCard.querySelector('#fn-demolish').onclick = () => {
-    if (!confirm('¿Recoger/demoler este horno y recuperar 50% de recursos?')) return;
-    building.demolishConstruction(islandId, c.uid);
-    ui.closeModal();
-    ui.toast('Horno recogido (50% de recursos reembolsados).');
-    ui.refreshHUD();
   };
 }

@@ -1,26 +1,144 @@
-import { GameData, state, getIslandConstructions, hasMaterials } from '../core/state.js';
+import { GameData, state, getIslandConstructions } from '../core/state.js';
 import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
 
-function renderCostChips(materials, gold) {
-  const chips = [
-    `<span class="mat-chip ${state.gold >= gold ? 'ok' : 'missing'}">${iconHTML('gold_coin', 14)} ${gold}</span>`
-  ];
-  for (const m of materials) {
-    const item = GameData.itemMap[m.id];
-    const have = state.inventory[m.id] || 0;
-    chips.push(
-      `<span class="mat-chip ${have >= m.qty ? 'ok' : 'missing'}">${iconHTML(item?.iconKey || 'roble', 14)} ${item?.name || m.id}: ${have}/${m.qty}</span>`
-    );
+// Panel reutilizable de mejora física por depósito de materiales (solo muestra el siguiente nivel inmediato)
+export function renderPhysicalUpgradeCard(ui, islandId, c, parentEl, allowDemolish = true, demolishDisabledReason = '') {
+  const def = GameData.buildingMap[c.type];
+  if (!def) return;
+  const lv = c.level || 1;
+  const lvName = def.levelNames?.[lv - 1] || def.name;
+  const canUpgrade = lv < (def.maxLevel || 1);
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.flexDirection = 'column';
+  card.style.alignItems = 'stretch';
+
+  if (!canUpgrade) {
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <div class="card-title">${lvName} <span class="tag tag-up">Nivel Máximo (Nv.${lv})</span></div>
+          <div class="card-sub">Esta estructura alcanzó su máxima evolución.</div>
+        </div>
+        ${allowDemolish
+          ? `<button class="btn btn-danger btn-sm" id="phys-demolish" ${demolishDisabledReason ? 'disabled' : ''} title="${demolishDisabledReason || 'Recoger estructura'}">${demolishDisabledReason || 'Recoger / Demoler'}</button>`
+          : ''}
+      </div>
+    `;
+  } else {
+    const cost = building.getUpgradeCost(c);
+    const prog = building.getUpgradeProgress(c);
+    const ready = building.isUpgradeReady(c);
+    const goldDep = prog.gold || 0;
+    const goldNeed = Math.max(0, cost.gold - goldDep);
+
+    const matRows = cost.materials.map((m) => {
+      const it = GameData.itemMap[m.id];
+      const dep = prog.mats[m.id] || 0;
+      const need = Math.max(0, m.qty - dep);
+      const have = state.inventory[m.id] || 0;
+      const done = need <= 0;
+      return `
+        <div class="stat-line" style="padding:5px 0">
+          <div style="display:flex;align-items:center;gap:6px">
+            ${iconHTML(it?.iconKey || 'roble', 18)}
+            <span><strong>${it?.name || m.id}</strong>: ${dep}/${m.qty}</span>
+            ${done ? '<span class="tag tag-up">Listo</span>' : `<small style="color:var(--text-muted)">(Tienes ${have})</small>`}
+          </div>
+          ${done ? '' : `
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-ghost btn-sm" data-dep-mat="${m.id}" data-dep-qty="1" ${have <= 0 ? 'disabled' : ''}>+1</button>
+              <button class="btn btn-primary btn-sm" data-dep-mat="${m.id}" data-dep-qty="${need}" ${have <= 0 ? 'disabled' : ''}>Depositar</button>
+            </div>
+          `}
+        </div>
+      `;
+    }).join('');
+
+    const goldRow = cost.gold > 0 ? `
+      <div class="stat-line" style="padding:5px 0">
+        <div style="display:flex;align-items:center;gap:6px">
+          ${iconHTML('gold_coin', 18)}
+          <span><strong>Oro de obra</strong>: ${goldDep}/${cost.gold}</span>
+          ${goldNeed <= 0 ? '<span class="tag tag-up">Listo</span>' : ''}
+        </div>
+        ${goldNeed <= 0 ? '' : `<button class="btn btn-gold btn-sm" id="phys-dep-gold" ${state.gold <= 0 ? 'disabled' : ''}>Aportar Oro</button>`}
+      </div>
+    ` : '';
+
+    card.innerHTML = `
+      <div class="section-heading">
+        <span>Obra de Mejora Física → Nivel ${lv + 1}</span>
+        <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}</span>
+      </div>
+      <div class="card-sub" style="margin-bottom:6px">Deposita los materiales directamente en la estructura para completar la mejora:</div>
+      ${matRows}
+      ${goldRow}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <button class="btn btn-gold" id="phys-complete-up" ${ready ? '' : 'disabled'}>
+          ${ready ? `Completar Mejora a Nv.${lv + 1}` : 'Faltan materiales por depositar'}
+        </button>
+        ${allowDemolish
+          ? `<button class="btn btn-danger btn-sm" id="phys-demolish" ${demolishDisabledReason ? 'disabled' : ''} title="${demolishDisabledReason || 'Recoger estructura'}">${demolishDisabledReason || 'Recoger / Demoler'}</button>`
+          : ''}
+      </div>
+    `;
   }
-  return `<div class="mat-list">${chips.join('')}</div>`;
+
+  parentEl.appendChild(card);
+
+  card.querySelectorAll('[data-dep-mat]').forEach((btn) => {
+    btn.onclick = () => {
+      const res = building.depositUpgradeMaterial(islandId, c.uid, btn.dataset.depMat, Number(btn.dataset.depQty));
+      if (!res.ok) ui.toast(res.reason);
+      ui.refreshHUD();
+      ui.renderModal();
+    };
+  });
+
+  const goldBtn = card.querySelector('#phys-dep-gold');
+  if (goldBtn) {
+    goldBtn.onclick = () => {
+      const res = building.depositUpgradeGold(islandId, c.uid);
+      if (!res.ok) ui.toast(res.reason);
+      ui.refreshHUD();
+      ui.renderModal();
+    };
+  }
+
+  const compBtn = card.querySelector('#phys-complete-up');
+  if (compBtn) {
+    compBtn.onclick = () => {
+      const res = building.completeDepositedUpgrade(islandId, c.uid);
+      if (res.ok) {
+        ui.toast(`¡${res.name} evolucionó a Nivel ${res.level}!`);
+        ui.refreshHUD();
+        ui.renderModal();
+      } else {
+        ui.toast(res.reason);
+      }
+    };
+  }
+
+  const demBtn = card.querySelector('#phys-demolish');
+  if (demBtn && !demolishDisabledReason) {
+    demBtn.onclick = () => {
+      if (!confirm(`¿Recoger/demoler ${lvName} y recuperar 50% de materiales?`)) return;
+      const res = building.demolishConstruction(islandId, c.uid);
+      if (res.ok) {
+        ui.closeModal();
+        ui.toast(`${lvName} recogido.`);
+        ui.refreshHUD();
+      }
+    };
+  }
 }
 
 function getActiveBonusSummary(c, def) {
   const lv = c.level || 1;
   switch (c.type) {
-    case 'workbench':
-      return `Desbloquea recetas de forja hasta Nivel ${lv} (${def.levelNames?.[lv - 1] || def.name}).`;
     case 'refuge_house':
       return `Descanso gratuito (100% HP/Energía) y +${lv * 20} Energía máxima permanente.`;
     case 'healing_shrine':
@@ -53,10 +171,6 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
   const def = GameData.buildingMap[c.type];
   const lv = c.level || 1;
   const lvName = def.levelNames?.[lv - 1] || def.name;
-  const canUpgrade = lv < (def.maxLevel || 1);
-  const upCost = canUpgrade ? building.getUpgradeCost(c) : null;
-  const canAffordUp = upCost && state.gold >= upCost.gold && hasMaterials(upCost.materials);
-
   titleEl.textContent = `${lvName} (Nv.${lv})`;
 
   const heroCard = document.createElement('div');
@@ -67,7 +181,7 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
       <div>
         <div class="card-title">
           ${lvName}
-          <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}/${def.maxLevel || 1}</span>
+          <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}</span>
           ${def.unique ? '<span class="tag tag-aegean">Edificio Único</span>' : ''}
         </div>
         <div class="card-sub" style="margin-top:4px"><strong>Bono activo:</strong> ${getActiveBonusSummary(c, def)}</div>
@@ -76,7 +190,6 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
   `;
   bodyEl.appendChild(heroCard);
 
-  // Acciones directas según tipo de estación
   const actionsCard = document.createElement('div');
   actionsCard.className = 'card';
   actionsCard.style.flexWrap = 'wrap';
@@ -85,8 +198,6 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
   const quickButtons = [];
   if (c.type === 'refuge_house') {
     quickButtons.push(`<button class="btn btn-success" id="st-rest">Descansar Gratis (100% HP/EN · Día +1)</button>`);
-  } else if (c.type === 'workbench' || c.type === 'artisan_forge' || c.type === 'hephaestus_anvil') {
-    quickButtons.push(`<button class="btn btn-primary" id="st-open-craft">Abrir Mesa de Crafteo</button>`);
   } else if (c.type === 'alchemy_tower') {
     quickButtons.push(`<button class="btn btn-success" id="st-open-alchemy">Abrir Alquimia</button>`);
   } else if (c.type === 'private_shipyard') {
@@ -100,26 +211,8 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
     bodyEl.appendChild(actionsCard);
   }
 
-  // Tarjeta de Mejora y Recoger/Demoler
-  const upgradeCard = document.createElement('div');
-  upgradeCard.className = 'card';
-  const nextLvName = def.levelNames?.[lv] ? ` (${def.levelNames[lv]})` : '';
-  upgradeCard.innerHTML = `
-    <div class="card-info">
-      <div>
-        <div class="card-title">${canUpgrade ? `Mejorar a Nivel ${lv + 1}${nextLvName}` : 'Nivel Máximo Alcanzado'}</div>
-        <div class="card-sub">${canUpgrade ? 'Aumenta permanentemente los bonos de esta estructura:' : 'Esta obra está en su máximo esplendor.'}</div>
-        ${upCost ? renderCostChips(upCost.materials, upCost.gold) : ''}
-      </div>
-    </div>
-    <div class="card-actions">
-      ${canUpgrade ? `<button class="btn btn-gold" id="st-upgrade" ${canAffordUp ? '' : 'disabled'}>Mejorar</button>` : ''}
-      <button class="btn btn-danger btn-sm" id="st-demolish">Recoger / Demoler</button>
-    </div>
-  `;
-  bodyEl.appendChild(upgradeCard);
+  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, true);
 
-  // Wire events
   const restBtn = actionsCard.querySelector('#st-rest');
   if (restBtn) {
     restBtn.onclick = () => {
@@ -127,37 +220,12 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
   }
-  const craftBtn = actionsCard.querySelector('#st-open-craft');
-  if (craftBtn) craftBtn.onclick = () => ui.openModal({ type: 'craft', tab: 'workbench' });
-
   const alchBtn = actionsCard.querySelector('#st-open-alchemy');
-  if (alchBtn) alchBtn.onclick = () => ui.openModal({ type: 'craft', tab: 'alchemy' });
+  if (alchBtn) alchBtn.onclick = () => ui.openModal('alchemy');
 
   const mapBtn = actionsCard.querySelector('#st-open-map');
   if (mapBtn) mapBtn.onclick = () => ui.openModal('map');
 
   const mkBtn = actionsCard.querySelector('#st-open-market');
   if (mkBtn) mkBtn.onclick = () => ui.openModal('market');
-
-  const upBtn = upgradeCard.querySelector('#st-upgrade');
-  if (upBtn) {
-    upBtn.onclick = () => {
-      const res = building.upgradeConstruction(islandId, c.uid);
-      if (res.ok) {
-        ui.toast(`${def.levelNames?.[res.level - 1] || res.name} mejorado a Nivel ${res.level}!`);
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  }
-
-  upgradeCard.querySelector('#st-demolish').onclick = () => {
-    if (!confirm(`¿Recoger/demoler ${lvName} y recuperar 50% de materiales?`)) return;
-    const res = building.demolishConstruction(islandId, c.uid);
-    if (res.ok) {
-      ui.closeModal();
-      ui.toast(`${lvName} recogido (50% de recursos reembolsados).`);
-      ui.refreshHUD();
-    }
-  };
 }

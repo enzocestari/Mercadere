@@ -64,7 +64,21 @@ export const ITEMS_DATA = {
     { id: 'pan_dorado', name: 'Pan de Miel', iconKey: 'pan_dorado', category: 'consumable', rarity: 'common', basePrice: 24, volatility: 0.10, tier: 1, buyable: true, source: 'Puerto / Cocina', healHp: 28, healEnergy: 48, desc: 'Restaura +28 HP y +48 Energía.' },
     { id: 'pocion_ambrosia', name: 'Poción de Ambrosía', iconKey: 'pocion_ambrosia', category: 'consumable', rarity: 'uncommon', basePrice: 32, volatility: 0.10, tier: 1, buyable: false, source: 'Alquimia', healHp: 60, healEnergy: 15, desc: 'Restaura +60 HP y +15 Energía al instante.' },
     { id: 'elixir_vigor', name: 'Elíxir de Hermes', iconKey: 'elixir_vigor', category: 'consumable', rarity: 'rare', basePrice: 62, volatility: 0.12, tier: 2, buyable: false, source: 'Alquimia', healHp: 80, healEnergy: 80, desc: 'Restaura +80 HP y +80 Energía.' },
-    { id: 'nectar_olimpo', name: 'Néctar del Olimpo', iconKey: 'nectar_olimpo', category: 'consumable', rarity: 'epic', basePrice: 120, volatility: 0.15, tier: 3, buyable: false, source: 'Alquimia', healHp: 160, healEnergy: 120, desc: 'Bebida dorada divina que sana casi toda la vida.' }
+    { id: 'nectar_olimpo', name: 'Néctar del Olimpo', iconKey: 'nectar_olimpo', category: 'consumable', rarity: 'epic', basePrice: 120, volatility: 0.15, tier: 3, buyable: false, source: 'Alquimia', healHp: 160, healEnergy: 120, desc: 'Bebida dorada divina que sana casi toda la vida.' },
+
+    // Edificios y Estaciones Colocables (van a Inventario > Edificios)
+    { id: 'kit_workbench', name: 'Mesa de Crafteo', iconKey: 'workbench', category: 'building', buildingId: 'workbench', rarity: 'common', basePrice: 40, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Refugio para experimentar combinaciones y descubrir recetas.' },
+    { id: 'kit_build_table', name: 'Mesa de Construcción', iconKey: 'build_temple', category: 'building', buildingId: 'build_table', rarity: 'common', basePrice: 55, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Refugio para fabricar planos de estaciones y edificios únicos.' },
+    { id: 'kit_furnace', name: 'Horno de Fundición', iconKey: 'furnace', category: 'building', buildingId: 'furnace', rarity: 'uncommon', basePrice: 65, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócalo en tu Isla Refugio para fundir minerales y crear aleaciones.' },
+    { id: 'kit_storage_chest', name: 'Baúl de Almacenamiento', iconKey: 'storage_chest', category: 'building', buildingId: 'storage_chest', rarity: 'common', basePrice: 50, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócalo en tu Isla Refugio para guardar ítems en cuadrícula privada (18 casillas).' },
+    { id: 'kit_farm_terrace', name: 'Parcela de Granja', iconKey: 'farm_terrace', category: 'building', buildingId: 'farm_terrace', rarity: 'common', basePrice: 30, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala libremente en tu Isla Refugio para sembrar cultivos y hierbas.' },
+    { id: 'kit_refuge_house', name: 'Refugio Personal (Cabaña)', iconKey: 'refuge_house', category: 'building', buildingId: 'refuge_house', rarity: 'uncommon', basePrice: 120, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Tu hogar en Isla Refugio: descanso gratis (100% HP/EN) y +20 Energía máx. por nivel.' },
+    { id: 'kit_healing_shrine', name: 'Templo de Asclepio', iconKey: 'healing_shrine', category: 'building', buildingId: 'healing_shrine', rarity: 'rare', basePrice: 220, volatility: 0.05, tier: 2, buyable: false, source: 'Crafteo', desc: 'Edificio Único: +25/+50/+75 HP máx. global y regeneración pasiva en Refugio.' },
+    { id: 'kit_alchemy_tower', name: 'Torre Alquímica', iconKey: 'alchemy_tower', category: 'building', buildingId: 'alchemy_tower', rarity: 'rare', basePrice: 240, volatility: 0.05, tier: 2, buyable: false, source: 'Crafteo', desc: 'Edificio Único: 15%/30%/45% de probabilidad de +1 poción extra gratis.' },
+    { id: 'kit_private_shipyard', name: 'Astillero Privado', iconKey: 'private_shipyard', category: 'building', buildingId: 'private_shipyard', rarity: 'rare', basePrice: 250, volatility: 0.05, tier: 2, buyable: false, source: 'Crafteo', desc: 'Edificio Único: -15%/-30%/-45% en costo y tiempo de viaje en barco.' },
+    { id: 'kit_treasure_vault', name: 'Cámara del Tesoro', iconKey: 'treasure_vault', category: 'building', buildingId: 'treasure_vault', rarity: 'epic', basePrice: 280, volatility: 0.05, tier: 3, buyable: false, source: 'Crafteo', desc: 'Edificio Único: +5%/+10%/+15% precio de venta global y +6 casillas por baúl.' },
+    { id: 'kit_hephaestus_anvil', name: 'Yunque de Hefesto', iconKey: 'hephaestus_anvil', category: 'building', buildingId: 'hephaestus_anvil', rarity: 'epic', basePrice: 270, volatility: 0.05, tier: 3, buyable: false, source: 'Crafteo', desc: 'Edificio Único: +12%/nv Obra Maestra y -10%/-20%/-30% oro al forjar.' },
+    { id: 'kit_bronze_brazier', name: 'Brasero Olímpico', iconKey: 'bronze_brazier', category: 'building', buildingId: 'bronze_brazier', rarity: 'common', basePrice: 45, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Antorcha de bronce que ilumina tu refugio de noche.' }
   ],
 
   weapons: {
@@ -228,40 +242,60 @@ export const ITEMS_DATA = {
       name: 'Hacha de Leñador',
       iconKey: 'tool_axe',
       tiers: [
-        { level: 1, title: 'Hacha de Bronce', power: 1, cost: 0 },
-        { level: 2, title: 'Hacha de Hierro', power: 2, cost: 90, reqItem: 'roble', reqQty: 5 },
-        { level: 3, title: 'Hacha de Acero', power: 3, cost: 260, reqItem: 'lingote_acero', reqQty: 2 },
-        { level: 4, title: 'Hacha de Oricalco', power: 4, cost: 640, reqItem: 'mitril', reqQty: 2 }
+        { level: 1, title: 'Hacha Primitiva', power: 1 },
+        { level: 2, title: 'Hacha de Hierro Forjado', power: 2 },
+        { level: 3, title: 'Hacha de Bronce Templado', power: 3 },
+        { level: 4, title: 'Hacha de Plata Rúnica', power: 4 },
+        { level: 5, title: 'Hacha de Acero Imperial', power: 5 },
+        { level: 6, title: 'Hacha de Mitril Mítico', power: 6 }
       ]
     },
     pickaxe: {
       name: 'Pico de Minero',
       iconKey: 'tool_pickaxe',
       tiers: [
-        { level: 1, title: 'Pico de Piedra', power: 1, cost: 0 },
-        { level: 2, title: 'Pico de Bronce', power: 2, cost: 100, reqItem: 'cobre', reqQty: 4 },
-        { level: 3, title: 'Pico de Hierro', power: 3, cost: 280, reqItem: 'hierro', reqQty: 5 },
-        { level: 4, title: 'Pico Titánico', power: 4, cost: 700, reqItem: 'oro_mineral', reqQty: 4 }
+        { level: 1, title: 'Pico Primitivo', power: 1 },
+        { level: 2, title: 'Pico de Hierro Forjado', power: 2 },
+        { level: 3, title: 'Pico de Bronce Templado', power: 3 },
+        { level: 4, title: 'Pico de Plata Rúnica', power: 4 },
+        { level: 5, title: 'Pico de Acero Imperial', power: 5 },
+        { level: 6, title: 'Pico de Mitril Mítico', power: 6 }
+      ]
+    },
+    hoe: {
+      name: 'Pala / Azada Agrícola',
+      iconKey: 'tool_hoe',
+      tiers: [
+        { level: 1, title: 'Pala / Azada Primitiva', power: 1 },
+        { level: 2, title: 'Pala de Hierro Forjado', power: 2 },
+        { level: 3, title: 'Pala de Bronce Templado', power: 3 },
+        { level: 4, title: 'Pala de Plata Rúnica', power: 4 },
+        { level: 5, title: 'Pala de Acero Imperial', power: 5 },
+        { level: 6, title: 'Pala de Mitril Mítico', power: 6 }
       ]
     },
     rod: {
       name: 'Caña de Pescar',
       iconKey: 'tool_rod',
       tiers: [
-        { level: 1, title: 'Caña de Bambú', power: 1, cost: 0 },
-        { level: 2, title: 'Caña Reforzada', power: 2, cost: 95, reqItem: 'sardina', reqQty: 5 },
-        { level: 3, title: 'Caña de Cedro', power: 3, cost: 270, reqItem: 'caoba', reqQty: 4 },
-        { level: 4, title: 'Caña de Poseidón', power: 4, cost: 580, reqItem: 'perla', reqQty: 2 }
+        { level: 1, title: 'Caña de Bambú', power: 1 },
+        { level: 2, title: 'Caña de Hierro Forjado', power: 2 },
+        { level: 3, title: 'Caña de Bronce Templado', power: 3 },
+        { level: 4, title: 'Caña de Plata Rúnica', power: 4 },
+        { level: 5, title: 'Caña de Acero Imperial', power: 5 },
+        { level: 6, title: 'Caña de Mitril Mítico', power: 6 }
       ]
     },
-    hoe: {
-      name: 'Azada Agrícola',
-      iconKey: 'tool_hoe',
+    hammer: {
+      name: 'Martillo de Obra',
+      iconKey: 'workbench',
       tiers: [
-        { level: 1, title: 'Azada Simple', power: 1, cost: 0 },
-        { level: 2, title: 'Azada Fértil', power: 2, cost: 85, reqItem: 'trigo', reqQty: 5 },
-        { level: 3, title: 'Azada de Acero', power: 3, cost: 240, reqItem: 'algodon', reqQty: 5 },
-        { level: 4, title: 'Azada de Deméter', power: 4, cost: 560, reqItem: 'cafe', reqQty: 5 }
+        { level: 1, title: 'Martillo Primitivo', power: 1 },
+        { level: 2, title: 'Martillo de Hierro Forjado', power: 2 },
+        { level: 3, title: 'Martillo de Bronce Templado', power: 3 },
+        { level: 4, title: 'Martillo de Plata Rúnica', power: 4 },
+        { level: 5, title: 'Martillo de Acero Imperial', power: 5 },
+        { level: 6, title: 'Martillo de Mitril Mítico', power: 6 }
       ]
     }
   },

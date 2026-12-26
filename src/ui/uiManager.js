@@ -16,22 +16,27 @@ import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
 import { refreshHUD as renderHUD } from './hudView.js';
 import { renderMarketModal } from './modalMarket.js';
-import { renderCraftModal } from './modalCraft.js';
+import { renderCraftModal, renderHandCraftModal, renderAlchemyModal } from './modalCraft.js';
 import { renderBuildModal } from './modalBuild.js';
 import { renderCharacterModal } from './modalCharacter.js';
 import { renderMapModal } from './modalMap.js';
-import { renderQuestsModal, renderNewsModal } from './modalQuests.js';
+import { renderQuestsModal, renderNewsModal, renderDiaryModal } from './modalQuests.js';
 import { renderFurnaceModal } from './modalFurnace.js';
 import { renderChestModal } from './modalChest.js';
 import { renderStationModal } from './modalStation.js';
+import { renderBlacksmithModal } from './modalBlacksmith.js';
 
 const MODAL_HEADER_ICONS = {
   market: 'market_scales',
-  craft: 'craft_anvil',
+  craft: 'workbench',
+  handcraft: 'hand_craft',
+  blacksmith: 'craft_anvil',
+  alchemy: 'pocion_ambrosia',
   build: 'build_temple',
   character: 'hero_shield',
   map: 'sail_ship',
   quests: 'quest_scroll',
+  diary: 'quest_scroll',
   news: 'chronicle',
   furnace: 'furnace',
   chest: 'storage_chest',
@@ -248,6 +253,8 @@ export class UIController {
     if (this.currentModal === 'craft') return this.craftTab;
     if (this.currentModal === 'build') return this.buildTab;
     if (this.currentModal === 'character') return this.charTab;
+    if (this.currentModal === 'diary') return this.diaryTab || 'quests';
+    if (this.currentModal === 'blacksmith') return this.blacksmithTab || 'chaos';
     if (this.currentModal === 'furnace' || this.currentModal === 'chest' || this.currentModal === 'station') {
       return this.modalContext?.uid || '';
     }
@@ -275,10 +282,14 @@ export class UIController {
 
     if (this.currentModal === 'market') renderMarketModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'craft') renderCraftModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'handcraft') renderHandCraftModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'blacksmith') renderBlacksmithModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'alchemy') renderAlchemyModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'build') renderBuildModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'character') renderCharacterModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'map') renderMapModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'quests') renderQuestsModal(this, titleEl, bodyEl);
+    else if (this.currentModal === 'diary') renderDiaryModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'news') renderNewsModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'furnace') renderFurnaceModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'chest') renderChestModal(this, titleEl, tabsEl, bodyEl);

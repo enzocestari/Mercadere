@@ -1,4 +1,176 @@
 export const RECIPES_DATA = [
+  // ---- HERRAMIENTAS POR EXPERIMENTACIÓN (Múltiples opciones con los mismos ingredientes) ----
+  {
+    id: 'craft_pickaxe_prim',
+    category: 'tool',
+    rarity: 'common',
+    name: 'Pico Primitivo (Nv.1)',
+    iconKey: 'tool_pickaxe',
+    desc: 'Herramienta base para minar piedra, carbón y cobre. Evolucionable en el Herrero.',
+    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'pickaxe', level: 1 },
+    goldCost: 0,
+    xp: 18
+  },
+  {
+    id: 'craft_axe_prim',
+    category: 'tool',
+    rarity: 'common',
+    name: 'Hacha Primitiva (Nv.1)',
+    iconKey: 'tool_axe',
+    desc: 'Herramienta base para talar olivo y ciprés. Evolucionable en el Herrero.',
+    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'axe', level: 1 },
+    goldCost: 0,
+    xp: 18
+  },
+  {
+    id: 'craft_hoe_prim',
+    category: 'tool',
+    rarity: 'common',
+    name: 'Pala / Azada Primitiva (Nv.1)',
+    iconKey: 'tool_hoe',
+    desc: 'Herramienta agrícola para preparar parcelas y cosechar. Evolucionable en el Herrero.',
+    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'hoe', level: 1 },
+    goldCost: 0,
+    xp: 18
+  },
+  {
+    id: 'craft_hammer_prim',
+    category: 'tool',
+    rarity: 'common',
+    name: 'Martillo de Obra (Nv.1)',
+    iconKey: 'workbench',
+    desc: 'Martillo de carpintero y albañil para levantar estructuras en tu refugio.',
+    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'hammer', level: 1 },
+    goldCost: 0,
+    xp: 18
+  },
+  {
+    id: 'craft_rod_prim',
+    category: 'tool',
+    rarity: 'common',
+    name: 'Caña de Pescar (Nv.1)',
+    iconKey: 'tool_rod',
+    desc: 'Caña de madera ligera para pescar en las costas del Egeo.',
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'trigo', qty: 1 }],
+    output: { type: 'tool', id: 'rod', level: 1 },
+    goldCost: 0,
+    xp: 18
+  },
+  // Combinación clásica: 2 Lingotes de Hierro + 3 Madera -> múltiples herramientas forjadas (Nv.2)
+  {
+    id: 'craft_pickaxe_iron',
+    category: 'tool',
+    rarity: 'uncommon',
+    name: 'Pico de Hierro Forjado (Nv.2)',
+    iconKey: 'tool_pickaxe',
+    desc: 'Pico resistente capaz de picar vetas de hierro y plata.',
+    inputs: [{ id: 'lingote_hierro', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'pickaxe', level: 2 },
+    goldCost: 0,
+    xp: 35
+  },
+  {
+    id: 'craft_axe_iron',
+    category: 'tool',
+    rarity: 'uncommon',
+    name: 'Hacha de Hierro Forjado (Nv.2)',
+    iconKey: 'tool_axe',
+    desc: 'Hacha afilada capaz de talar cedro dorado.',
+    inputs: [{ id: 'lingote_hierro', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'axe', level: 2 },
+    goldCost: 0,
+    xp: 35
+  },
+  {
+    id: 'craft_hoe_iron',
+    category: 'tool',
+    rarity: 'uncommon',
+    name: 'Pala / Azada de Hierro (Nv.2)',
+    iconKey: 'tool_hoe',
+    desc: 'Acelera el crecimiento de cultivos en tu granja.',
+    inputs: [{ id: 'lingote_hierro', qty: 2 }, { id: 'roble', qty: 3 }],
+    output: { type: 'tool', id: 'hoe', level: 2 },
+    goldCost: 0,
+    xp: 35
+  },
+  // ---- KITS DE ESTACIONES Y EDIFICIOS (Van a Inventario > Edificios) ----
+  {
+    id: 'craft_kit_workbench',
+    category: 'building',
+    rarity: 'common',
+    name: 'Mesa de Crafteo',
+    iconKey: 'workbench',
+    desc: 'Va a Inventario > Edificios. Colócala en tu Isla Refugio para experimentar recetas.',
+    inputs: [{ id: 'roble', qty: 4 }, { id: 'piedra', qty: 2 }],
+    output: { type: 'item', id: 'kit_workbench', qty: 1 },
+    goldCost: 0,
+    xp: 20
+  },
+  {
+    id: 'craft_kit_build_table',
+    category: 'building',
+    rarity: 'common',
+    name: 'Mesa de Construcción',
+    iconKey: 'build_temple',
+    desc: 'Va a Inventario > Edificios. Permite fabricar planos de estaciones y edificios únicos.',
+    inputs: [{ id: 'roble', qty: 5 }, { id: 'piedra', qty: 3 }],
+    output: { type: 'item', id: 'kit_build_table', qty: 1 },
+    goldCost: 0,
+    xp: 24
+  },
+  {
+    id: 'craft_kit_furnace',
+    category: 'building',
+    rarity: 'uncommon',
+    name: 'Horno de Fundición',
+    iconKey: 'furnace',
+    desc: 'Va a Inventario > Edificios. Funde minerales con madera o carbón.',
+    inputs: [{ id: 'piedra', qty: 5 }, { id: 'carbon', qty: 2 }],
+    output: { type: 'item', id: 'kit_furnace', qty: 1 },
+    goldCost: 0,
+    xp: 28
+  },
+  {
+    id: 'craft_kit_chest',
+    category: 'building',
+    rarity: 'common',
+    name: 'Baúl de Almacenamiento',
+    iconKey: 'storage_chest',
+    desc: 'Va a Inventario > Edificios. Almacén privado estilo MU (18 casillas).',
+    inputs: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 1 }],
+    output: { type: 'item', id: 'kit_storage_chest', qty: 1 },
+    goldCost: 0,
+    xp: 22
+  },
+  {
+    id: 'craft_kit_farm',
+    category: 'building',
+    rarity: 'common',
+    name: 'Parcela de Granja',
+    iconKey: 'farm_terrace',
+    desc: 'Va a Inventario > Edificios. Parcela fértil colocable en tu refugio.',
+    inputs: [{ id: 'roble', qty: 2 }, { id: 'piedra', qty: 1 }],
+    output: { type: 'item', id: 'kit_farm_terrace', qty: 1 },
+    goldCost: 0,
+    xp: 16
+  },
+  {
+    id: 'craft_kit_house',
+    category: 'building',
+    rarity: 'uncommon',
+    name: 'Refugio Personal (Cabaña)',
+    iconKey: 'refuge_house',
+    desc: 'Va a Inventario > Edificios. Descanso gratis (100% HP/EN) y +20 Energía máx.',
+    inputs: [{ id: 'roble', qty: 6 }, { id: 'piedra', qty: 4 }],
+    output: { type: 'item', id: 'kit_refuge_house', qty: 1 },
+    goldCost: 0,
+    xp: 38
+  },
+
   // ---- REFINADO & FUNDICIÓN ----
   {
     id: 'craft_tablon',

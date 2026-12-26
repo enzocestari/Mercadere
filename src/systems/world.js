@@ -200,13 +200,13 @@ export class WorldSystem {
     } else if (npc.role === 'safety') {
       bus.emit('travel_instant', 'isla_verde');
     } else if (npc.role === 'alchemy') {
-      bus.emit('open_modal', { type: 'craft', tab: 'alchemy' });
+      bus.emit('open_modal', 'alchemy');
     } else if (npc.role === 'map') {
       bus.emit('open_modal', 'map');
     } else if (npc.role === 'quests') {
       bus.emit('open_modal', 'quests');
     } else if (npc.role === 'craft') {
-      bus.emit('open_modal', { type: 'craft', tab: 'workbench' });
+      bus.emit('open_modal', 'blacksmith');
     } else {
       bus.emit('open_modal', 'market');
     }
@@ -605,6 +605,30 @@ export class WorldSystem {
             iconKey: 'storage_chest',
             label: 'Abrir Baúl'
           });
+        } else if (c.type === 'workbench') {
+          candidates.push({
+            priority: 2,
+            d,
+            kind: 'construction_open',
+            ref: c,
+            action: { type: 'craft', uid: c.uid, islandId: this.island.id },
+            x: c.x,
+            y: c.y,
+            iconKey: 'workbench',
+            label: 'Mesa de Crafteo'
+          });
+        } else if (c.type === 'build_table') {
+          candidates.push({
+            priority: 2,
+            d,
+            kind: 'construction_open',
+            ref: c,
+            action: { type: 'build', uid: c.uid, islandId: this.island.id },
+            x: c.x,
+            y: c.y,
+            iconKey: 'build_temple',
+            label: 'Mesa de Obra'
+          });
         } else if (def.dailyYield) {
           candidates.push({
             priority: 2,
@@ -617,7 +641,6 @@ export class WorldSystem {
             label: storedQty > 0 ? `Recoger (${storedQty})` : 'Taller'
           });
         } else {
-          // Mesa de Trabajo, Refugio Personal, Edificios Únicos o cualquier construcción: abre menú interactivo con acción directa + mejorar/demoler
           candidates.push({
             priority: 2,
             d,
@@ -707,10 +730,10 @@ export class WorldSystem {
         return;
       }
       if (t.ref.type === 'alchemy') {
-        bus.emit('open_modal', { type: 'craft', tab: 'alchemy' });
+        bus.emit('open_modal', 'alchemy');
         return;
       }
-      const map = { market: 'market', craft: 'craft', guild: 'quests', dock: 'map' };
+      const map = { market: 'market', craft: 'blacksmith', guild: 'quests', dock: 'map' };
       bus.emit('open_modal', map[t.ref.type] || 'market');
       return;
     }
@@ -726,6 +749,11 @@ export class WorldSystem {
     }
 
     if (t.kind === 'fish') {
+      if ((state.tools.rod || 0) <= 0) {
+        audio.playError();
+        this.addFloatingText(this.player.x, this.player.y - 44, 'Fabrica una Caña en tu Mesa de Crafteo', '#f5c85b');
+        return;
+      }
       if (state.energy < CONFIG.PLAYER.FISH_ENERGY) return this.noEnergy();
       audio.playSplash();
       bus.emit('start_fishing', t.ref);
@@ -746,8 +774,9 @@ export class WorldSystem {
     if (state.energy < CONFIG.PLAYER.GATHER_ENERGY) return this.noEnergy();
 
     const isTree = node.kind === 'tree';
-    const toolLevel = isTree ? state.tools.axe : state.tools.pickaxe;
-    if (toolLevel < node.tier) {
+    const toolLevel = isTree ? (state.tools.axe || 0) : (state.tools.pickaxe || 0);
+    // Permite recolectar Tier 1 a mano (1 daño/golpe) para nunca quedar bloqueado al empezar sin herramientas
+    if (node.tier > 1 && toolLevel < node.tier) {
       audio.playError();
       this.addFloatingText(node.x, node.y - 38, `Requiere ${isTree ? 'Hacha' : 'Pico'} Nv.${node.tier}`, '#ff7b72');
       return;
@@ -760,7 +789,8 @@ export class WorldSystem {
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
 
     const strBonus = state.attributes.str >= 4 ? 1 : 0;
-    node.hp -= (toolLevel + strBonus);
+    const hitPower = Math.max(1, toolLevel + strBonus);
+    node.hp -= hitPower;
     node.hitFlash = 0.16;
 
     if (isTree) audio.playChop();

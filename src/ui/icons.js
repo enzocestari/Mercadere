@@ -538,6 +538,10 @@ const ICONS = {
     <path d="M8 20 H38 L33 27 H15 Z" fill="url(#ig-iron)" stroke="#111827" stroke-width="1.8"/>
     <path d="M17 27 H31 L34 38 H14 Z" fill="url(#ig-steel)" stroke="#111827" stroke-width="1.6"/>
     <path d="M24 9 C28 13 28 18 24 19 C20 18 20 13 24 9 Z" fill="url(#ig-copper)"/>
+  `,
+  hand_craft: `
+    <path d="M14 26 V16 C14 14 17 14 17 16 V22 M17 22 V12 C17 10 21 10 21 12 V22 M21 22 V11 C21 9 25 9 25 11 V22 M25 22 V13 C25 11 29 11 29 13 V24 C32 22 35 24 33 28 L29 36 C27 39 24 40 20 40 C16 40 13 37 13 33 V26 Z" fill="#f0c59b" stroke="#2b190d" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M18 27 H26" stroke="#c49468" stroke-width="1.5" stroke-linecap="round"/>
   `
 };
 

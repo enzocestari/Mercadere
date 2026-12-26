@@ -127,18 +127,12 @@ export class InputManager {
         this.callbacks.onUsePotion?.();
       } else if (k === '2' || k === 'r') {
         this.callbacks.onWhirlwind?.();
-      } else if (k === 'm') {
-        this.callbacks.onOpenModal?.('market');
-      } else if (k === 'f') {
-        this.callbacks.onOpenModal?.('craft');
-      } else if (k === 'b') {
-        this.callbacks.onOpenModal?.('build');
       } else if (k === 'c' || k === 'i') {
         this.callbacks.onOpenModal?.('character');
-      } else if (k === 'n') {
-        this.callbacks.onOpenModal?.('map');
-      } else if (k === 'q') {
-        this.callbacks.onOpenModal?.('quests');
+      } else if (k === 'h') {
+        this.callbacks.onOpenModal?.('handcraft');
+      } else if (k === 'j') {
+        this.callbacks.onOpenModal?.('diary');
       }
     });
 

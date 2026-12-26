@@ -70,7 +70,7 @@ export const BUILDINGS_DATA = [
   },
   {
     id: 'workbench',
-    name: 'Mesa de Trabajo',
+    name: 'Mesa de Crafteo',
     levelNames: ['Mesa de Madera', 'Mesa de Herrero', 'Forja de Hefesto'],
     iconKey: 'workbench',
     icon: '🔨',
@@ -79,11 +79,28 @@ export const BUILDINGS_DATA = [
     h: 58,
     roofColor: '#8c5a2b',
     accentColor: '#f5c85b',
-    goldCost: 20,
+    goldCost: 0,
     materials: [{ id: 'roble', qty: 4 }, { id: 'piedra', qty: 2 }],
     maxLevel: 3,
     interactAction: 'craft',
-    desc: 'Colocable desde cero. Desbloquea recetas avanzadas en tu refugio (Nv.1 Madera → Nv.2 Herrero → Nv.3 Hefesto).'
+    desc: 'Tablero de experimentación libre. Combina materiales para descubrir recetas y fabricar herramientas y objetos.'
+  },
+  {
+    id: 'build_table',
+    name: 'Mesa de Construcción',
+    levelNames: ['Mesa de Carpintero', 'Taller de Arquitecto', 'Estudio Helénico'],
+    iconKey: 'build_temple',
+    icon: '📐',
+    category: 'station',
+    w: 82,
+    h: 62,
+    roofColor: '#7a5228',
+    accentColor: '#e8c170',
+    goldCost: 25,
+    materials: [{ id: 'roble', qty: 5 }, { id: 'piedra', qty: 3 }],
+    maxLevel: 3,
+    interactAction: 'build',
+    desc: 'Colócala en tu Isla Refugio para fabricar kits de estaciones (Hornos, Baúles, Parcelas, Casa) y Edificios Únicos.'
   },
   {
     id: 'furnace',
