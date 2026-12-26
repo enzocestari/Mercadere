@@ -36,10 +36,13 @@ export class UIController {
   constructor(world) {
     this.world = world;
     this.currentModal = null;
+    this.lastRenderKey = '';
     this.marketFilter = 'all';
     this.craftTab = 'workbench';
     this.buildTab = 'catalog';
     this.charTab = 'hero';
+    this.bagFilter = 'all';
+    this.activeEquipSlot = null;
     this.fishingAnim = null;
     this.isSailing = false;
 
@@ -55,6 +58,7 @@ export class UIController {
     document.querySelectorAll('.dock-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!this.isSailing) {
+          audio.unlock();
           building.cancelBuildMode();
           this.openModal(btn.dataset.open);
         }
@@ -63,6 +67,7 @@ export class UIController {
 
     document.getElementById('btn-hero-plate').addEventListener('click', () => {
       if (!this.isSailing) {
+        audio.unlock();
         building.cancelBuildMode();
         this.openModal('character');
       }
@@ -193,13 +198,24 @@ export class UIController {
 
   openModal(type) {
     this.currentModal = type;
+    this.activeEquipSlot = null;
     document.getElementById('game-modal').classList.remove('hidden');
     this.renderModal();
   }
 
   closeModal() {
     this.currentModal = null;
+    this.activeEquipSlot = null;
+    this.lastRenderKey = '';
     document.getElementById('game-modal').classList.add('hidden');
+  }
+
+  getActiveSubTabKey() {
+    if (this.currentModal === 'market') return this.marketFilter;
+    if (this.currentModal === 'craft') return this.craftTab;
+    if (this.currentModal === 'build') return this.buildTab;
+    if (this.currentModal === 'character') return this.charTab;
+    return '';
   }
 
   renderModal() {
@@ -208,6 +224,11 @@ export class UIController {
     const goldBadgeEl = document.getElementById('modal-gold-display');
     const tabsEl = document.getElementById('modal-tabs');
     const bodyEl = document.getElementById('modal-body');
+
+    const renderKey = `${this.currentModal}:${this.getActiveSubTabKey()}`;
+    const keepScroll = renderKey === this.lastRenderKey;
+    const prevScrollTop = keepScroll ? bodyEl.scrollTop : 0;
+    this.lastRenderKey = renderKey;
 
     tabsEl.innerHTML = '';
     bodyEl.innerHTML = '';
@@ -223,6 +244,8 @@ export class UIController {
     else if (this.currentModal === 'map') renderMapModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'quests') renderQuestsModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'news') renderNewsModal(this, titleEl, bodyEl);
+
+    bodyEl.scrollTop = keepScroll ? prevScrollTop : 0;
   }
 
   startSailing(destId, cost) {

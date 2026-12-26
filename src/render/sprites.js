@@ -1,393 +1,1039 @@
 import { GameData, getPlayerStats } from '../core/state.js';
 
-// Skewed directional sunlight shadow helper (warm afternoon sun from upper-left)
+const OUTLINE = '#17120d';
+
+// Fast directional sunlight shadow (no save/restore overhead)
 export function drawGroundShadow(ctx, x, y, rx, ry, alpha = 0.34) {
-  ctx.save();
   ctx.fillStyle = `rgba(14, 18, 22, ${alpha})`;
   ctx.beginPath();
-  ctx.ellipse(x + rx * 0.25, y + 4, rx, ry, 0.14, 0, Math.PI * 2);
+  ctx.ellipse(x + rx * 0.22, y + 4, rx, ry, 0.14, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
 }
 
+// ============================================================
+// HEROE HOPLITA 2.5D ARTICULADO (Frente / Espalda / Estocada)
+// ============================================================
 export function drawPlayerSprite(ctx, p, timeSec) {
   const stats = getPlayerStats();
-  const armor = stats.armor;
-  const weapon = stats.weapon;
+  const armor = stats.armor || {};
+  const weapon = stats.weapon || {};
 
-  const bob = p.moving ? Math.abs(Math.sin(p.walkCycle * 11)) * 3.5 : Math.sin(timeSec * 2.4) * 0.8;
-  const stride = p.moving ? Math.sin(p.walkCycle * 11) * 5.5 : 0;
+  // Detección automática de orientación Norte (espalda) vs Sur/Lateral sin tocar world.js
+  if (p._prevX !== undefined) {
+    const dx = p.x - p._prevX;
+    const dy = p.y - p._prevY;
+    const moved = Math.hypot(dx, dy);
+    if (moved > 0.25) {
+      if (dy < -moved * 0.42) p._backView = true;
+      else if (dy > moved * 0.22) p._backView = false;
+    }
+  }
+  p._prevX = p.x;
+  p._prevY = p.y;
+  const backView = Boolean(p._backView) && p.swingTimer <= 0;
+
   const dir = p.facing || 1;
-
-  // 1. Directional drop shadow
-  drawGroundShadow(ctx, p.x, p.y + 2, 16, 8, 0.4);
-
-  ctx.save();
-  ctx.translate(p.x, p.y);
-
-  // Hit flash tint
+  const moveBob = p.moving ? Math.abs(Math.sin(p.walkCycle * 11)) * 3.4 : Math.sin(timeSec * 2.6) * 0.9;
+  const stride = p.moving ? Math.sin(p.walkCycle * 11) : 0;
   const hurt = p.hitFlash > 0;
 
-  // 2. Flowing Hoplite Cloak (trails behind hero)
-  const capeSway = Math.sin(timeSec * 5 + p.walkCycle * 8) * (p.moving ? 4.5 : 1.8);
-  ctx.fillStyle = hurt ? '#fca5a5' : (armor.cloakColor || '#9e2a2b');
+  // Estocada hacia adelante durante ataque
+  let swingProg = 0;
+  let lungeX = 0;
+  let torsoLean = 0;
+  if (p.swingTimer > 0) {
+    swingProg = Math.max(0, Math.min(1, 1 - p.swingTimer / 0.24));
+    const thrust = Math.sin(swingProg * Math.PI);
+    lungeX = p.swingType === 'whirlwind' ? 0 : dir * thrust * 5.5;
+    torsoLean = p.swingType === 'whirlwind' ? 0 : dir * thrust * 0.14;
+  }
+
+  // 1. Sombra en tierra (doble suavizado para contacto 2.5D)
+  drawGroundShadow(ctx, p.x + lungeX * 0.4, p.y + 2, 17, 8.5, 0.36);
+  ctx.fillStyle = 'rgba(10, 12, 14, 0.28)';
   ctx.beginPath();
-  ctx.moveTo(-dir * 4, -27 - bob);
-  ctx.quadraticCurveTo(-dir * 16 + capeSway * 0.4, -15 - bob, -dir * 14 + capeSway, -2);
-  ctx.lineTo(dir * 5, -5 - bob * 0.5);
-  ctx.lineTo(dir * 6, -25 - bob);
-  ctx.closePath();
+  ctx.ellipse(p.x + lungeX * 0.3, p.y + 3, 11, 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Cloak gold hem
-  ctx.strokeStyle = 'rgba(229, 190, 117, 0.65)';
+  ctx.save();
+  ctx.translate(p.x + lungeX, p.y);
+  if (hurt) ctx.scale(1.08, 0.93);
+
+  const cloakColor = hurt ? '#fca5a5' : (armor.cloakColor || '#9e2a2b');
+  const tunicColor = hurt ? '#ffffff' : (armor.tunicColor || '#2c5d78');
+  const armorTier = armor.tier || 1;
+  const metalBase = armorTier >= 4 ? '#38bdf8' : armorTier >= 3 ? '#e5be75' : armorTier >= 2 ? '#c79245' : '#a8773b';
+  const metalLight = armorTier >= 4 ? '#bae6fd' : '#fce3a4';
+  const metalDark = armorTier >= 4 ? '#0369a1' : '#6e491c';
+  const capeSway = Math.sin(timeSec * 5.2 + p.walkCycle * 8) * (p.moving ? 5.2 : 1.8);
+
+  // 2. Capa trasera (si mira de frente, va detrás del cuerpo)
+  if (!backView) {
+    drawHeroCloak(ctx, dir, moveBob, capeSway, cloakColor, false);
+  }
+
+  // 3. Piernas articuladas, sandalias y grebas de bronce
+  drawHeroLeg(ctx, -4.8, stride * 5.2, Math.max(0, stride) * 2.2, metalBase, metalDark);
+  drawHeroLeg(ctx, 4.8, -stride * 5.2, Math.max(0, -stride) * 2.2, metalBase, metalDark);
+
+  // 4. Torso con inclinación de combate
+  ctx.save();
+  ctx.rotate(torsoLean);
+
+  // Falda de tiras de cuero (Pteruges)
+  ctx.fillStyle = '#5c391e';
+  ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(-dir * 14 + capeSway, -2);
-  ctx.lineTo(dir * 5, -5 - bob * 0.5);
+  ctx.roundRect(-9.5, -13 - moveBob, 19, 7, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#9c6e35';
+  ctx.lineWidth = 1;
+  for (let px = -6; px <= 6; px += 4) {
+    ctx.beginPath();
+    ctx.moveTo(px, -12 - moveBob);
+    ctx.lineTo(px, -6.5 - moveBob);
+    ctx.stroke();
+  }
+
+  // Coraza / Túnica
+  ctx.fillStyle = tunicColor;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(-10, -29 - moveBob, 20, 18.5, 5);
+  ctx.fill();
   ctx.stroke();
 
-  // 3. Legs & Bronze Greaves
-  ctx.fillStyle = '#3b2b1e';
-  ctx.fillRect(-6, -10 + stride * 0.45, 4.5, 11);
-  ctx.fillRect(1.5, -10 - stride * 0.45, 4.5, 11);
-  ctx.fillStyle = '#c49048';
-  ctx.fillRect(-6, -4 + stride * 0.45, 4.5, 4.5);
-  ctx.fillRect(1.5, -4 - stride * 0.45, 4.5, 4.5);
+  if (!backView) {
+    // Peto metálico esculpido (pectorales + brillo cenital)
+    ctx.fillStyle = hurt ? '#ffffff' : metalBase;
+    ctx.beginPath();
+    ctx.roundRect(-8.2, -27.5 - moveBob, 16.4, 13.5, 4);
+    ctx.fill();
+    ctx.fillStyle = metalLight;
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(-6.5, -26.2 - moveBob, 5.5, 5.2);
+    ctx.fillRect(1, -26.2 - moveBob, 5, 4.5);
+    ctx.globalAlpha = 1;
+    // Cinturón de bronce con hebilla
+    ctx.fillStyle = metalDark;
+    ctx.fillRect(-9.5, -14.5 - moveBob, 19, 3.6);
+    ctx.fillStyle = '#f5c85b';
+    ctx.fillRect(-2.5, -14.5 - moveBob, 5, 3.6);
+  }
 
-  // 4. Armored Torso & Leather Skirt (Pteruges)
-  ctx.fillStyle = hurt ? '#ffffff' : (armor.tunicColor || '#2c5d78');
-  ctx.beginPath();
-  ctx.roundRect(-9.5, -28 - bob, 19, 20, 5);
-  ctx.fill();
+  // Hombreras (Pauldrons) con volumen y borde
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = metalBase;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(side * 10, -25.5 - moveBob, 5, 4.2, side * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = metalLight;
+    ctx.beginPath();
+    ctx.ellipse(side * 10 - 1, -26.8 - moveBob, 2.2, 1.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Metallic cuirass chest highlight & bronze belt
-  ctx.fillStyle = 'rgba(255, 236, 195, 0.24)';
-  ctx.fillRect(-6, -26 - bob, 7, 11);
-  ctx.fillStyle = '#b6833c';
-  ctx.fillRect(-9.5, -13 - bob, 19, 3.5);
-  // Pauldrons (shoulder guards)
-  ctx.fillStyle = armor.tier >= 3 ? '#e5be75' : '#9c6e35';
-  ctx.beginPath();
-  ctx.arc(-9.5, -24 - bob, 4.5, 0, Math.PI * 2);
-  ctx.arc(9.5, -24 - bob, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 5. Off-hand Round Bronze Shield
-  const shieldX = -dir * 10;
-  ctx.fillStyle = '#8c5e25';
-  ctx.beginPath();
-  ctx.ellipse(shieldX, -18 - bob, 6, 9, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#f0cc7f';
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-  ctx.fillStyle = '#f5c85b';
-  ctx.beginPath();
-  ctx.arc(shieldX, -18 - bob, 2.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 6. Head & Corinthian Hoplite Helmet
-  ctx.fillStyle = '#f2c89d';
-  ctx.beginPath();
-  ctx.arc(0, -34 - bob, 7.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Bronze helmet dome
-  ctx.fillStyle = armor.tier >= 4 ? '#38bdf8' : '#c99342';
-  ctx.beginPath();
-  ctx.arc(0, -36 - bob, 8.2, Math.PI, Math.PI * 2);
-  ctx.lineTo(8.2, -33 - bob);
-  ctx.lineTo(3, -33 - bob);
-  ctx.lineTo(0, -35 - bob);
-  ctx.lineTo(-3, -33 - bob);
-  ctx.lineTo(-8.2, -33 - bob);
-  ctx.closePath();
-  ctx.fill();
-
-  // Helmet specular highlight
-  ctx.fillStyle = 'rgba(255, 248, 220, 0.55)';
-  ctx.beginPath();
-  ctx.ellipse(-2.5, -39.5 - bob, 3, 1.5, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Iconic Titan Quest Crimson Plume Crest!
-  ctx.fillStyle = armor.tier >= 4 ? '#f5c85b' : '#c92a2a';
-  ctx.beginPath();
-  ctx.moveTo(dir * 3, -44 - bob);
-  ctx.quadraticCurveTo(-dir * 4, -52 - bob, -dir * 12 + capeSway * 0.3, -40 - bob);
-  ctx.quadraticCurveTo(-dir * 4, -44 - bob, dir * 3, -42 - bob);
-  ctx.closePath();
-  ctx.fill();
-
-  // 7. Held Weapon / Tool (animated during attacks & gathering)
+  // 5. Escudo redondo Hoplita (Aspis)
+  const shieldBrace = p.swingTimer > 0 ? -dir * 2.5 : 0;
+  const shieldX = -dir * 11.5 + shieldBrace;
+  const shieldY = -19 - moveBob;
   ctx.save();
-  ctx.translate(dir * 10, -19 - bob);
+  ctx.translate(shieldX, shieldY);
+  ctx.fillStyle = metalDark;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 6.8, 10.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cara exterior dorada y borde brillante
+  ctx.fillStyle = armorTier >= 4 ? '#0ea5e9' : '#9c6b2c';
+  ctx.beginPath();
+  ctx.ellipse(dir * -0.6, 0, 5.2, 8.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#f5d282';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Emblema central (umbo)
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(dir * -0.8, 0, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 6. Capa sobre la espalda si camina hacia el Norte
+  if (backView) {
+    drawHeroCloak(ctx, dir, moveBob, capeSway, cloakColor, true);
+  }
+
+  // 7. Cabeza y Casco Corintio esculpido
+  const headY = -36 - moveBob;
+  ctx.fillStyle = '#f2c69b';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, headY, 7.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Domo del casco
+  ctx.fillStyle = hurt ? '#ffffff' : metalBase;
+  ctx.beginPath();
+  if (backView) {
+    ctx.arc(0, headY - 1, 8.4, 0, Math.PI * 2);
+  } else {
+    ctx.arc(0, headY - 1.5, 8.4, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.lineTo(8, headY + 4);
+    ctx.lineTo(3.2, headY + 3.5);
+    ctx.lineTo(1.2, headY - 1);
+    ctx.lineTo(0, headY + 2.5); // nasal guard
+    ctx.lineTo(-1.2, headY - 1);
+    ctx.lineTo(-3.2, headY + 3.5);
+    ctx.lineTo(-8, headY + 4);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Ojos firmes bajo la visera (solo de frente)
+  if (!backView && !hurt) {
+    ctx.fillStyle = '#1e1610';
+    ctx.fillRect(dir * 1.2 - 3.6, headY - 0.8, 2.1, 1.7);
+    ctx.fillRect(dir * 1.2 + 1.5, headY - 0.8, 2.1, 1.7);
+  }
+
+  // Brillo especular en casco
+  ctx.fillStyle = 'rgba(255, 250, 228, 0.62)';
+  ctx.beginPath();
+  ctx.ellipse(-2.5, headY - 5.4, 3.2, 1.6, -0.28, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Penacho de crin rojo/dorado con movimiento fluido
+  const plumeColor = armorTier >= 4 ? '#facc15' : '#cc2929';
+  const plumeHi = armorTier >= 4 ? '#fef08a' : '#ef4444';
+  ctx.fillStyle = plumeColor;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  if (backView) {
+    ctx.moveTo(-2.5, headY - 9.5);
+    ctx.quadraticCurveTo(capeSway * 0.25, headY - 15, 2.5, headY - 9.5);
+    ctx.lineTo(3.5 + capeSway * 0.2, headY + 3);
+    ctx.lineTo(-3.5 + capeSway * 0.2, headY + 3);
+  } else {
+    ctx.moveTo(dir * 3.5, headY - 9.2);
+    ctx.quadraticCurveTo(-dir * 4.5, headY - 18.5, -dir * 13 + capeSway * 0.35, headY - 5.5);
+    ctx.quadraticCurveTo(-dir * 5, headY - 10, dir * 3.2, headY - 7.2);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Brillo de cresta
+  ctx.strokeStyle = plumeHi;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (backView) {
+    ctx.moveTo(0, headY - 10);
+    ctx.lineTo(capeSway * 0.2, headY + 1);
+  } else {
+    ctx.moveTo(dir * 1, headY - 10.5);
+    ctx.quadraticCurveTo(-dir * 4.5, headY - 15, -dir * 10 + capeSway * 0.3, headY - 7);
+  }
+  ctx.stroke();
+
+  // 8. Brazo armado y arma / herramienta
+  ctx.save();
+  ctx.translate(dir * 10.5, -20 - moveBob);
   if (p.swingTimer > 0) {
     if (p.swingType === 'whirlwind') {
-      ctx.rotate(timeSec * 28);
+      ctx.rotate(timeSec * 30);
     } else {
-      const progress = 1 - p.swingTimer / 0.24;
-      ctx.rotate(dir * (-1.2 + progress * 2.7));
+      ctx.rotate(dir * (-1.35 + swingProg * 2.95));
     }
   } else {
-    ctx.rotate(dir * 0.28);
+    ctx.rotate(dir * (0.28 + Math.sin(timeSec * 3) * 0.04));
   }
+
+  // Mano / brazalete
+  ctx.fillStyle = metalBase;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 1, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 
   if (p.swingTimer > 0 && (p.swingType === 'axe' || p.swingType === 'pick')) {
-    // Timber handle
-    ctx.strokeStyle = '#6e421e';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 4.6;
     ctx.beginPath();
     ctx.moveTo(0, 6);
-    ctx.lineTo(0, -18);
+    ctx.lineTo(0, -19);
     ctx.stroke();
-    // Tool head
-    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#7c4c22';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
     if (p.swingType === 'axe') {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(0, -16);
-      ctx.lineTo(dir * 10, -20);
-      ctx.lineTo(dir * 9, -10);
-      ctx.lineTo(0, -12);
+      ctx.moveTo(0, -17);
+      ctx.lineTo(dir * 11, -21);
+      ctx.lineTo(dir * 9.5, -10);
+      ctx.lineTo(0, -12.5);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
     } else {
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(0, -12, 9, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(0, -12, 9.5, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.8;
       ctx.stroke();
     }
   } else {
-    // Sword / Spear blade
-    ctx.fillStyle = '#6b421c';
-    ctx.fillRect(-1.5, 2, 3, 7);
-    ctx.fillStyle = '#e5be75';
-    ctx.fillRect(-5, 0, 10, 2.8);
+    // Espada griega (Xiphos) o Lanza
+    const isSpear = weapon.id === 'lanza_hierro';
+    const bladeLen = isSpear ? 30 : 23;
+    ctx.fillStyle = '#5c3616';
+    ctx.fillRect(-1.6, 2, 3.2, 7.5);
+    ctx.fillStyle = '#f0cc7f';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(-5.4, -0.5, 10.8, 3.2);
+    ctx.strokeRect(-5.4, -0.5, 10.8, 3.2);
+
     ctx.fillStyle = weapon.bladeColor || '#d49a4a';
-    const bladeLen = weapon.id === 'lanza_hierro' ? 28 : 22;
     ctx.beginPath();
-    ctx.moveTo(-2.4, 0);
-    ctx.lineTo(0, -bladeLen);
-    ctx.lineTo(2.4, 0);
+    if (isSpear) {
+      ctx.moveTo(-1.3, 0);
+      ctx.lineTo(-1.3, -18);
+      ctx.lineTo(-3.4, -19);
+      ctx.lineTo(0, -bladeLen);
+      ctx.lineTo(3.4, -19);
+      ctx.lineTo(1.3, -18);
+      ctx.lineTo(1.3, 0);
+    } else {
+      ctx.moveTo(-2.6, 0);
+      ctx.lineTo(-3.2, -13);
+      ctx.lineTo(0, -bladeLen);
+      ctx.lineTo(3.2, -13);
+      ctx.lineTo(2.6, 0);
+    }
     ctx.closePath();
     ctx.fill();
-    // Glowing edge on Orichalcum sword
-    if (weapon.tier >= 4) {
-      ctx.strokeStyle = 'rgba(103, 232, 249, 0.75)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
+    ctx.stroke();
 
-  ctx.restore();
+    // Filo luminoso central
+    ctx.strokeStyle = weapon.tier >= 4 ? '#67e8f9' : 'rgba(255, 252, 235, 0.72)';
+    ctx.lineWidth = weapon.tier >= 4 ? 1.8 : 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(0, -bladeLen + 3);
+    ctx.stroke();
+  }
+
+  ctx.restore(); // fin arma
+  ctx.restore(); // fin torso
+  ctx.restore(); // fin player
 }
 
+function drawHeroLeg(ctx, ox, swingY, lift, greaveColor, greaveDark) {
+  const footY = -1 + swingY * 0.48 - lift;
+  // Muslo / pierna
+  ctx.fillStyle = '#d9a87e';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.roundRect(ox - 2.6, -11 + swingY * 0.15, 5.2, 8, 2);
+  ctx.fill();
+  ctx.stroke();
+  // Greba de bronce + sandalia
+  ctx.fillStyle = greaveColor;
+  ctx.beginPath();
+  ctx.roundRect(ox - 2.8, footY - 5.5, 5.6, 5.8, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = greaveDark;
+  ctx.fillRect(ox - 3, footY - 0.8, 6, 2.2);
+}
+
+function drawHeroCloak(ctx, dir, bob, sway, color, isBack) {
+  ctx.fillStyle = color;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (isBack) {
+    ctx.moveTo(-10, -26 - bob);
+    ctx.lineTo(10, -26 - bob);
+    ctx.quadraticCurveTo(13 + sway * 0.45, -13 - bob, 11 + sway * 0.7, -3);
+    ctx.quadraticCurveTo(sway * 0.4, -1, -11 + sway * 0.7, -3);
+    ctx.quadraticCurveTo(-13 + sway * 0.45, -13 - bob, -10, -26 - bob);
+  } else {
+    ctx.moveTo(-dir * 4, -27 - bob);
+    ctx.quadraticCurveTo(-dir * 17 + sway * 0.45, -15 - bob, -dir * 15 + sway, -2);
+    ctx.lineTo(dir * 5, -5 - bob * 0.5);
+    ctx.lineTo(dir * 6, -25 - bob);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Dobladillo dorado griego
+  ctx.strokeStyle = 'rgba(240, 204, 127, 0.78)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (isBack) {
+    ctx.moveTo(-10 + sway * 0.65, -4.5);
+    ctx.quadraticCurveTo(sway * 0.4, -2.5, 10 + sway * 0.65, -4.5);
+  } else {
+    ctx.moveTo(-dir * 14.5 + sway, -3);
+    ctx.lineTo(dir * 4.5, -5.8 - bob * 0.5);
+  }
+  ctx.stroke();
+}
+
+// ============================================================
+// ENEMIGOS 2.5D ARTICULADOS CON FEEDBACK DE DAÑO Y VOLUMEN
+// ============================================================
 export function drawEnemySprite(ctx, en, timeSec) {
   const def = GameData.enemies[en.type];
   if (!def) return;
-  const flash = en.hitFlash > 0;
-  const bob = Math.abs(Math.sin(en.walkCycle * 9)) * 3;
-  const dir = en.facing || 1;
 
-  drawGroundShadow(ctx, en.x, en.y + 3, en.radius + 4, en.radius * 0.5, 0.38);
+  // Detectar movimiento real (evita marchar en el lugar cuando está quieto)
+  let moved = 0;
+  if (en._prevX !== undefined) {
+    moved = Math.hypot(en.x - en._prevX, en.y - en._prevY);
+  }
+  en._prevX = en.x;
+  en._prevY = en.y;
+  en._moveBlend = (en._moveBlend || 0) * 0.8 + (moved > 0.12 ? 1 : 0) * 0.2;
 
-  ctx.save();
-  ctx.translate(en.x, en.y);
-
-  if (en.type === 'wild_boar') {
-    // Stocky Erymanthian Boar
-    ctx.fillStyle = flash ? '#fff' : def.colors.body;
-    ctx.beginPath();
-    ctx.ellipse(0, -11 - bob * 0.6, 17, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Dorsal dark bristles
-    ctx.fillStyle = flash ? '#fde68a' : def.colors.mane;
-    ctx.beginPath();
-    ctx.ellipse(-dir * 2, -19 - bob * 0.6, 12, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Legs
-    ctx.fillStyle = '#2b1b11';
-    ctx.fillRect(-10, -4, 4, 7);
-    ctx.fillRect(6, -4, 4, 7);
-    // Snout & curved ivory tusks
-    ctx.fillStyle = '#75503a';
-    ctx.beginPath();
-    ctx.ellipse(dir * 14, -9 - bob * 0.6, 6, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = def.colors.tusk;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(dir * 16, -7 - bob * 0.6);
-    ctx.quadraticCurveTo(dir * 22, -10 - bob * 0.6, dir * 19, -15 - bob * 0.6);
-    ctx.stroke();
-    // Fierce glowing eye
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(dir * 10, -13 - bob * 0.6, 2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (en.type === 'satyr_raider') {
-    // Horned woodland Satyr Raider
-    ctx.fillStyle = def.colors.fur;
-    ctx.fillRect(-6, -10, 4.5, 11);
-    ctx.fillRect(2, -10, 4.5, 11);
-    ctx.fillStyle = flash ? '#fff' : def.colors.body;
-    ctx.beginPath();
-    ctx.roundRect(-9, -27 - bob, 18, 18, 5);
-    ctx.fill();
-    // Bronze strap & pauldron
-    ctx.fillStyle = def.colors.armor;
-    ctx.beginPath();
-    ctx.arc(-dir * 8, -23 - bob, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    // Head & curved ram horns
-    ctx.fillStyle = flash ? '#fff' : def.colors.body;
-    ctx.beginPath();
-    ctx.arc(0, -33 - bob, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#d9cbb3';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(-6, -38 - bob, 5, Math.PI * 0.8, Math.PI * 2.1);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(6, -38 - bob, 5, Math.PI * 0.9, Math.PI * 2.2);
-    ctx.stroke();
-    // Eyes
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(dir * 2 - 2, -34 - bob, 2, 2);
-    ctx.fillRect(dir * 2 + 2, -34 - bob, 2, 2);
-    // Jagged spear
-    ctx.strokeStyle = '#5c3419';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(dir * 10, -4 - bob);
-    ctx.lineTo(dir * 15, -36 - bob);
-    ctx.stroke();
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.moveTo(dir * 12, -36 - bob);
-    ctx.lineTo(dir * 16.5, -45 - bob);
-    ctx.lineTo(dir * 18, -35 - bob);
-    ctx.closePath();
-    ctx.fill();
-  } else if (en.type === 'skeleton_hoplite') {
-    // Undead Greek Hoplite
-    ctx.fillStyle = '#d6ceba';
-    ctx.fillRect(-5, -10, 3.5, 11);
-    ctx.fillRect(2, -10, 3.5, 11);
-    // Ribcage & bronze harness
-    ctx.fillStyle = flash ? '#fff' : '#3a3228';
-    ctx.beginPath();
-    ctx.roundRect(-8, -26 - bob, 16, 17, 4);
-    ctx.fill();
-    ctx.strokeStyle = def.colors.bone;
-    ctx.lineWidth = 1.8;
-    for (let r = -23; r <= -15; r += 4) {
-      ctx.beginPath();
-      ctx.moveTo(-5, r - bob);
-      ctx.lineTo(5, r - bob);
-      ctx.stroke();
-    }
-    // Tarnished round shield
-    ctx.fillStyle = def.colors.shield;
-    ctx.beginPath();
-    ctx.ellipse(-dir * 10, -18 - bob, 6.5, 9.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#6e4c1d';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    // Skull + tattered bronze helm
-    ctx.fillStyle = flash ? '#fff' : def.colors.bone;
-    ctx.beginPath();
-    ctx.arc(0, -33 - bob, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#1a1410';
-    ctx.fillRect(-3.5, -34 - bob, 2.5, 2.5);
-    ctx.fillRect(1.2, -34 - bob, 2.5, 2.5);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(-2.8, -33.5 - bob, 1.3, 1.3);
-    ctx.fillRect(1.8, -33.5 - bob, 1.3, 1.3);
-    // Helm & crimson crest
-    ctx.fillStyle = '#9c7133';
-    ctx.beginPath();
-    ctx.arc(0, -35.5 - bob, 7.6, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = def.colors.crest;
-    ctx.fillRect(-2, -45 - bob, 4, 5);
-    // Iron spear
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(dir * 10, -2 - bob);
-    ctx.lineTo(dir * 14, -40 - bob);
-    ctx.stroke();
-  } else if (en.type === 'obsidian_golem') {
-    // Towering Magma-Fissured Obsidian Colossus
-    const pulse = 0.65 + Math.sin(timeSec * 5 + en.x) * 0.35;
-    // Heavy legs
-    ctx.fillStyle = '#201d24';
-    ctx.fillRect(-13, -12, 9, 14);
-    ctx.fillRect(4, -12, 9, 14);
-    // Faceted volcanic torso
-    ctx.fillStyle = flash ? '#fff' : def.colors.rock;
-    ctx.beginPath();
-    ctx.moveTo(-22, -16 - bob);
-    ctx.lineTo(-17, -42 - bob);
-    ctx.lineTo(0, -49 - bob);
-    ctx.lineTo(17, -42 - bob);
-    ctx.lineTo(22, -16 - bob);
-    ctx.lineTo(12, -8 - bob);
-    ctx.lineTo(-12, -8 - bob);
-    ctx.closePath();
-    ctx.fill();
-    // Highlighted rock facets
-    ctx.fillStyle = def.colors.highlight;
-    ctx.beginPath();
-    ctx.moveTo(-16, -40 - bob);
-    ctx.lineTo(0, -47 - bob);
-    ctx.lineTo(4, -26 - bob);
-    ctx.lineTo(-12, -24 - bob);
-    ctx.closePath();
-    ctx.fill();
-    // Pulsing molten magma fissures & core
-    ctx.strokeStyle = `rgba(249, 115, 22, ${pulse})`;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-10, -34 - bob);
-    ctx.lineTo(0, -26 - bob);
-    ctx.lineTo(10, -34 - bob);
-    ctx.moveTo(0, -26 - bob);
-    ctx.lineTo(0, -14 - bob);
-    ctx.stroke();
-    ctx.fillStyle = `rgba(253, 186, 116, ${pulse})`;
-    ctx.beginPath();
-    ctx.arc(0, -27 - bob, 5, 0, Math.PI * 2);
-    ctx.fill();
-    // Glowing eyes
-    ctx.fillStyle = '#fb923c';
-    ctx.fillRect(-6, -41 - bob, 4, 2.5);
-    ctx.fillRect(2, -41 - bob, 4, 2.5);
+  // Detectar golpe recibido incluso si hitFlash es corto -> squash & recoil
+  if (en._prevHp !== undefined && en.hp < en._prevHp) {
+    en._recoil = 1.0;
+  }
+  en._prevHp = en.hp;
+  if (en._recoil > 0) {
+    en._recoil = Math.max(0, en._recoil - 0.14);
   }
 
-  // Name & HP bar (always visible when damaged or elite)
-  if (en.hp < en.maxHp || en.type === 'obsidian_golem') {
-    const bw = en.type === 'obsidian_golem' ? 52 : 38;
-    const by = en.type === 'obsidian_golem' ? -60 : -52;
-    ctx.fillStyle = 'rgba(12, 10, 8, 0.8)';
-    ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, 7);
-    ctx.fillStyle = '#d4382c';
-    ctx.fillRect(-bw / 2, by, bw * Math.max(0, en.hp / en.maxHp), 5);
-    ctx.strokeStyle = 'rgba(229, 190, 117, 0.5)';
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(-bw / 2 - 1, by - 1, bw + 2, 7);
+  const flash = en.hitFlash > 0;
+  const recoil = en._recoil || 0;
+  const dir = en.facing || 1;
+  const walkAmp = en._moveBlend;
+  const stride = Math.sin(en.walkCycle * 9.5) * walkAmp;
+  const bob = Math.abs(stride) * 3.2 + Math.sin(timeSec * 3.1 + en.x * 0.1) * (1 - walkAmp) * 1.1;
+
+  // Sombra doble de contacto
+  drawGroundShadow(ctx, en.x, en.y + 3, en.radius + 5, en.radius * 0.5, 0.36);
+
+  ctx.save();
+  // Retroceso leve al recibir golpe + squash & stretch
+  const knockX = recoil > 0 ? -dir * recoil * 4.5 : 0;
+  ctx.translate(en.x + knockX, en.y);
+  if (recoil > 0.05) {
+    ctx.scale(1 + recoil * 0.14, 1 - recoil * 0.11);
+  }
+
+  if (en.type === 'wild_boar') {
+    drawWildBoar(ctx, def, dir, bob, stride, flash, timeSec);
+  } else if (en.type === 'satyr_raider') {
+    drawSatyrRaider(ctx, def, dir, bob, stride, flash, timeSec);
+  } else if (en.type === 'skeleton_hoplite') {
+    drawSkeletonHoplite(ctx, def, dir, bob, stride, flash, timeSec);
+  } else if (en.type === 'obsidian_golem') {
+    drawObsidianGolem(ctx, def, dir, bob, stride, flash, timeSec, en.x);
+  }
+
+  // Barra de vida mejorada (si está dañado o es élite)
+  if (en.hp < en.maxHp || def.isElite) {
+    const isBoss = Boolean(def.isElite);
+    const bw = isBoss ? 58 : 40;
+    const bh = isBoss ? 6 : 5;
+    const by = isBoss ? -72 : -55;
+    const ratio = Math.max(0, Math.min(1, en.hp / en.maxHp));
+
+    if (isBoss) {
+      ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(12, 10, 8, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(-48, by - 15, 96, 13, 4);
+      ctx.fill();
+      ctx.fillStyle = '#fdba74';
+      ctx.fillText(def.name, 0, by - 5.5);
+    }
+
+    ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
+    ctx.fillRect(-bw / 2 - 1.5, by - 1.5, bw + 3, bh + 3);
+    ctx.fillStyle = isBoss ? '#ea580c' : '#dc2626';
+    ctx.fillRect(-bw / 2, by, bw * ratio, bh);
+    // Brillo superior de la barra
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillRect(-bw / 2, by, bw * ratio, 1.8);
+    ctx.strokeStyle = isBoss ? '#f5c85b' : 'rgba(229, 190, 117, 0.55)';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(-bw / 2 - 1.5, by - 1.5, bw + 3, bh + 3);
   }
 
   ctx.restore();
 }
 
+function drawWildBoar(ctx, def, dir, bob, stride, flash, t) {
+  const c = def.colors;
+  const b = bob * 0.65;
+  ctx.save();
+  ctx.scale(dir, 1);
+
+  // Patas traseras (fondo)
+  ctx.fillStyle = '#24160e';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.3;
+  ctx.fillRect(-12 + stride * 3.5, -5, 4.2, 8);
+  ctx.fillRect(6 - stride * 3.5, -5, 4.2, 8);
+
+  // Cola enrulada
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-16, -13 - b);
+  ctx.quadraticCurveTo(-21, -16 - b + Math.sin(t * 10) * 1.5, -19, -11 - b);
+  ctx.stroke();
+
+  // Cuerpo musculoso
+  ctx.fillStyle = flash ? '#ffffff' : c.body;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(0, -12 - b, 17.5, 11.5, -0.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Sombra ventral + luz dorsal en el lomo
+  if (!flash) {
+    ctx.fillStyle = c.bodyDark || '#3f271a';
+    ctx.beginPath();
+    ctx.ellipse(0, -7 - b, 14, 5, 0, 0, Math.PI);
+    ctx.fill();
+    ctx.fillStyle = c.bodyLight || '#875c42';
+    ctx.beginPath();
+    ctx.ellipse(3, -17 - b, 10, 4.5, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cresta erizada de cerdas oscuras
+  ctx.fillStyle = flash ? '#fde68a' : c.mane;
+  ctx.beginPath();
+  ctx.moveTo(-12, -19 - b);
+  ctx.lineTo(-7, -25 - b);
+  ctx.lineTo(-2, -21 - b);
+  ctx.lineTo(3, -26 - b);
+  ctx.lineTo(9, -20 - b);
+  ctx.closePath();
+  ctx.fill();
+
+  // Patas delanteras (frente)
+  ctx.fillStyle = '#3b2417';
+  ctx.beginPath();
+  ctx.roundRect(-9 - stride * 4, -6, 4.6, 8.5, 1.5);
+  ctx.roundRect(8 + stride * 4, -6, 4.6, 8.5, 1.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Oreja puntiaguda
+  ctx.fillStyle = flash ? '#fff' : c.bodyDark || '#3f271a';
+  ctx.beginPath();
+  ctx.moveTo(8, -19 - b);
+  ctx.lineTo(5, -26 - b);
+  ctx.lineTo(12, -21 - b);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cabeza y hocico chato
+  ctx.fillStyle = flash ? '#ffffff' : '#785038';
+  ctx.beginPath();
+  ctx.ellipse(15.5, -10.5 - b, 6.5, 5.4, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Fosas nasales
+  ctx.fillStyle = '#24160e';
+  ctx.fillRect(19, -11.5 - b, 1.6, 2.2);
+
+  // Colmillos de marfil curvos
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(15.5, -7 - b);
+  ctx.quadraticCurveTo(23.5, -9 - b, 21.5, -16.5 - b);
+  ctx.stroke();
+  ctx.strokeStyle = c.tusk;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Ojo feroz con ceja fruncida
+  ctx.fillStyle = c.eye || '#ef4444';
+  ctx.beginPath();
+  ctx.arc(11.5, -14.5 - b, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(8.5, -17.2 - b);
+  ctx.lineTo(14, -15.5 - b);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawSatyrRaider(ctx, def, dir, bob, stride, flash, t) {
+  const c = def.colors;
+  const spearSway = Math.sin(t * 4.5) * 0.06;
+
+  // Piernas caprinas peludas + pezuñas
+  for (const [ox, s] of [[-4.8, stride], [4.8, -stride]]) {
+    ctx.fillStyle = c.fur;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(ox - 3, -12 + s * 3.5, 6, 8, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    // Pezuña negra
+    ctx.fillStyle = '#1b1614';
+    ctx.fillRect(ox - 2.5, -4 + s * 4.2, 5, 4.5);
+  }
+
+  // Torso musculoso con faja de piel
+  ctx.fillStyle = flash ? '#ffffff' : c.body;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(-9.5, -28 - bob, 19, 18, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flash) {
+    ctx.fillStyle = c.bodyLight || '#ad6d4e';
+    ctx.fillRect(-6, -26 - bob, 5.5, 7);
+  }
+
+  // Bandolera diagonal de cuero + hombrera de bronce
+  ctx.strokeStyle = '#3d2415';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(-8, -26 - bob);
+  ctx.lineTo(8, -13 - bob);
+  ctx.stroke();
+
+  ctx.fillStyle = c.armor;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(-dir * 9.5, -24.5 - bob, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Escudo pequeño de madera/bronce en mano libre
+  ctx.fillStyle = '#5c3419';
+  ctx.beginPath();
+  ctx.ellipse(-dir * 11, -17.5 - bob, 4.8, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = c.armor;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Cabeza, barba y cuernos curvos de carnero
+  const hy = -34.5 - bob;
+  ctx.fillStyle = flash ? '#ffffff' : c.body;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, hy, 7.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Barba oscura
+  ctx.fillStyle = c.fur;
+  ctx.beginPath();
+  ctx.moveTo(-4, hy + 4.5);
+  ctx.lineTo(0, hy + 10.5);
+  ctx.lineTo(4, hy + 4.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cuernos de carnero con contorno
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.arc(side * 6.5, hy - 5.5, 5.4, side < 0 ? Math.PI * 0.75 : Math.PI * 0.9, side < 0 ? Math.PI * 2.15 : Math.PI * 2.3);
+    ctx.stroke();
+    ctx.strokeStyle = c.horn || '#dfd2ba';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  }
+
+  // Ojos amarillos feroces
+  ctx.fillStyle = c.eye || '#fbbf24';
+  ctx.fillRect(dir * 1.5 - 3.6, hy - 1.5, 2.5, 2);
+  ctx.fillRect(dir * 1.5 + 1.2, hy - 1.5, 2.5, 2);
+
+  // Lanza dentada en diagonal (postura de combate)
+  ctx.save();
+  ctx.translate(dir * 10, -18 - bob);
+  ctx.rotate(dir * (0.22 + spearSway));
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(0, 15);
+  ctx.lineTo(0, -24);
+  ctx.stroke();
+  ctx.strokeStyle = '#6b3e1e';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Punta dentada
+  ctx.fillStyle = '#cbd5e1';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(0, -34);
+  ctx.lineTo(4.2, -23);
+  ctx.lineTo(0, -25);
+  ctx.lineTo(-4.2, -23);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSkeletonHoplite(ctx, def, dir, bob, stride, flash, t) {
+  const c = def.colors;
+  const soulPulse = 0.65 + Math.sin(t * 6) * 0.35;
+
+  // Piernas óseas con grebas oxidadas
+  for (const [ox, s] of [[-4.2, stride], [4.2, -stride]]) {
+    ctx.fillStyle = c.bone;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(ox - 1.8, -11 + s * 3.5, 3.6, 6);
+    ctx.strokeRect(ox - 1.8, -11 + s * 3.5, 3.6, 6);
+    // Greba antigua
+    ctx.fillStyle = '#7a592b';
+    ctx.fillRect(ox - 2.3, -5 + s * 4.2, 4.6, 5.2);
+    ctx.strokeRect(ox - 2.3, -5 + s * 4.2, 4.6, 5.2);
+  }
+
+  // Taparrabos carmesí rasgado
+  ctx.fillStyle = '#611b19';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-7, -12 - bob);
+  ctx.lineTo(7, -12 - bob);
+  ctx.lineTo(5, -4 - bob * 0.5);
+  ctx.lineTo(0, -6.5 - bob * 0.5);
+  ctx.lineTo(-5, -4 - bob * 0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Caja torácica + núcleo espectral interior
+  ctx.fillStyle = flash ? '#ffffff' : '#26201c';
+  ctx.beginPath();
+  ctx.roundRect(-8.5, -27 - bob, 17, 16, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flash) {
+    ctx.fillStyle = `rgba(56, 189, 248, ${(0.35 * soulPulse).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(0, -20 - bob, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Costillas y esternón
+  ctx.strokeStyle = flash ? '#ffffff' : c.bone;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -26 - bob);
+  ctx.lineTo(0, -14 - bob);
+  for (let r = -24; r <= -16; r += 3.8) {
+    ctx.moveTo(-6, r - bob);
+    ctx.lineTo(6, r - bob);
+  }
+  ctx.stroke();
+
+  // Hombreras oxidadas
+  ctx.fillStyle = c.shield;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(-8.5, -25 - bob, 3.8, 0, Math.PI * 2);
+  ctx.arc(8.5, -25 - bob, 3.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Escudo Aspis mellado con lambda griega
+  const sx = -dir * 10.5;
+  const sy = -18.5 - bob;
+  ctx.fillStyle = c.shield;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, 6.8, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = c.shieldRim || '#e8c47a';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, 5.2, 8.2, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // Lambda (Λ) grabada
+  ctx.strokeStyle = '#5c3c14';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(sx - 2.6, sy + 3.5);
+  ctx.lineTo(sx, sy - 3.5);
+  ctx.lineTo(sx + 2.6, sy + 3.5);
+  ctx.stroke();
+
+  // Cráneo con mandíbula + ojos de alma cian
+  const hy = -34 - bob;
+  ctx.fillStyle = flash ? '#ffffff' : c.bone;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, hy, 7.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Mandíbula
+  ctx.fillRect(-4, hy + 4, 8, 3.5);
+  ctx.strokeRect(-4, hy + 4, 8, 3.5);
+
+  // Cuencas y brillo espectral
+  ctx.fillStyle = '#14100d';
+  ctx.fillRect(-3.8, hy - 1.2, 2.8, 2.8);
+  ctx.fillRect(1.1, hy - 1.2, 2.8, 2.8);
+  ctx.fillStyle = c.soul || '#38bdf8';
+  ctx.fillRect(-3, hy - 0.5, 1.5, 1.5);
+  ctx.fillRect(1.8, hy - 0.5, 1.5, 1.5);
+
+  // Casco de bronce antiguo y penacho rasgado
+  ctx.fillStyle = '#9c7133';
+  ctx.beginPath();
+  ctx.arc(0, hy - 2, 7.8, Math.PI, Math.PI * 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = c.crest;
+  ctx.beginPath();
+  ctx.moveTo(dir * 2, hy - 9.8);
+  ctx.quadraticCurveTo(-dir * 4, hy - 15.5, -dir * 9.5, hy - 7);
+  ctx.lineTo(-dir * 4, hy - 8.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Lanza hoplita (Dory)
+  ctx.save();
+  ctx.translate(dir * 10, -18 - bob);
+  ctx.rotate(dir * (0.16 + Math.sin(t * 4) * 0.04));
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(0, 17);
+  ctx.lineTo(0, -26);
+  ctx.stroke();
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.moveTo(0, -35);
+  ctx.lineTo(3.4, -24);
+  ctx.lineTo(-3.4, -24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawObsidianGolem(ctx, def, dir, bob, stride, flash, t, seedX) {
+  const c = def.colors;
+  const pulse = 0.65 + Math.sin(t * 5.2 + seedX * 0.1) * 0.35;
+  const heavyBob = bob * 0.85;
+
+  // 1. Piernas monolíticas con pisada alterna
+  for (const [ox, s] of [[-11, stride], [11, -stride]]) {
+    const lift = Math.max(0, s) * 3.5;
+    ctx.fillStyle = flash ? '#ffffff' : c.rockDark || '#141118';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(ox - 5.5, -14 - lift, 11, 16, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Veta de lava en la rodilla
+    if (!flash) {
+      ctx.fillStyle = `rgba(249, 115, 22, ${(pulse * 0.85).toFixed(2)})`;
+      ctx.fillRect(ox - 3, -9 - lift, 6, 2.2);
+    }
+  }
+
+  // 2. Brazo trasero (profundidad)
+  drawGolemArm(ctx, -dir * 23, -34 - heavyBob, -stride * 0.38, -dir, c, flash, pulse);
+
+  // 3. Torso masivo facetado de obsidiana
+  ctx.fillStyle = flash ? '#ffffff' : c.rock;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-21, -16 - heavyBob);
+  ctx.lineTo(-23, -41 - heavyBob);
+  ctx.lineTo(-9, -51 - heavyBob);
+  ctx.lineTo(9, -51 - heavyBob);
+  ctx.lineTo(23, -41 - heavyBob);
+  ctx.lineTo(21, -16 - heavyBob);
+  ctx.lineTo(11, -9 - heavyBob);
+  ctx.lineTo(-11, -9 - heavyBob);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flash) {
+    // Faceta iluminada superior izquierda
+    ctx.fillStyle = c.highlight;
+    ctx.beginPath();
+    ctx.moveTo(-20, -39 - heavyBob);
+    ctx.lineTo(-8, -49 - heavyBob);
+    ctx.lineTo(5, -49 - heavyBob);
+    ctx.lineTo(2, -26 - heavyBob);
+    ctx.lineTo(-16, -24 - heavyBob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Borde mineral superior
+    ctx.strokeStyle = c.edge || '#786d8a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-20, -39 - heavyBob);
+    ctx.lineTo(-8, -49 - heavyBob);
+    ctx.lineTo(8, -49 - heavyBob);
+    ctx.stroke();
+
+    // Grietas volcánicas y núcleo de magma pulsante
+    ctx.strokeStyle = `rgba(249, 115, 22, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, -37 - heavyBob);
+    ctx.lineTo(0, -28 - heavyBob);
+    ctx.lineTo(14, -37 - heavyBob);
+    ctx.moveTo(0, -28 - heavyBob);
+    ctx.lineTo(-5, -14 - heavyBob);
+    ctx.moveTo(0, -28 - heavyBob);
+    ctx.lineTo(6, -15 - heavyBob);
+    ctx.stroke();
+
+    // Núcleo incandescente
+    ctx.fillStyle = `rgba(249, 115, 22, ${(0.55 * pulse).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(0, -29 - heavyBob, 8.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = c.core || '#fde047';
+    ctx.beginPath();
+    ctx.arc(0, -29 - heavyBob, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Cabeza de basalto con cuernos + visor ardiente
+  const hy = -51 - heavyBob;
+  ctx.fillStyle = flash ? '#ffffff' : c.rockDark || '#141118';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-10, hy + 4);
+  ctx.lineTo(-13, hy - 9);
+  ctx.lineTo(-5, hy - 6);
+  ctx.lineTo(0, hy - 12);
+  ctx.lineTo(5, hy - 6);
+  ctx.lineTo(13, hy - 9);
+  ctx.lineTo(10, hy + 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flash) {
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(dir * 1.5 - 6.5, hy - 2.5, 4.5, 2.6);
+    ctx.fillRect(dir * 1.5 + 2, hy - 2.5, 4.5, 2.6);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(dir * 1.5 - 5.2, hy - 2, 2, 1.4);
+    ctx.fillRect(dir * 1.5 + 3.2, hy - 2, 2, 1.4);
+  }
+
+  // 5. Brazo delantero articulado con puño de lava
+  drawGolemArm(ctx, dir * 23, -34 - heavyBob, stride * 0.42, dir, c, flash, pulse);
+}
+
+function drawGolemArm(ctx, x, y, swingAngle, side, c, flash, pulse) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(swingAngle);
+
+  // Hombrera flotante de obsidiana
+  ctx.fillStyle = flash ? '#ffffff' : c.highlight;
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-7, -8);
+  ctx.lineTo(5 * side, -11);
+  ctx.lineTo(8 * side, 2);
+  ctx.lineTo(-5, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Antebrazo y puño enorme con nudillos de lava
+  ctx.fillStyle = flash ? '#ffffff' : c.rock;
+  ctx.beginPath();
+  ctx.roundRect(-6.5, 5, 13, 18, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flash) {
+    ctx.fillStyle = `rgba(251, 146, 60, ${pulse.toFixed(2)})`;
+    ctx.fillRect(-4.5, 17, 9, 3.5);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-2.5, 18, 5, 1.6);
+  }
+  ctx.restore();
+}
+
+// ============================================================
+// NPCs, RUINAS Y NODOS DE RECURSOS (Optimizados)
+// ============================================================
 export function drawNpcSprite(ctx, npc, timeSec) {
   const sway = Math.sin(timeSec * 2 + npc.x) * 1.2;
   drawGroundShadow(ctx, npc.x, npc.y + 2, 13, 6.5, 0.34);
@@ -395,11 +1041,14 @@ export function drawNpcSprite(ctx, npc, timeSec) {
   ctx.save();
   ctx.translate(npc.x, npc.y);
 
-  // Classical Greek tunic & draped himation cloak
+  // Túnica clásica griega
   ctx.fillStyle = '#ebe3d3';
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.roundRect(-7.5, -24 + sway * 0.3, 15, 22, 4);
   ctx.fill();
+  ctx.stroke();
 
   ctx.fillStyle = npc.cloak || '#b86c28';
   ctx.beginPath();
@@ -409,21 +1058,23 @@ export function drawNpcSprite(ctx, npc, timeSec) {
   ctx.lineTo(-8, -11);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
 
-  // Head & laurel/hair
+  // Cabeza y cabello
   ctx.fillStyle = '#f0c59b';
   ctx.beginPath();
   ctx.arc(0, -30 + sway * 0.3, 6.8, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = '#4a3525';
   ctx.beginPath();
   ctx.arc(0, -32 + sway * 0.3, 6.8, Math.PI, Math.PI * 2);
   ctx.fill();
 
-  // Subtle name label
-  ctx.font = '600 10px Inter, sans-serif';
+  // Etiqueta de nombre
+  ctx.font = '600 10px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(15, 12, 9, 0.72)';
+  ctx.fillStyle = 'rgba(15, 12, 9, 0.74)';
   const tw = ctx.measureText(npc.name).width + 10;
   ctx.beginPath();
   ctx.roundRect(-tw / 2, -49, tw, 15, 4);
@@ -440,7 +1091,6 @@ export function drawRuinProp(ctx, ruin) {
   ctx.translate(x, y);
 
   if (kind === 'colonnade') {
-    // 3 classical fluted marble columns + cracked entablature
     drawGroundShadow(ctx, 10, 4, 54, 18, 0.32);
     ctx.fillStyle = '#aba08c';
     ctx.beginPath();
@@ -450,7 +1100,6 @@ export function drawRuinProp(ctx, ruin) {
       const h = cx === 34 ? 32 : 52;
       drawMarbleColumn(ctx, cx, 0, h);
     }
-    // Architrave beam spanning first two columns
     ctx.fillStyle = '#dfd6c3';
     ctx.fillRect(-44, -58, 56, 10);
     ctx.fillStyle = '#bdb29c';
@@ -473,7 +1122,6 @@ export function drawRuinProp(ctx, ruin) {
     ctx.fillRect(-16, -12, 32, 18);
     ctx.fillStyle = '#dfd6c5';
     ctx.fillRect(-12, -16, 24, 6);
-    // Weathered Hellenic figure on pedestal
     ctx.fillStyle = '#d4cbb8';
     ctx.beginPath();
     ctx.roundRect(-8, -44, 16, 28, 5);
@@ -481,7 +1129,6 @@ export function drawRuinProp(ctx, ruin) {
     ctx.beginPath();
     ctx.arc(0, -51, 7, 0, Math.PI * 2);
     ctx.fill();
-    // Bronze spear held aloft
     ctx.strokeStyle = '#b6833c';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -489,7 +1136,6 @@ export function drawRuinProp(ctx, ruin) {
     ctx.lineTo(11, -64);
     ctx.stroke();
   } else {
-    // Fallen broken marble pillar
     drawGroundShadow(ctx, 6, 4, 34, 12, 0.3);
     drawMarbleColumn(ctx, -18, 0, 26);
     ctx.fillStyle = '#dad1be';
@@ -510,7 +1156,6 @@ function drawMarbleColumn(ctx, x, baseY, height) {
   ctx.fillRect(x - 9, baseY - 5, 18, 7);
   ctx.fillStyle = '#e5dccb';
   ctx.fillRect(x - 6.5, baseY - height, 13, height - 4);
-  // Fluting shadow lines
   ctx.strokeStyle = 'rgba(120, 108, 90, 0.35)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -519,7 +1164,6 @@ function drawMarbleColumn(ctx, x, baseY, height) {
   ctx.moveTo(x + 2.5, baseY - height + 2);
   ctx.lineTo(x + 2.5, baseY - 5);
   ctx.stroke();
-  // Doric capital
   ctx.fillStyle = '#cfc5b0';
   ctx.fillRect(x - 9.5, baseY - height - 4, 19, 5);
 }
@@ -529,9 +1173,7 @@ export function drawResourceNode(ctx, n, timeSec) {
   const x = n.x + shakeX;
   const y = n.y;
 
-  // Depleted state: leave realistic cut stump or crumbled stone rubble while regrowing
   if (n.depleted) {
-    ctx.save();
     if (n.kind === 'tree') {
       drawGroundShadow(ctx, x, y + 2, 13, 6, 0.25);
       ctx.fillStyle = '#5c381c';
@@ -564,7 +1206,6 @@ export function drawResourceNode(ctx, n, timeSec) {
       ctx.ellipse(x + 5, y + 1, 4.5, 2.2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
     return;
   }
 
@@ -576,7 +1217,6 @@ export function drawResourceNode(ctx, n, timeSec) {
     drawSculptedMineralVein(ctx, x, y, n, timeSec);
   }
 
-  // Node HP bar while harvesting
   if (n.hp < n.maxHp) {
     ctx.fillStyle = 'rgba(12, 10, 8, 0.84)';
     ctx.fillRect(x - 20, y - 66, 40, 6);
@@ -590,7 +1230,6 @@ function drawSculptedTree(ctx, x, y, n, t) {
   const isEbony = n.item === 'ebano';
 
   if (n.item === 'pino') {
-    // Tall Classical Mediterranean Cypress with flared roots & textured tiers
     ctx.fillStyle = '#523017';
     ctx.beginPath();
     ctx.moveTo(x - 7, y + 4);
@@ -624,7 +1263,6 @@ function drawSculptedTree(ctx, x, y, n, t) {
     return;
   }
 
-  // Rooted Gnarled Trunk (Olive / Cedar / Mythic Ebony)
   const barkDark = isEbony ? '#1d1524' : '#4a2b13';
   const barkMid = isEbony ? '#31233d' : '#6e421e';
   const barkLight = isEbony ? '#4d395e' : '#965f30';
@@ -638,7 +1276,6 @@ function drawSculptedTree(ctx, x, y, n, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Sunlit left bark edge & shaded right trunk
   ctx.fillStyle = barkLight;
   ctx.beginPath();
   ctx.moveTo(x - 10, y + 3);
@@ -657,7 +1294,6 @@ function drawSculptedTree(ctx, x, y, n, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Visible upper branch fork
   ctx.strokeStyle = barkMid;
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
@@ -674,10 +1310,7 @@ function drawSculptedTree(ctx, x, y, n, t) {
     ebano: { deep: '#241633', mid: '#3e2554', hi: '#613c80', rim: '#9267b5' }
   }[n.item] || { deep: '#314c22', mid: '#4e7033', hi: '#789c4d', rim: '#a8c26d' };
 
-  // Multi-clustered volumetric botanical canopy
-  const deepPuffs = [
-    [-14, -33, 14], [14, -32, 13], [0, -27, 15], [-8, -42, 14], [10, -41, 13]
-  ];
+  const deepPuffs = [[-14, -33, 14], [14, -32, 13], [0, -27, 15], [-8, -42, 14], [10, -41, 13]];
   ctx.fillStyle = pal.deep;
   for (const [ox, oy, r] of deepPuffs) {
     ctx.beginPath();
@@ -685,9 +1318,7 @@ function drawSculptedTree(ctx, x, y, n, t) {
     ctx.fill();
   }
 
-  const midPuffs = [
-    [-12, -39, 12], [11, -38, 11.5], [0, -35, 13], [-4, -47, 12], [7, -46, 10.5]
-  ];
+  const midPuffs = [[-12, -39, 12], [11, -38, 11.5], [0, -35, 13], [-4, -47, 12], [7, -46, 10.5]];
   ctx.fillStyle = pal.mid;
   for (const [ox, oy, r] of midPuffs) {
     ctx.beginPath();
@@ -695,9 +1326,7 @@ function drawSculptedTree(ctx, x, y, n, t) {
     ctx.fill();
   }
 
-  const hiPuffs = [
-    [-9, -44, 8.5], [3, -49, 9], [-2, -41, 7.5], [9, -43, 6.5]
-  ];
+  const hiPuffs = [[-9, -44, 8.5], [3, -49, 9], [-2, -41, 7.5], [9, -43, 6.5]];
   ctx.fillStyle = pal.hi;
   for (const [ox, oy, r] of hiPuffs) {
     ctx.beginPath();
@@ -705,7 +1334,6 @@ function drawSculptedTree(ctx, x, y, n, t) {
     ctx.fill();
   }
 
-  // Sunlit crown leaf highlights
   ctx.fillStyle = pal.rim;
   ctx.beginPath();
   ctx.arc(x - 6 + sway, y - 50, 5, 0, Math.PI * 2);
@@ -718,7 +1346,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
   ctx.save();
   ctx.translate(x, y);
 
-  // Subtle base mossy pebbles grounding the boulder naturally in soil
   ctx.fillStyle = '#47433c';
   ctx.beginPath();
   ctx.ellipse(-18, 4, 9, 5, 0.2, 0, Math.PI * 2);
@@ -741,7 +1368,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
     mitril: { dark: '#1b2633', mid: '#2f3f52', hi: '#495d75', edge: '#69809c' }
   }[n.item] || { dark: '#47433e', mid: '#635d55', hi: '#827b70', edge: '#a39b8e' };
 
-  // Main craggy multi-faceted rock body
   ctx.fillStyle = rockPal.dark;
   ctx.beginPath();
   ctx.moveTo(-25, 5);
@@ -755,7 +1381,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Left sunlit facet plane
   ctx.fillStyle = rockPal.hi;
   ctx.beginPath();
   ctx.moveTo(-22, -13);
@@ -766,7 +1391,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Front-lower mid facet
   ctx.fillStyle = rockPal.mid;
   ctx.beginPath();
   ctx.moveTo(-14, -4);
@@ -776,7 +1400,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
   ctx.closePath();
   ctx.fill();
 
-  // Upper crest specular edge
   ctx.strokeStyle = rockPal.edge;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -785,7 +1408,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
   ctx.lineTo(5, -30.5);
   ctx.stroke();
 
-  // Rock fracture lines
   ctx.strokeStyle = 'rgba(12, 10, 8, 0.42)';
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -796,15 +1418,8 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
   ctx.lineTo(-7, 6);
   ctx.stroke();
 
-  // ---- BESPOKE MINERAL VEINS & CRYSTALS ----
   if (n.item === 'oro_mineral') {
-    // Rich golden seams running through dark granite + protruding 3D gold nuggets!
-    const goldGrad = ctx.createLinearGradient(-16, -24, 16, 4);
-    goldGrad.addColorStop(0, '#fff7c2');
-    goldGrad.addColorStop(0.45, '#f5c84c');
-    goldGrad.addColorStop(1, '#a66d14');
-
-    // Molten gold fissure vein
+    // Veta dorada optimizada (sin createLinearGradient por frame)
     ctx.strokeStyle = '#f5c84c';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -814,7 +1429,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
     ctx.lineTo(15, -19);
     ctx.stroke();
 
-    // 4 Sculpted protruding faceted gold nuggets
     const nuggets = [
       [[-13, -15], [-7, -23], [-1, -18], [-5, -11]],
       [[3, -24], [12, -26], [15, -18], [7, -15]],
@@ -822,7 +1436,7 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
       [[-17, -4], [-11, -8], [-9, -1], [-15, 2]]
     ];
     for (const poly of nuggets) {
-      ctx.fillStyle = goldGrad;
+      ctx.fillStyle = '#eab308';
       ctx.beginPath();
       poly.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
       ctx.closePath();
@@ -830,14 +1444,12 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
       ctx.strokeStyle = '#5c3808';
       ctx.lineWidth = 1;
       ctx.stroke();
-      // White-gold specular corner glint
       ctx.fillStyle = '#fffce0';
       ctx.beginPath();
       ctx.arc(poly[1][0] - 1, poly[1][1] + 2, 1.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Animated 4-point star sparkles!
     drawGlintStar(ctx, -7, -21, 5.5, t * 3.2 + n.x, '#fff8c9');
     drawGlintStar(ctx, 11, -22, 4.5, t * 2.7 + n.y + 1.5, '#fde047');
   } else if (n.item === 'mitril' || n.item === 'rubi') {
@@ -883,10 +1495,7 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
     }
     drawGlintStar(ctx, 2, -37, 6, t * 3.5 + n.x, cLight);
   } else if (n.item === 'cobre') {
-    // Rich metallic copper chunks + authentic turquoise verdigris patina
-    const chunks = [
-      [-12, -16, 7, 5], [7, -19, 8, 5.5], [1, -6, 7, 4.5]
-    ];
+    const chunks = [[-12, -16, 7, 5], [7, -19, 8, 5.5], [1, -6, 7, 4.5]];
     for (const [cx, cy, rw, rh] of chunks) {
       ctx.fillStyle = '#d96b27';
       ctx.beginPath();
@@ -925,7 +1534,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
     }
     if (n.item === 'plata') drawGlintStar(ctx, 6, -19, 4.5, t * 2.8 + n.x, '#ffffff');
   } else if (n.item === 'carbon') {
-    // Glossy anthracite black coal seams
     ctx.fillStyle = '#0f1014';
     ctx.beginPath();
     ctx.moveTo(-14, -15);
@@ -951,7 +1559,6 @@ function drawSculptedMineralVein(ctx, x, y, n, t) {
     ctx.lineTo(12, -13);
     ctx.stroke();
   } else {
-    // Limestone strata + creeping olive moss
     ctx.fillStyle = 'rgba(85, 118, 52, 0.65)';
     ctx.beginPath();
     ctx.ellipse(-12, 3, 7, 3.5, 0.2, 0, Math.PI * 2);

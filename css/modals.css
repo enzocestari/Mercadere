@@ -1,27 +1,161 @@
 /* ==========================================================================
-   Mercadere — Authentic Fantasy ARPG Windows, Slots, Crafting Workbench & Market
+   Mercadere — Modern RPG Windows, Tactile Glossy Buttons & MU-Style Inventory
    ========================================================================== */
 .game-icon {
   display: inline-block;
   vertical-align: middle;
   flex-shrink: 0;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.68));
 }
 
 .inline-price {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-weight: 700;
+  gap: 4px;
+  font-weight: 800;
   color: var(--gold);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
 
+/* ==========================================================================
+   Tactile Beveled RPG Buttons (Gloss Reflection + Sheen Sweep + Real Press)
+   ========================================================================== */
+.btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  border: 1px solid rgba(255, 232, 180, 0.25);
+  color: #fffaf0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  box-shadow:
+    0 3px 0 rgba(7, 5, 4, 0.92),
+    0 6px 14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.14s ease, border-color 0.14s ease;
+}
+
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 50% 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.02));
+  pointer-events: none;
+}
+
+.btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+  border-color: rgba(255, 240, 195, 0.65);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.97);
+  box-shadow:
+    0 1px 0 rgba(7, 5, 4, 0.95),
+    inset 0 2px 7px rgba(0, 0, 0, 0.62);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+
+.btn-lg {
+  padding: 11px 22px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #3ba4d4 0%, #1d6f9e 54%, #134a6e 100%);
+  border-color: rgba(130, 215, 248, 0.58);
+  box-shadow:
+    0 3px 0 #0a293f,
+    0 6px 14px rgba(18, 86, 128, 0.42),
+    inset 0 1px 0 rgba(200, 240, 255, 0.45);
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #fbd774 0%, #d89828 52%, #995f0d 100%);
+  color: #1c1104;
+  text-shadow: 0 1px 0 rgba(255, 244, 200, 0.55);
+  border-color: #fff0b8;
+  box-shadow:
+    0 3px 0 #4d2c05,
+    0 6px 18px rgba(216, 152, 40, 0.36),
+    inset 0 1px 0 rgba(255, 252, 232, 0.65);
+}
+
+.btn-gold::after,
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -75%;
+  width: 45%;
+  height: 140%;
+  background: linear-gradient(105deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  transform: skewX(-20deg);
+  transition: left 0.45s ease;
+  pointer-events: none;
+}
+
+.btn-gold:hover:not(:disabled)::after,
+.btn-primary:hover:not(:disabled)::after {
+  left: 135%;
+}
+
+.btn-success {
+  background: linear-gradient(180deg, #47c67f 0%, #248a52 54%, #155c35 100%);
+  border-color: rgba(134, 239, 172, 0.55);
+  box-shadow:
+    0 3px 0 #0b331d,
+    0 6px 14px rgba(22, 112, 62, 0.38),
+    inset 0 1px 0 rgba(210, 255, 228, 0.42);
+}
+
+.btn-danger {
+  background: linear-gradient(180deg, #ef594d 0%, #b8261c 54%, #7a140d 100%);
+  border-color: rgba(254, 178, 170, 0.52);
+  box-shadow:
+    0 3px 0 #420906,
+    0 6px 14px rgba(165, 32, 22, 0.42),
+    inset 0 1px 0 rgba(255, 215, 210, 0.38);
+}
+
+.btn-ghost {
+  background: linear-gradient(180deg, rgba(64, 53, 41, 0.85), rgba(30, 24, 19, 0.92));
+  border-color: rgba(205, 158, 86, 0.36);
+  color: var(--text-warm);
+}
+
+/* ==========================================================================
+   Modal Window Shell (Modern Dark-Fantasy Frame)
+   ========================================================================== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: radial-gradient(circle at center, rgba(12, 9, 6, 0.68), rgba(4, 3, 2, 0.86));
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: radial-gradient(circle at center, rgba(10, 8, 6, 0.72), rgba(3, 2, 2, 0.9));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -31,39 +165,52 @@
 
 .modal-sheet {
   position: relative;
-  width: min(920px, 97vw);
-  max-height: 90vh;
+  width: min(960px, 97vw);
+  max-height: 91vh;
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(182, 131, 60, 0.14), transparent 55%),
-    linear-gradient(180deg, #272019 0%, #19140f 55%, #120e0a 100%);
+    radial-gradient(ellipse at 50% 0%, rgba(212, 156, 68, 0.16), transparent 52%),
+    radial-gradient(ellipse at 50% 100%, rgba(46, 142, 184, 0.08), transparent 55%),
+    linear-gradient(180deg, #251e18 0%, #17130f 52%, #100d0a 100%);
   border: 2px solid var(--bronze-mid);
-  border-radius: 12px;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.82),
-    inset 0 0 0 1px rgba(245, 200, 91, 0.28),
-    inset 0 2px 18px rgba(0, 0, 0, 0.55);
-  animation: modalFadeIn 0.16s ease-out;
+    0 28px 72px rgba(0, 0, 0, 0.88),
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    inset 0 0 0 1px rgba(247, 204, 94, 0.32),
+    inset 0 2px 20px rgba(0, 0, 0, 0.6);
+  animation: modalFadeIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Carved corner rivets for authentic RPG frame feel */
-.modal-sheet::before,
+.modal-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgba(215, 168, 92, 0.16);
+  border-radius: 9px;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .modal-sheet::after {
   content: "";
   position: absolute;
-  inset: 4px;
-  border: 1px solid rgba(205, 158, 86, 0.16);
-  border-radius: 8px;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--bronze-highlight), transparent);
+  opacity: 0.72;
   pointer-events: none;
-  z-index: 1;
+  z-index: 4;
 }
 
 @keyframes modalFadeIn {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(12px) scale(0.975);
   }
   to {
     opacity: 1;
@@ -80,9 +227,11 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  border-bottom: 2px solid rgba(182, 131, 60, 0.45);
-  background: linear-gradient(180deg, #3c2e1f 0%, #241b13 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 228, 173, 0.25);
+  border-bottom: 2px solid rgba(196, 146, 72, 0.45);
+  background: linear-gradient(180deg, #3e3021 0%, #261d14 60%, #1c150f 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, 0.32),
+    0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
 .modal-title-wrap {
@@ -93,10 +242,10 @@
 
 .modal-header h2 {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16.5px;
   letter-spacing: 0.06em;
   color: var(--gold);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
 }
 
 .modal-header-right {
@@ -109,33 +258,41 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 11px;
-  background: rgba(10, 8, 6, 0.65);
+  padding: 5px 12px;
+  background: linear-gradient(180deg, rgba(16, 13, 10, 0.85), rgba(8, 6, 5, 0.92));
   border: 1px solid var(--border-bronze);
   border-radius: 99px;
   font-family: var(--font-display);
   font-size: 13px;
   font-weight: 700;
   color: var(--gold);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75);
 }
 
 .close-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  border: 1px solid var(--border-bronze);
-  background: linear-gradient(180deg, #473626, #261c14);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-bronze);
+  background: linear-gradient(180deg, #4b3928, #241b13);
   color: var(--text-parchment);
   font-size: 15px;
+  font-weight: 800;
   cursor: pointer;
+  box-shadow: 0 2px 0 #0c0907, inset 0 1px 0 rgba(255, 228, 173, 0.28);
+  transition: transform 0.08s ease, border-color 0.14s ease, background 0.14s ease;
 }
 
 .close-btn:hover {
-  border-color: #ef5347;
-  background: linear-gradient(180deg, #8c231c, #52130f);
+  border-color: #f25c50;
+  background: linear-gradient(180deg, #a32920, #5e1510);
 }
 
-/* Ornate Game Tabs */
+.close-btn:active {
+  transform: translateY(2px) scale(0.94);
+}
+
+/* Ornate Modern RPG Tabs */
 .modal-tabs {
   flex-shrink: 0;
   position: relative;
@@ -143,10 +300,10 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
   padding: 9px 16px;
-  border-bottom: 1px solid rgba(182, 131, 60, 0.28);
-  background: linear-gradient(180deg, rgba(16, 12, 9, 0.92), rgba(22, 17, 13, 0.85));
+  border-bottom: 1px solid rgba(196, 146, 72, 0.3);
+  background: linear-gradient(180deg, rgba(14, 11, 9, 0.94), rgba(21, 17, 13, 0.88));
 }
 
 .modal-tabs:empty {
@@ -154,20 +311,22 @@
 }
 
 .tab-btn {
+  position: relative;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: linear-gradient(180deg, rgba(46, 37, 28, 0.8), rgba(24, 19, 14, 0.9));
-  border: 1px solid rgba(182, 131, 60, 0.26);
+  background: linear-gradient(180deg, #32281f 0%, #1d1712 100%);
+  border: 1px solid rgba(182, 131, 60, 0.3);
   color: var(--text-muted);
-  padding: 6px 12px;
-  border-radius: 6px;
+  padding: 6px 13px;
+  border-radius: 7px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
-  transition: all 0.14s ease;
+  box-shadow: 0 2px 0 #0a0806, inset 0 1px 0 rgba(255, 228, 173, 0.15);
+  transition: all 0.12s ease;
 }
 
 .tab-btn:hover {
@@ -175,11 +334,18 @@
   border-color: var(--bronze-light);
 }
 
+.tab-btn:active {
+  transform: translateY(1px);
+}
+
 .tab-btn.active {
-  background: linear-gradient(180deg, #755122 0%, #473012 100%);
+  background: linear-gradient(180deg, #8b5e24 0%, #563712 60%, #3d260b 100%);
   border-color: var(--gold);
-  color: #fff6dc;
-  box-shadow: inset 0 1px 0 rgba(255, 232, 175, 0.35), 0 0 10px rgba(245, 200, 91, 0.2);
+  color: #fff9e6;
+  box-shadow:
+    0 2px 0 #1f1204,
+    inset 0 1px 0 rgba(255, 240, 195, 0.48),
+    0 0 14px rgba(247, 204, 94, 0.25);
 }
 
 .modal-body {
@@ -196,22 +362,362 @@
 }
 
 /* ==========================================================================
-   Tactile Recessed RPG Inventory Slots & Rarity Frames
+   MU ONLINE STYLE CHARACTER PAPER-DOLL & GRID INVENTORY
+   ========================================================================== */
+.mu-layout {
+  display: grid;
+  grid-template-columns: 0.98fr 1.12fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.mu-panel {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(196, 146, 72, 0.12), transparent 58%),
+    linear-gradient(180deg, #211b16 0%, #14110e 65%, #0e0c0a 100%);
+  border: 1.5px solid var(--border-bronze);
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow:
+    inset 0 2px 18px rgba(0, 0, 0, 0.72),
+    0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* Paper-Doll Stage (Hoplite Silhouette + Floating MU Equipment Slots) */
+.mu-paperdoll-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 74px 1fr 74px;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 10px;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 50% 52%, rgba(215, 160, 70, 0.2) 0%, rgba(30, 24, 18, 0.75) 52%, rgba(8, 7, 6, 0.96) 100%);
+  border: 1px solid rgba(210, 162, 88, 0.34);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+}
+
+.mu-paperdoll-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  z-index: 2;
+}
+
+.mu-hero-figure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 158px;
+}
+
+.mu-hero-pedestal-ring {
+  position: absolute;
+  bottom: 8px;
+  width: 114px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(247, 204, 94, 0.28) 0%, rgba(56, 189, 248, 0.08) 55%, transparent 75%);
+  border: 1px solid rgba(247, 204, 94, 0.35);
+  box-shadow: 0 0 18px rgba(247, 204, 94, 0.22);
+}
+
+.mu-hero-svg {
+  position: relative;
+  z-index: 2;
+  width: 112px;
+  height: 146px;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.85));
+}
+
+.mu-hero-power-pill {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  background: rgba(10, 8, 6, 0.85);
+  border: 1px solid rgba(229, 190, 117, 0.42);
+  padding: 2px 9px;
+  border-radius: 99px;
+}
+
+/* MU Equipment Slots */
+.mu-equip-slot {
+  position: relative;
+  width: 68px;
+  height: 76px;
+  border-radius: 8px;
+  background: var(--surface-slot);
+  border: 2px solid #594b3b;
+  box-shadow:
+    inset 0 3px 12px rgba(0, 0, 0, 0.88),
+    0 4px 10px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  cursor: pointer;
+  color: var(--text-parchment);
+  transition: transform 0.09s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.mu-equip-slot:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.7), 0 0 16px rgba(247, 204, 94, 0.34);
+}
+
+.mu-equip-slot:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.mu-equip-slot.active-slot {
+  border-color: #fff3c4 !important;
+  box-shadow: 0 0 18px rgba(247, 204, 94, 0.52), inset 0 0 14px rgba(247, 204, 94, 0.25);
+}
+
+.mu-slot-label {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.mu-slot-tier {
+  position: absolute;
+  bottom: 2px;
+  right: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--gold);
+  text-shadow: 0 1px 3px #000;
+}
+
+/* Inline Quick-Equip Drawer when tapping a character slot */
+.mu-quick-equip {
+  background: rgba(9, 8, 7, 0.9);
+  border: 1px solid rgba(229, 190, 117, 0.45);
+  border-radius: 9px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+
+.mu-quick-equip-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mu-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #2d241c, #191410);
+  border: 1.5px solid #594b3b;
+  color: var(--text-parchment);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.14s ease;
+}
+
+.mu-quick-chip:hover {
+  border-color: var(--gold);
+}
+
+.mu-quick-chip:active {
+  transform: translateY(1px);
+}
+
+.mu-quick-chip.equipped {
+  border-color: var(--emerald-bright);
+  background: linear-gradient(180deg, rgba(47, 153, 96, 0.34), rgba(20, 56, 36, 0.55));
+}
+
+/* Tool Belt Strip (Axe, Pick, Rod, Hoe) */
+.mu-tool-belt {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.mu-tool-cell {
+  background: rgba(9, 8, 7, 0.8);
+  border: 1px solid rgba(182, 131, 60, 0.28);
+  border-radius: 7px;
+  padding: 5px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.7);
+}
+
+.mu-tool-cell small {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--bronze-light);
+}
+
+/* Compact Combat Stats Grid */
+.mu-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.mu-stat-box {
+  background: rgba(9, 8, 7, 0.76);
+  border: 1px solid rgba(182, 131, 60, 0.22);
+  border-radius: 7px;
+  padding: 6px 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+}
+
+.mu-stat-box span {
+  color: var(--text-muted);
+}
+
+.mu-stat-box strong {
+  color: var(--gold);
+  font-weight: 800;
+}
+
+/* MU Inventory Matrix (Fixed Dark Grid with Empty Beveled Cells) */
+.mu-filter-bar {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.mu-filter-pill {
+  padding: 4px 9px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(12, 10, 8, 0.78);
+  border: 1px solid rgba(182, 131, 60, 0.26);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.mu-filter-pill.active {
+  background: linear-gradient(180deg, #754e1d, #472e0e);
+  border-color: var(--gold);
+  color: #fff6db;
+}
+
+.mu-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px;
+  background: #080706;
+  border: 2px solid #4a3a28;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 4px 18px rgba(0, 0, 0, 0.92),
+    0 1px 0 rgba(255, 228, 173, 0.14);
+}
+
+.mu-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  border-radius: 5px;
+  background: var(--surface-slot-empty);
+  border: 1px solid rgba(115, 92, 66, 0.28);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+}
+
+.mu-cell.has-item {
+  background: var(--surface-slot);
+  border-width: 1.5px;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.13s ease, box-shadow 0.13s ease;
+}
+
+.mu-cell.has-item:hover {
+  transform: scale(1.05);
+  z-index: 3;
+  border-color: var(--gold);
+  box-shadow: 0 0 14px rgba(247, 204, 94, 0.42), inset 0 0 10px rgba(247, 204, 94, 0.22);
+}
+
+.mu-cell.has-item:active {
+  transform: scale(0.95);
+}
+
+.mu-cell.selected {
+  border-color: #fff4c4 !important;
+  box-shadow: 0 0 16px rgba(247, 204, 94, 0.65), inset 0 0 14px rgba(247, 204, 94, 0.34);
+  z-index: 4;
+}
+
+/* MU Dark Tooltip Box */
+.mu-tooltip {
+  background:
+    radial-gradient(ellipse at 0% 0%, rgba(215, 168, 92, 0.12), transparent 55%),
+    linear-gradient(180deg, rgba(19, 16, 13, 0.96), rgba(9, 8, 7, 0.98));
+  border: 1.5px solid var(--border-bronze);
+  border-radius: 9px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, 0.18), 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+/* ==========================================================================
+   Shared Recessed RPG Inventory Slots & Rarity Frames (Craft, Market, Bag)
    ========================================================================== */
 .rpg-slot {
   position: relative;
+  overflow: hidden;
   width: 60px;
   height: 60px;
   border-radius: 8px;
-  background: radial-gradient(circle at 50% 40%, #2b231b 0%, #15110d 100%);
+  background: var(--surface-slot);
   border: 2px solid #594a38;
-  box-shadow: inset 0 3px 9px rgba(0, 0, 0, 0.8), 0 2px 5px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.85), 0 3px 6px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.09s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   padding: 0;
   color: var(--text-parchment);
 }
@@ -219,35 +725,83 @@
 .rpg-slot:hover {
   transform: translateY(-2px);
   border-color: var(--gold);
-  box-shadow: inset 0 3px 9px rgba(0, 0, 0, 0.7), 0 0 14px rgba(245, 200, 91, 0.28);
+  box-shadow: inset 0 3px 9px rgba(0, 0, 0, 0.7), 0 0 14px rgba(247, 204, 94, 0.32);
+}
+
+.rpg-slot:active {
+  transform: translateY(1px) scale(0.95);
 }
 
 .rpg-slot.selected {
-  border-color: #fff0b3 !important;
-  box-shadow: inset 0 0 14px rgba(245, 200, 91, 0.3), 0 0 16px rgba(245, 200, 91, 0.45);
+  border-color: #fff2be !important;
+  box-shadow: inset 0 0 14px rgba(247, 204, 94, 0.32), 0 0 16px rgba(247, 204, 94, 0.48);
 }
 
 .rpg-slot.empty-slot {
   border-style: dashed;
   border-color: rgba(182, 131, 60, 0.35);
-  background: rgba(10, 8, 6, 0.6);
+  background: rgba(10, 8, 6, 0.65);
 }
 
-.rpg-slot.rarity-common { border-color: #6b5d4d; }
-.rpg-slot.rarity-uncommon { border-color: #38a169; box-shadow: inset 0 0 12px rgba(56, 161, 105, 0.22), 0 2px 6px rgba(0,0,0,0.5); }
-.rpg-slot.rarity-rare { border-color: #3896bd; box-shadow: inset 0 0 12px rgba(56, 150, 189, 0.28), 0 2px 6px rgba(0,0,0,0.5); }
-.rpg-slot.rarity-epic { border-color: #e5b34f; box-shadow: inset 0 0 14px rgba(245, 200, 91, 0.3), 0 2px 8px rgba(0,0,0,0.55); }
-.rpg-slot.rarity-mythic { border-color: #38bdf8; box-shadow: inset 0 0 16px rgba(56, 189, 248, 0.38), 0 0 12px rgba(56, 189, 248, 0.28); }
+/* Rarity Frame Glows (applies to .rpg-slot, .mu-cell, .mu-equip-slot, .card-ico, .inspector-icon-pedestal) */
+.rarity-common {
+  border-color: var(--rarity-common);
+}
+
+.rarity-uncommon {
+  border-color: var(--rarity-uncommon);
+  box-shadow: inset 0 0 13px rgba(56, 184, 115, 0.28), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.rarity-rare {
+  border-color: var(--rarity-rare);
+  box-shadow: inset 0 0 14px rgba(62, 168, 232, 0.34), 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.rarity-epic {
+  border-color: var(--rarity-epic);
+  box-shadow: inset 0 0 16px rgba(245, 191, 66, 0.36), 0 0 10px rgba(245, 191, 66, 0.22);
+}
+
+.rarity-mythic {
+  border-color: var(--rarity-mythic);
+  box-shadow: inset 0 0 18px rgba(71, 227, 255, 0.42), 0 0 13px rgba(71, 227, 255, 0.3);
+}
+
+.rarity-text-common { color: #e2d8c8; }
+.rarity-text-uncommon { color: #6ee7a8; }
+.rarity-text-rare { color: #7dd3fc; }
+.rarity-text-epic { color: #fcd34d; }
+.rarity-text-mythic { color: #67e8f9; }
+
+/* Subtle animated shimmer for Epic & Mythic slots */
+.mu-cell.rarity-epic::after,
+.mu-cell.rarity-mythic::after,
+.mu-equip-slot.rarity-epic::after,
+.mu-equip-slot.rarity-mythic::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(120deg, transparent 40%, rgba(255, 250, 220, 0.24) 50%, transparent 60%);
+  animation: slotShimmer 3.2s infinite linear;
+  pointer-events: none;
+}
+
+@keyframes slotShimmer {
+  0% { transform: translateX(-65%); }
+  100% { transform: translateX(65%); }
+}
 
 .slot-qty {
   position: absolute;
   bottom: 2px;
-  right: 4px;
-  font-size: 11px;
+  right: 3px;
+  font-size: 10.5px;
   font-weight: 800;
   color: #fff;
-  text-shadow: 0 1px 3px #000, 0 0 4px #000;
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
   line-height: 1;
+  z-index: 2;
 }
 
 .slot-qty.missing-qty {
@@ -257,12 +811,14 @@
 .slot-badge-top {
   position: absolute;
   top: 2px;
-  left: 3px;
-  font-size: 9px;
+  left: 2px;
+  font-size: 8px;
   font-weight: 800;
-  padding: 0 4px;
+  padding: 1px 3px;
   border-radius: 3px;
-  background: rgba(14, 11, 8, 0.85);
+  background: rgba(10, 8, 6, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  z-index: 2;
 }
 
 .slot-grid {
@@ -270,10 +826,10 @@
   grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
   gap: 7px;
   padding: 10px;
-  background: rgba(9, 7, 5, 0.65);
-  border: 1px solid rgba(182, 131, 60, 0.26);
+  background: rgba(9, 7, 5, 0.72);
+  border: 1.5px solid rgba(182, 131, 60, 0.28);
   border-radius: 10px;
-  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.72);
 }
 
 /* ==========================================================================
@@ -288,15 +844,15 @@
 
 .forge-table-panel {
   background:
-    radial-gradient(circle at 50% 25%, rgba(217, 119, 6, 0.16), transparent 65%),
-    linear-gradient(180deg, #2b2118 0%, #17120d 100%);
+    radial-gradient(circle at 50% 25%, rgba(217, 119, 6, 0.18), transparent 65%),
+    linear-gradient(180deg, #2b2118 0%, #15110d 100%);
   border: 1.5px solid var(--border-bronze);
   border-radius: 10px;
   padding: 13px;
   display: flex;
   flex-direction: column;
   gap: 11px;
-  box-shadow: inset 0 2px 16px rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 2px 16px rgba(0, 0, 0, 0.68);
 }
 
 .forge-bench-row {
@@ -305,8 +861,8 @@
   justify-content: center;
   gap: 8px;
   padding: 12px 8px;
-  background: rgba(8, 6, 4, 0.65);
-  border: 1px solid rgba(205, 158, 86, 0.3);
+  background: rgba(8, 6, 4, 0.72);
+  border: 1px solid rgba(205, 158, 86, 0.34);
   border-radius: 10px;
   flex-wrap: wrap;
 }
@@ -328,7 +884,7 @@
   font-size: 22px;
   color: var(--gold);
   padding: 0 4px;
-  text-shadow: 0 0 10px rgba(245, 200, 91, 0.55);
+  text-shadow: 0 0 10px rgba(247, 204, 94, 0.55);
 }
 
 .bench-output-slot {
@@ -339,17 +895,17 @@
 
 .bench-output-slot.ready-glow {
   border-color: var(--gold);
-  box-shadow: 0 0 22px rgba(245, 200, 91, 0.5), inset 0 0 16px rgba(245, 200, 91, 0.28);
+  box-shadow: 0 0 22px rgba(247, 204, 94, 0.52), inset 0 0 16px rgba(247, 204, 94, 0.28);
   animation: forgePulse 1.5s infinite ease-in-out;
 }
 
 @keyframes forgePulse {
-  0%, 100% { box-shadow: 0 0 16px rgba(245, 200, 91, 0.42), inset 0 0 12px rgba(245, 200, 91, 0.22); }
-  50% { box-shadow: 0 0 28px rgba(245, 200, 91, 0.72), inset 0 0 18px rgba(245, 200, 91, 0.38); }
+  0%, 100% { box-shadow: 0 0 16px rgba(247, 204, 94, 0.42), inset 0 0 12px rgba(247, 204, 94, 0.22); }
+  50% { box-shadow: 0 0 28px rgba(247, 204, 94, 0.75), inset 0 0 18px rgba(247, 204, 94, 0.38); }
 }
 
 .bench-result-box {
-  background: rgba(15, 12, 9, 0.75);
+  background: rgba(15, 12, 9, 0.8);
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   padding: 9px 11px;
@@ -361,7 +917,7 @@
 }
 
 .recipe-book-panel {
-  background: linear-gradient(180deg, #241d16 0%, #15110d 100%);
+  background: linear-gradient(180deg, #241d16 0%, #14100c 100%);
   border: 1.5px solid var(--border-bronze);
   border-radius: 10px;
   padding: 11px;
@@ -378,10 +934,10 @@
   gap: 10px;
   padding: 7px 9px;
   border-radius: 8px;
-  background: rgba(14, 11, 8, 0.7);
-  border: 1px solid rgba(182, 131, 60, 0.2);
+  background: rgba(14, 11, 8, 0.74);
+  border: 1px solid rgba(182, 131, 60, 0.22);
   cursor: pointer;
-  transition: all 0.13s ease;
+  transition: all 0.12s ease;
   text-align: left;
   color: var(--text-parchment);
   width: 100%;
@@ -390,7 +946,7 @@
 .recipe-row:hover,
 .recipe-row.active-recipe {
   border-color: var(--gold);
-  background: rgba(74, 54, 28, 0.42);
+  background: rgba(82, 59, 30, 0.46);
 }
 
 .recipe-row.craftable-row {
@@ -419,8 +975,8 @@
   grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
   gap: 7px;
   padding: 10px;
-  background: rgba(9, 7, 5, 0.68);
-  border: 1px solid rgba(182, 131, 60, 0.28);
+  background: rgba(9, 7, 5, 0.74);
+  border: 1.5px solid rgba(182, 131, 60, 0.3);
   border-radius: 10px;
   max-height: 410px;
   overflow-y: auto;
@@ -436,7 +992,7 @@
 }
 
 .inspector-panel {
-  background: linear-gradient(180deg, #2b2219 0%, #16110c 100%);
+  background: linear-gradient(180deg, #292119 0%, #14100c 100%);
   border: 1.5px solid var(--border-bronze);
   border-radius: 10px;
   padding: 14px;
@@ -462,18 +1018,17 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.72);
 }
 
 .price-chart-box {
-  background: rgba(8, 6, 4, 0.72);
-  border: 1px solid rgba(182, 131, 60, 0.22);
+  background: rgba(8, 6, 4, 0.76);
+  border: 1px solid rgba(182, 131, 60, 0.24);
   border-radius: 8px;
   padding: 8px 10px;
 }
 
-/* ==========================================================================
-   Hero Paper-Doll & Grid Inventory Layout
-   ========================================================================== */
+/* Legacy compat classes */
 .paperdoll-split {
   display: grid;
   grid-template-columns: 1fr 1.15fr;
@@ -488,7 +1043,7 @@
 }
 
 .equip-slot-card {
-  background: rgba(11, 9, 7, 0.72);
+  background: rgba(11, 9, 7, 0.78);
   border: 1.5px solid var(--border-bronze);
   border-radius: 8px;
   padding: 8px 6px;
@@ -499,31 +1054,19 @@
   gap: 4px;
 }
 
-.equip-slot-card small {
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-}
-
-.equip-slot-card strong {
-  font-size: 11px;
-  color: var(--text-parchment);
-  line-height: 1.2;
-}
-
 /* Shared Sections, Cards & Chips */
 .section-heading {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 11.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--bronze-light);
-  padding: 3px 2px 4px;
-  border-bottom: 1px solid rgba(182, 131, 60, 0.24);
+  padding: 3px 2px 5px;
+  border-bottom: 1px solid rgba(205, 158, 86, 0.28);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 
 .card {
@@ -537,11 +1080,17 @@
   gap: 10px;
   flex-wrap: wrap;
   box-shadow: var(--shadow-card);
+  transition: border-color 0.14s ease;
+}
+
+.card:hover {
+  border-color: rgba(210, 162, 88, 0.42);
 }
 
 .card.highlight-card {
-  border-color: var(--border-bronze);
-  background: linear-gradient(135deg, rgba(72, 54, 34, 0.5), rgba(24, 19, 14, 0.94));
+  border-color: var(--border-bronze-strong);
+  background: linear-gradient(135deg, rgba(84, 62, 36, 0.55), rgba(22, 18, 13, 0.95));
+  box-shadow: var(--shadow-card), 0 0 14px rgba(247, 204, 94, 0.15);
 }
 
 .card-info {
@@ -556,13 +1105,13 @@
   width: 48px;
   height: 48px;
   border-radius: 8px;
-  background: radial-gradient(circle at 50% 35%, #30261c, #14100c);
+  background: var(--surface-slot);
   border: 1.5px solid var(--border-bronze);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.72);
 }
 
 .card-title {
@@ -608,29 +1157,30 @@
   font-size: 11px;
   padding: 2px 7px;
   border-radius: 5px;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.52);
   border: 1px solid var(--border-subtle);
   color: var(--text-warm);
 }
 
 .mat-chip.ok {
-  border-color: rgba(86, 194, 134, 0.48);
-  color: #8ee4b5;
+  border-color: rgba(86, 207, 140, 0.52);
+  color: #8ee8b8;
 }
 
 .mat-chip.missing {
-  border-color: rgba(239, 83, 71, 0.48);
-  color: #ffa199;
+  border-color: rgba(242, 92, 80, 0.52);
+  color: #ffa59e;
 }
 
 .stat-panel {
-  background: linear-gradient(180deg, #272018 0%, #15110c 100%);
+  background: linear-gradient(180deg, #251e17 0%, #14100c 100%);
   border: 1.5px solid var(--border-bronze);
   border-radius: 10px;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.65);
 }
 
 .stat-line {
@@ -676,9 +1226,9 @@
 .map-node {
   position: absolute;
   transform: translate(-50%, -50%);
-  background: rgba(20, 16, 12, 0.94);
+  background: linear-gradient(180deg, rgba(36, 28, 21, 0.96), rgba(16, 13, 10, 0.96));
   border: 1.5px solid var(--bronze-mid);
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 5px 10px;
   font-size: 11px;
   color: var(--text-parchment);
@@ -686,12 +1236,12 @@
   align-items: center;
   gap: 5px;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
 
 .map-node:hover {
-  transform: translate(-50%, -50%) scale(1.06);
+  transform: translate(-50%, -50%) scale(1.07);
   border-color: var(--gold);
 }
 
@@ -706,7 +1256,7 @@
   width: min(400px, 92vw);
   background: var(--surface-panel);
   border: 2px solid var(--bronze-light);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 20px;
   text-align: center;
   display: flex;
@@ -735,7 +1285,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(56, 161, 105, 0.65);
+  background: rgba(56, 161, 105, 0.68);
   border-left: 2px solid #7ee2aa;
   border-right: 2px solid #7ee2aa;
 }
@@ -793,12 +1343,17 @@
   min-height: 32px;
 }
 
-/* Mobile Responsive Stacking for Split Game Panels */
-@media (max-width: 720px) {
+/* Mobile Responsive Stacking */
+@media (max-width: 760px) {
+  .mu-layout,
   .workbench-split,
   .market-split,
   .paperdoll-split {
     grid-template-columns: 1fr;
+  }
+
+  .mu-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
   .recipe-book-panel,

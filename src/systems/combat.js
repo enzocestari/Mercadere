@@ -50,11 +50,19 @@ export class CombatSystem {
         attackRange: def.attackRange,
         attackCooldown: def.attackCooldown,
         attackTimer: 0.4,
+        windupTimer: 0,
+        windupDuration: 0,
+        attackAnimTimer: 0,
+        telegraphX: safe.x,
+        telegraphY: safe.y,
+        telegraphRadius: 32,
+        telegraphKind: 'melee',
         hitFlash: 0,
         walkCycle: Math.random() * 6,
         patrolAngle: Math.random() * Math.PI * 2,
         patrolTimer: 1.5 + Math.random() * 2,
         dead: false,
+        deathAnim: 0,
         respawnTimer: 0
       });
     });
@@ -69,40 +77,60 @@ export class CombatSystem {
     const p = world.player;
     const tc = world.island.townCenter || { x: 800, y: 520 };
     const playerInTown = Math.hypot(p.x - tc.x, p.y - tc.y) < CONFIG.WORLD.TOWN_SAFE_RADIUS;
+    const kbFriction = Math.exp(-11 * dt);
 
-    // Actualizar enemigos
-    for (const en of this.enemies) {
+    // 1. Actualizar enemigos
+    for (let i = 0; i < this.enemies.length; i++) {
+      const en = this.enemies[i];
       if (en.hitFlash > 0) en.hitFlash = Math.max(0, en.hitFlash - dt);
       if (en.attackTimer > 0) en.attackTimer = Math.max(0, en.attackTimer - dt);
+      if (en.attackAnimTimer > 0) en.attackAnimTimer = Math.max(0, en.attackAnimTimer - dt);
 
       if (en.dead) {
+        if (en.deathAnim > 0) en.deathAnim = Math.max(0, en.deathAnim - dt);
         en.respawnTimer -= dt;
         if (en.respawnTimer <= 0) {
           en.dead = false;
+          en.deathAnim = 0;
           en.hp = en.maxHp;
           en.x = en.homeX;
           en.y = en.homeY;
           en.vx = 0;
           en.vy = 0;
+          en.windupTimer = 0;
+          en.attackAnimTimer = 0;
+          en.attackTimer = 0.5;
         }
         continue;
       }
 
-      // Knockback decay
-      if (Math.hypot(en.vx, en.vy) > 5) {
+      // Knockback / embestida física con decaimiento independiente de FPS
+      if (Math.abs(en.vx) > 4 || Math.abs(en.vy) > 4) {
         const kx = en.x + en.vx * dt;
         const ky = en.y + en.vy * dt;
         if (!world.collidesPoint(kx, ky, true)) {
           en.x = kx;
           en.y = ky;
         }
-        en.vx *= 0.84;
-        en.vy *= 0.84;
+        en.vx *= kbFriction;
+        en.vy *= kbFriction;
+      } else {
+        en.vx = 0;
+        en.vy = 0;
+      }
+
+      // Fase de carga del ataque (Telegraph activo)
+      if (en.windupTimer > 0) {
+        en.windupTimer -= dt;
+        if (en.windupTimer <= 0) {
+          en.windupTimer = 0;
+          this.resolveEnemyAttack(en, world);
+        }
+        continue;
       }
 
       const distToPlayer = Math.hypot(p.x - en.x, p.y - en.y);
       const distFromHome = Math.hypot(en.x - en.homeX, en.y - en.homeY);
-
       const shouldAggro = !playerInTown && distToPlayer < CONFIG.COMBAT.AGGRO_RANGE && distFromHome < CONFIG.COMBAT.LEASH_RANGE;
 
       if (shouldAggro) {
@@ -110,8 +138,26 @@ export class CombatSystem {
         if (Math.cos(en.angle) !== 0) en.facing = Math.cos(en.angle) >= 0 ? 1 : -1;
 
         if (distToPlayer > en.attackRange) {
-          const nx = en.x + Math.cos(en.angle) * en.speed * dt;
-          const ny = en.y + Math.sin(en.angle) * en.speed * dt;
+          // Movimiento hacia el jugador + ligera separación de otros enemigos
+          let mx = Math.cos(en.angle);
+          let my = Math.sin(en.angle);
+          for (let j = 0; j < this.enemies.length; j++) {
+            if (i === j) continue;
+            const other = this.enemies[j];
+            if (other.dead) continue;
+            const dx = en.x - other.x;
+            const dy = en.y - other.y;
+            const minDist = en.radius + other.radius + 8;
+            const d = Math.hypot(dx, dy);
+            if (d > 0.1 && d < minDist) {
+              const push = ((minDist - d) / minDist) * 1.15;
+              mx += (dx / d) * push;
+              my += (dy / d) * push;
+            }
+          }
+          const mag = Math.hypot(mx, my) || 1;
+          const nx = en.x + (mx / mag) * en.speed * dt;
+          const ny = en.y + (my / mag) * en.speed * dt;
           const nextInTown = Math.hypot(nx - tc.x, ny - tc.y) < CONFIG.WORLD.TOWN_SAFE_RADIUS - 20;
           if (!nextInTown && !world.collidesPoint(nx, ny, true)) {
             en.x = nx;
@@ -119,8 +165,7 @@ export class CombatSystem {
             en.walkCycle += dt * 1.4;
           }
         } else if (en.attackTimer <= 0) {
-          en.attackTimer = en.attackCooldown;
-          this.damagePlayer(en, world);
+          this.startEnemyWindup(en, p);
         }
       } else {
         // Volver a casa o patrullar suavemente
@@ -150,7 +195,7 @@ export class CombatSystem {
       }
     }
 
-    // Atalayas defensivas disparan flechas automáticamente
+    // 2. Atalayas defensivas disparan flechas automáticamente
     const constructions = getIslandConstructions(world.island.id);
     for (const c of constructions) {
       if (c.type !== 'watchtower') continue;
@@ -175,7 +220,7 @@ export class CombatSystem {
       }
     }
 
-    // Actualizar proyectiles de atalayas
+    // 3. Actualizar proyectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.x += pr.vx * dt;
@@ -186,7 +231,7 @@ export class CombatSystem {
       for (const en of this.enemies) {
         if (en.dead) continue;
         if (Math.hypot(en.x - pr.x, en.y - 12 - pr.y) < en.radius + 10) {
-          this.damageEnemy(en, pr.damage, false, pr.angle, world);
+          this.damageEnemy(en, pr.damage, false, pr.angle, world, false);
           hit = true;
           break;
         }
@@ -194,6 +239,79 @@ export class CombatSystem {
       if (hit || pr.life <= 0) {
         this.projectiles.splice(i, 1);
       }
+    }
+  }
+
+  startEnemyWindup(en, player) {
+    en.angle = Math.atan2(player.y - en.y, player.x - en.x);
+    if (Math.cos(en.angle) !== 0) en.facing = Math.cos(en.angle) >= 0 ? 1 : -1;
+
+    if (en.type === 'obsidian_golem') {
+      en.telegraphKind = 'slam';
+      en.windupDuration = 0.72;
+      en.telegraphX = player.x;
+      en.telegraphY = player.y;
+      en.telegraphRadius = 64;
+    } else if (en.type === 'wild_boar') {
+      en.telegraphKind = 'charge';
+      en.windupDuration = 0.42;
+      en.telegraphX = en.x + Math.cos(en.angle) * 34;
+      en.telegraphY = en.y + Math.sin(en.angle) * 34;
+      en.telegraphRadius = 32;
+    } else {
+      en.telegraphKind = 'melee';
+      en.windupDuration = 0.44;
+      en.telegraphX = en.x + Math.cos(en.angle) * 26;
+      en.telegraphY = en.y + Math.sin(en.angle) * 26;
+      en.telegraphRadius = 32;
+    }
+    en.windupTimer = en.windupDuration;
+  }
+
+  resolveEnemyAttack(en, world) {
+    const p = world.player;
+    en.attackTimer = en.attackCooldown;
+    en.attackAnimTimer = 0.24;
+
+    if (en.telegraphKind === 'slam') {
+      // Golpe sísmico del Coloso
+      world.addSlashEffect(en.telegraphX, en.telegraphY, 0, en.telegraphRadius, '#f97316', 'shockwave');
+      world.spawnParticles(en.telegraphX, en.telegraphY - 4, '#f97316', 12, 'circle');
+      world.spawnParticles(en.telegraphX, en.telegraphY - 4, '#3f3848', 10, 'shard');
+      world.renderer.triggerShake(7);
+
+      const dist = Math.hypot(p.x - en.telegraphX, p.y - en.telegraphY);
+      if (dist <= en.telegraphRadius + 10) {
+        this.damagePlayer(en, world, 1.12, 230);
+      } else {
+        world.addFloatingText(p.x, p.y - 46, '¡Esquivado!', '#67e8f9');
+      }
+      return;
+    }
+
+    if (en.telegraphKind === 'charge') {
+      en.vx = Math.cos(en.angle) * 250;
+      en.vy = Math.sin(en.angle) * 250;
+      world.spawnParticles(en.x, en.y, '#c7b290', 7, 'circle');
+
+      const distZone = Math.hypot(p.x - en.telegraphX, p.y - en.telegraphY);
+      const distBody = Math.hypot(p.x - en.x, p.y - en.y);
+      if (distZone <= en.telegraphRadius + 10 || distBody <= en.radius + 20) {
+        this.damagePlayer(en, world, 1.0, 175);
+      } else {
+        world.addFloatingText(p.x, p.y - 46, '¡Esquivado!', '#67e8f9');
+      }
+      return;
+    }
+
+    // Ataque cuerpo a cuerpo con lanza/arma
+    world.addSlashEffect(en.x, en.y - 16, en.angle, en.attackRange, '#ef5347', 'enemy_arc');
+    const distZone = Math.hypot(p.x - en.telegraphX, p.y - en.telegraphY);
+    const distEnemy = Math.hypot(p.x - en.x, p.y - en.y);
+    if (distZone <= en.telegraphRadius + 12 || distEnemy <= en.attackRange + 6) {
+      this.damagePlayer(en, world, 1.0, 130);
+    } else {
+      world.addFloatingText(p.x, p.y - 46, '¡Esquivado!', '#67e8f9');
     }
   }
 
@@ -223,10 +341,11 @@ export class CombatSystem {
     this.meleeCd = CONFIG.PLAYER.MELEE_COOLDOWN;
 
     const stats = getPlayerStats();
-    world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 8, stats.weapon.bladeColor || '#f5c85b', 'arc');
+    world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 6, stats.weapon.bladeColor || '#f5c85b', 'arc');
     audio.playSlash();
 
     let hitAny = false;
+    let landedCrit = false;
     for (const en of this.enemies) {
       if (en.dead) continue;
       const d = Math.hypot(en.x - p.x, en.y - p.y);
@@ -237,13 +356,17 @@ export class CombatSystem {
         if (diff <= 1.25 || d < 36) {
           const isCrit = Math.random() < stats.critChance;
           const raw = stats.atk * (0.9 + Math.random() * 0.22) * (isCrit ? 1.65 : 1);
-          this.damageEnemy(en, raw, isCrit, angToEn, world);
+          this.damageEnemy(en, raw, isCrit, angToEn, world, true);
           hitAny = true;
+          if (isCrit) landedCrit = true;
         }
       }
     }
 
-    if (hitAny) world.renderer.triggerShake(4.5);
+    if (hitAny) {
+      world.renderer.triggerShake(landedCrit ? 6 : 4.2);
+      world.triggerHitStop(landedCrit ? 0.04 : 0.018);
+    }
     return true;
   }
 
@@ -263,10 +386,11 @@ export class CombatSystem {
     p.swingType = 'whirlwind';
 
     world.addSlashEffect(p.x, p.y - 12, 0, CONFIG.PLAYER.WHIRLWIND_RANGE, '#f5c85b', 'whirlwind');
-    world.spawnParticles(p.x, p.y - 10, '#f5c85b', 18);
+    world.spawnParticles(p.x, p.y - 10, '#f5c85b', 16, 'circle');
     world.renderer.triggerShake(6.5);
     audio.playWhirlwind();
 
+    let hitAny = false;
     for (const en of this.enemies) {
       if (en.dead) continue;
       const d = Math.hypot(en.x - p.x, en.y - p.y);
@@ -274,23 +398,36 @@ export class CombatSystem {
         const ang = Math.atan2(en.y - p.y, en.x - p.x);
         const isCrit = Math.random() < stats.critChance + 0.1;
         const dmg = stats.atk * 1.65 * (isCrit ? 1.5 : 1);
-        this.damageEnemy(en, dmg, isCrit, ang, world);
+        this.damageEnemy(en, dmg, isCrit, ang, world, true);
+        hitAny = true;
       }
     }
+    if (hitAny) world.triggerHitStop(0.035);
 
     bus.emit('state_changed');
     return true;
   }
 
-  damageEnemy(en, rawDamage, isCrit, knockAngle, world) {
+  damageEnemy(en, rawDamage, isCrit, knockAngle, world, canStagger = true) {
+    const def = GameData.enemies[en.type];
     const finalDmg = Math.max(2, Math.round(rawDamage - en.def * 0.55));
     en.hp -= finalDmg;
     en.hitFlash = 0.16;
-    en.vx = Math.cos(knockAngle) * (isCrit ? 240 : 155);
-    en.vy = Math.sin(knockAngle) * (isCrit ? 240 : 155);
+
+    // Empuje reducido en élites (Coloso más pesado)
+    const kbMult = def?.isElite ? 0.42 : 1.0;
+    const kbPower = (isCrit ? 245 : 160) * kbMult;
+    en.vx = Math.cos(knockAngle) * kbPower;
+    en.vy = Math.sin(knockAngle) * kbPower;
+
+    // Los críticos retrasan levemente el ataque de enemigos comunes
+    if (canStagger && isCrit && en.windupTimer > 0 && !def?.isElite) {
+      en.windupTimer = Math.min(en.windupDuration, en.windupTimer + 0.14);
+    }
 
     audio.playHit(isCrit);
-    world.spawnParticles(en.x, en.y - 16, isCrit ? '#f5c85b' : '#ef5347', isCrit ? 12 : 7);
+    const hitColor = en.type === 'obsidian_golem' ? '#fb923c' : isCrit ? '#f5c85b' : '#ef5347';
+    world.spawnParticles(en.x, en.y - 16, hitColor, isCrit ? 11 : 6, isCrit ? 'shard' : 'circle');
     world.addFloatingText(
       en.x + (Math.random() - 0.5) * 14,
       en.y - 38,
@@ -300,6 +437,9 @@ export class CombatSystem {
 
     if (en.hp <= 0) {
       en.dead = true;
+      en.deathAnim = 0.42;
+      en.windupTimer = 0;
+      en.attackAnimTimer = 0;
       en.respawnTimer = CONFIG.COMBAT.ENEMY_RESPAWN_SEC;
       this.onEnemyDefeated(en, world);
     }
@@ -311,7 +451,9 @@ export class CombatSystem {
 
     const goldDrop = def.goldMin + Math.floor(Math.random() * (def.goldMax - def.goldMin + 1));
     state.gold += goldDrop;
-    world.spawnParticles(en.x, en.y - 10, '#f5c85b', 16);
+
+    world.spawnDeathBurst(en);
+    world.renderer.triggerShake(def?.isElite ? 8 : 4.5);
     world.addFloatingText(en.x, en.y - 52, `+${goldDrop} Oro  +${def.xpReward} XP`, '#f5c85b');
 
     let dropOffset = 0;
@@ -333,23 +475,35 @@ export class CombatSystem {
     if (leveled) bus.emit('level_up', { level: state.level });
   }
 
-  damagePlayer(en, world) {
+  damagePlayer(en, world, mult = 1, knockForce = 135) {
+    const p = world.player;
+    if (p.invulnTimer > 0) return;
+
     const stats = getPlayerStats();
-    const dmg = Math.max(1, Math.round(en.atk * (0.88 + Math.random() * 0.24) - stats.def * 0.7));
+    const dmg = Math.max(1, Math.round(en.atk * mult * (0.88 + Math.random() * 0.24) - stats.def * 0.7));
     state.hp = Math.max(0, state.hp - dmg);
-    world.player.hitFlash = 0.22;
-    world.renderer.triggerShake(5);
+    p.hitFlash = 0.22;
+    p.invulnTimer = 0.24;
+
+    // Micro-empuje físico al héroe
+    const kbAng = Math.atan2(p.y - en.y, p.x - en.x);
+    p.vx = Math.cos(kbAng) * knockForce;
+    p.vy = Math.sin(kbAng) * knockForce;
+
+    world.renderer.triggerShake(5.5);
     audio.playHurt();
-    world.spawnParticles(world.player.x, world.player.y - 18, '#d4382c', 8);
-    world.addFloatingText(world.player.x, world.player.y - 46, `-${dmg} HP`, '#ff7b72');
+    world.spawnParticles(p.x, p.y - 18, '#d4382c', 8, 'circle');
+    world.addFloatingText(p.x, p.y - 46, `-${dmg} HP`, '#ff7b72');
 
     if (state.hp <= 0) {
       const fee = Math.min(30, Math.floor(state.gold * 0.1));
       state.gold = Math.max(0, state.gold - fee);
       state.hp = Math.round(stats.maxHp * 0.75);
       state.energy = stats.maxEnergy;
-      world.player.x = world.island.spawn.x;
-      world.player.y = world.island.spawn.y;
+      p.x = world.island.spawn.x;
+      p.y = world.island.spawn.y;
+      p.vx = 0;
+      p.vy = 0;
       world.clearMoveTarget();
       bus.emit('toast', `🛡️ Rescatado en el Ágora (${fee > 0 ? `-${fee} oro por curación` : 'sin costo'}).`);
     }

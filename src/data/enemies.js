@@ -18,7 +18,14 @@ export const ENEMIES_DATA = {
       { id: 'colmillo_jabali', chance: 0.55 },
       { id: 'hierba_olimpo', chance: 0.30 }
     ],
-    colors: { body: '#5a3d2b', mane: '#382317', tusk: '#f4ead5' }
+    colors: {
+      body: '#63422e',
+      bodyLight: '#875c42',
+      bodyDark: '#3f271a',
+      mane: '#2b1a12',
+      tusk: '#f7eedb',
+      eye: '#ff3b30'
+    }
   },
   satyr_raider: {
     id: 'satyr_raider',
@@ -39,7 +46,14 @@ export const ENEMIES_DATA = {
       { id: 'resina_ambar', chance: 0.35 },
       { id: 'pocion_ambrosia', chance: 0.25 }
     ],
-    colors: { body: '#7c4b34', fur: '#4a2b1d', armor: '#b6833c' }
+    colors: {
+      body: '#8a543b',
+      bodyLight: '#ad6d4e',
+      fur: '#46281a',
+      armor: '#c28b3e',
+      horn: '#dfd2ba',
+      eye: '#fbbf24'
+    }
   },
   skeleton_hoplite: {
     id: 'skeleton_hoplite',
@@ -60,12 +74,20 @@ export const ENEMIES_DATA = {
       { id: 'hierro', chance: 0.42 },
       { id: 'plata', chance: 0.38 }
     ],
-    colors: { bone: '#e6dec8', shield: '#b88337', crest: '#9f231e' }
+    colors: {
+      bone: '#eae2ce',
+      boneShadow: '#b8ae97',
+      shield: '#b88337',
+      shieldRim: '#e8c47a',
+      crest: '#a8221e',
+      soul: '#38bdf8'
+    }
   },
   obsidian_golem: {
     id: 'obsidian_golem',
     name: 'Coloso de Obsidiana',
     tier: 4,
+    isElite: true,
     maxHp: 215,
     atk: 30,
     def: 11,
@@ -82,6 +104,13 @@ export const ENEMIES_DATA = {
       { id: 'oro_mineral', chance: 0.50 },
       { id: 'mitril', chance: 0.35 }
     ],
-    colors: { rock: '#2c2930', glow: '#f97316', highlight: '#524b59' }
+    colors: {
+      rock: '#242029',
+      rockDark: '#141118',
+      highlight: '#4d4559',
+      edge: '#786d8a',
+      glow: '#f97316',
+      core: '#fde047'
+    }
   }
 };

@@ -6,6 +6,7 @@ import {
   consumeMaterials,
   getIslandConstructions,
   addItem,
+  recordGathered,
   addXP,
   saveGame
 } from '../core/state.js';
@@ -65,6 +66,7 @@ export class BuildingSystem {
     const isl = world.island;
     const hw = def.w / 2;
     const hh = def.h / 2;
+    const radius = Math.max(hw, hh);
 
     const corners = [
       [cx - hw, cy - hh],
@@ -85,6 +87,11 @@ export class BuildingSystem {
       cy - hh - margin < ry + rh
     );
 
+    // Proteger punto de aparición / rescate del Ágora
+    if (!def.isFarmPlot && isl.spawn && Math.hypot(cx - isl.spawn.x, cy - isl.spawn.y) < radius + 54) {
+      return { valid: false, reason: 'Zona de paso del Ágora' };
+    }
+
     // Edificios base de la isla
     for (const b of isl.buildings) {
       if (overlapsRect(b.x, b.y, b.w, b.h, 16)) {
@@ -92,17 +99,31 @@ export class BuildingSystem {
       }
     }
 
+    // NPCs de la isla
+    for (const npc of isl.npcs || []) {
+      if (Math.hypot(cx - npc.x, cy - npc.y) < radius + 34) {
+        return { valid: false, reason: `Muy cerca de ${npc.name}` };
+      }
+    }
+
     // Ruinas decorativas
     for (const r of isl.ruins || []) {
-      if (Math.hypot(cx - r.x, cy - r.y) < Math.max(hw, hh) + 52) {
+      if (Math.hypot(cx - r.x, cy - r.y) < radius + 52) {
         return { valid: false, reason: 'Sobre ruinas antiguas' };
       }
     }
 
     // Parcelas base
     for (const plot of isl.farmPlots) {
-      if (Math.hypot(cx - plot.x, cy - plot.y) < Math.max(hw, hh) + 28) {
+      if (Math.hypot(cx - plot.x, cy - plot.y) < radius + 28) {
         return { valid: false, reason: 'Sobre parcelas agrícolas' };
+      }
+    }
+
+    // Zonas de pesca
+    for (const spot of isl.resources?.fish || []) {
+      if (Math.hypot(cx - spot.x, cy - spot.y) < radius + 42) {
+        return { valid: false, reason: 'Sobre zona de pesca' };
       }
     }
 
@@ -119,13 +140,13 @@ export class BuildingSystem {
     // Nodos de recursos activos
     for (const n of world.nodes) {
       if (n.depleted) continue;
-      if (Math.hypot(cx - n.x, cy - n.y) < Math.max(hw, hh) + 24) {
+      if (Math.hypot(cx - n.x, cy - n.y) < radius + 24) {
         return { valid: false, reason: 'Hay un árbol o roca en medio' };
       }
     }
 
     // Jugador (evitar encerrarse en edificios sólidos)
-    if (!def.isFarmPlot && Math.hypot(cx - world.player.x, cy - world.player.y) < Math.max(hw, hh) + 12) {
+    if (!def.isFarmPlot && Math.hypot(cx - world.player.x, cy - world.player.y) < radius + 12) {
       return { valid: false, reason: 'Aléjate un paso para construir' };
     }
 
@@ -170,8 +191,8 @@ export class BuildingSystem {
 
     audio.playBuild();
     world.renderer.triggerShake(7);
-    world.spawnParticles(entry.x, entry.y, '#e5be75', 22);
-    world.spawnParticles(entry.x, entry.y - 12, '#d9cbb3', 14);
+    world.spawnParticles(entry.x, entry.y, '#e5be75', 20, 'shard');
+    world.spawnParticles(entry.x, entry.y - 12, '#d9cbb3', 12, 'circle');
     world.addFloatingText(entry.x, entry.y - 46, `🏛️ ¡Obra lista: ${def.name}!`, '#f5c85b');
 
     this.cancelBuildMode();
@@ -186,7 +207,7 @@ export class BuildingSystem {
     const nextLv = (construction.level || 1) + 1;
     return {
       gold: Math.round(def.goldCost * nextLv * 0.9),
-      materials: def.materials.map((m) => ({ id: m.id, qty: Math.ceil(m.qty * nextLv * 0.75) }))
+      materials: (def.materials || []).map((m) => ({ id: m.id, qty: Math.ceil(m.qty * nextLv * 0.75) }))
     };
   }
 
@@ -206,9 +227,12 @@ export class BuildingSystem {
     state.gold -= cost.gold;
     consumeMaterials(cost.materials);
     c.level = (c.level || 1) + 1;
+
+    const leveled = addXP(30 * c.level);
     audio.playUpgrade();
     saveGame();
     bus.emit('state_changed');
+    if (leveled) bus.emit('level_up', { level: state.level });
     return { ok: true, name: def.name, level: c.level };
   }
 
@@ -218,42 +242,86 @@ export class BuildingSystem {
     if (idx === -1) return false;
     const [removed] = list.splice(idx, 1);
     const def = GameData.buildingMap[removed.type];
+
+    let refundGold = 0;
+    let liquidatedGold = 0;
+
     if (def) {
-      state.gold += Math.round(def.goldCost * 0.5);
-      for (const m of def.materials) {
-        addItem(m.id, Math.max(1, Math.floor(m.qty * 0.5)));
+      refundGold = Math.round(def.goldCost * 0.5);
+      state.gold += refundGold;
+      for (const m of def.materials || []) {
+        const refundQty = Math.max(1, Math.floor(m.qty * 0.5));
+        const added = addItem(m.id, refundQty);
+        const overflow = refundQty - added;
+        if (overflow > 0) {
+          const item = GameData.itemMap[m.id];
+          liquidatedGold += Math.round((item?.basePrice || 4) * 0.5 * overflow);
+        }
+      }
+      if (liquidatedGold > 0) {
+        state.gold += liquidatedGold;
       }
     }
+
     if (state.farms[islandId]?.[`c_${uid}`]) {
       delete state.farms[islandId][`c_${uid}`];
     }
+
     audio.playChop();
     saveGame();
     bus.emit('state_changed');
+
+    if (liquidatedGold > 0) {
+      bus.emit('toast', `Demolido: +${refundGold + liquidatedGold} oro (materiales sobrantes liquidados).`);
+    }
     return true;
   }
 
   collectProduction(world, construction) {
-    if (!construction.storedLoot) return 0;
+    const lootEntries = Object.entries(construction.storedLoot || {}).filter(([, qty]) => qty > 0);
+    if (lootEntries.length === 0) {
+      world.addFloatingText(construction.x, construction.y - 36, 'Sin producción aún (avanza día)', '#cbd5e1');
+      return 0;
+    }
+
     let totalAdded = 0;
-    for (const [itemId, qty] of Object.entries(construction.storedLoot)) {
-      if (qty <= 0) continue;
+    let lineIndex = 0;
+    let hadOverflow = false;
+
+    for (const [itemId, qty] of lootEntries) {
       const added = addItem(itemId, qty);
       if (added > 0) {
         construction.storedLoot[itemId] -= added;
         if (construction.storedLoot[itemId] <= 0) delete construction.storedLoot[itemId];
+        recordGathered(itemId, added);
         const item = GameData.itemMap[itemId];
-        world.addFloatingText(construction.x, construction.y - 42 - totalAdded * 14, `+${added} ${item.name}`, '#56c286');
+        world.addFloatingText(
+          construction.x,
+          construction.y - 44 - lineIndex * 18,
+          `+${added} ${item ? item.name : itemId}`,
+          '#56c286'
+        );
+        lineIndex++;
         totalAdded += added;
       }
+      if (added < qty) hadOverflow = true;
     }
+
     if (totalAdded > 0) {
       audio.playCoin();
+      world.spawnParticles(construction.x, construction.y - 16, '#56c286', 8, 'circle');
+      const leveled = addXP(totalAdded * 2);
+      if (hadOverflow) {
+        world.addFloatingText(construction.x, construction.y - 44 - lineIndex * 18, '¡Bodega llena! Queda resto', '#f5c85b');
+      }
       saveGame();
       bus.emit('state_changed');
+      if (leveled) bus.emit('level_up', { level: state.level });
     } else {
-      world.addFloatingText(construction.x, construction.y - 36, 'Sin producción aún (avanza día)', '#cbd5e1');
+      audio.playError();
+      world.addFloatingText(construction.x, construction.y - 38, '¡Bodega llena!', '#ff7b72');
     }
+
     return totalAdded;
   }
 }
