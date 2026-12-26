@@ -48,13 +48,13 @@ export function createInitialState() {
       trade: 1
     },
     equipment: {
-      weapon: 'espada_bronce',
+      weapon: 'none',
       armor: 'tunica_viajero',
       amulet: 'none',
-      activeHand: 'weapon'
+      activeHand: 'none'
     },
     weaponGems: {},
-    unlockedWeapons: ['espada_bronce'],
+    unlockedWeapons: [],
     unlockedArmors: ['tunica_viajero'],
     unlockedAmulets: ['none'],
     currentIslandId: 'isla_verde',
@@ -74,7 +74,7 @@ export function createInitialState() {
       hammer: 0
     },
     gearLevels: {
-      weapon: { espada_bronce: 1 },
+      weapon: {},
       armor: { tunica_viajero: 1 }
     },
     discoveredRecipes: [],
@@ -112,7 +112,7 @@ function hydrateState(parsed) {
     attributes: { ...base.attributes, ...(parsed.attributes || {}) },
     equipment: { ...base.equipment, ...(parsed.equipment || {}) },
     weaponGems: { ...(parsed.weaponGems || {}) },
-    unlockedWeapons: Array.isArray(parsed.unlockedWeapons) && parsed.unlockedWeapons.length > 0
+    unlockedWeapons: Array.isArray(parsed.unlockedWeapons)
       ? parsed.unlockedWeapons
       : base.unlockedWeapons,
     unlockedArmors: Array.isArray(parsed.unlockedArmors) && parsed.unlockedArmors.length > 0
@@ -155,7 +155,10 @@ function hydrateState(parsed) {
       if (!c.upgradeProgress) c.upgradeProgress = { gold: 0, mats: {} };
     }
   }
-  if (!GameData.weapons[merged.equipment.weapon]) merged.equipment.weapon = 'espada_bronce';
+  if (!GameData.weapons[merged.equipment.weapon]) merged.equipment.weapon = 'none';
+  if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
+    merged.equipment.activeHand = 'none';
+  }
   if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'tunica_viajero';
   if (!GameData.amulets[merged.equipment.amulet]) merged.equipment.amulet = 'none';
   if (!GameData.islandMap[merged.currentIslandId]) merged.currentIslandId = 'isla_verde';
@@ -216,13 +219,16 @@ export function getGearUpgradeLevel(kind, id) {
 }
 
 export function getPlayerStats() {
-  const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.espada_bronce;
+  const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.none;
   const armor = GameData.armors[state.equipment.armor] || GameData.armors.tunica_viajero;
   const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
-  const weaponUpgradeLv = getGearUpgradeLevel('weapon', weapon.id);
+  const hasWeaponEquipped = Boolean(
+    weapon && weapon.id !== 'none' && state.equipment.activeHand === 'weapon'
+  );
+  const weaponUpgradeLv = weapon.id === 'none' ? 1 : getGearUpgradeLevel('weapon', weapon.id);
   const armorUpgradeLv = getGearUpgradeLevel('armor', armor.id);
-  const weaponRefinePlus = Math.max(0, weaponUpgradeLv - 1);
-  const weaponGemId = state.weaponGems?.[weapon.id] || null;
+  const weaponRefinePlus = weapon.id === 'none' ? 0 : Math.max(0, weaponUpgradeLv - 1);
+  const weaponGemId = weapon.id === 'none' ? null : (state.weaponGems?.[weapon.id] || null);
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
@@ -243,14 +249,15 @@ export function getPlayerStats() {
     (trade - 1) * 12 +
     refugeBonuses.bonusEnergy;
 
-  const atk =
-    CONFIG.PLAYER.BASE_ATK +
-    (state.level - 1) * 2 +
-    (str - 1) * 4 +
-    (weapon.atk || 0) +
-    weaponRefinePlus * 5 +
-    (weaponGem?.atk || 0) +
-    (amulet.atk || 0);
+  const atk = hasWeaponEquipped
+    ? CONFIG.PLAYER.BASE_ATK +
+      (state.level - 1) * 2 +
+      (str - 1) * 4 +
+      (weapon.atk || 0) +
+      weaponRefinePlus * 5 +
+      (weaponGem?.atk || 0) +
+      (amulet.atk || 0)
+    : 1;
 
   const def =
     CONFIG.PLAYER.BASE_DEF +
@@ -261,17 +268,19 @@ export function getPlayerStats() {
     (weaponGem?.def || 0) +
     (amulet.def || 0);
 
-  const critChance = Math.min(
-    0.68,
-    (weapon.crit || 0.08) + weaponRefinePlus * 0.02 + (weaponGem?.crit || 0) + (str - 1) * 0.015
-  );
+  const critChance = hasWeaponEquipped
+    ? Math.min(
+        0.68,
+        (weapon.crit || 0.08) + weaponRefinePlus * 0.02 + (weaponGem?.crit || 0) + (str - 1) * 0.015
+      )
+    : 0;
   const tradeBonus =
     1 +
     (trade - 1) * 0.04 +
     (amulet.tradePct || 0) / 100 +
     (weaponGem?.tradePct || 0) / 100 +
     refugeBonuses.sellBonusPct / 100;
-  const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(45, (state.level - 1) * 3);
+  const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(35, (state.level - 1) * 2);
 
   let craftBonusPct = 0;
   for (const c of getAllConstructions()) {
@@ -288,6 +297,7 @@ export function getPlayerStats() {
     tradeBonus,
     speed,
     weapon,
+    hasWeaponEquipped,
     armor,
     amulet,
     weaponUpgradeLv,

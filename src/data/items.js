@@ -82,6 +82,17 @@ export const ITEMS_DATA = {
   ],
 
   weapons: {
+    none: {
+      id: 'none',
+      name: 'Manos Vacías',
+      iconKey: 'hand_craft',
+      rarity: 'common',
+      atk: 0,
+      crit: 0.03,
+      tier: 0,
+      bladeColor: null,
+      desc: 'Sin arma equipada. Golpea enemigos Nv.1 por 1 de daño y recolecta Tier 1 (5 daño).'
+    },
     espada_bronce: {
       id: 'espada_bronce',
       name: 'Gladius de Bronce',

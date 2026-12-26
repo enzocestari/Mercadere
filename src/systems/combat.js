@@ -341,8 +341,13 @@ export class CombatSystem {
     this.meleeCd = CONFIG.PLAYER.MELEE_COOLDOWN;
 
     const stats = getPlayerStats();
-    world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 6, stats.weapon.bladeColor || '#f5c85b', 'arc');
-    audio.playSlash();
+    const isBareHand = !stats.hasWeaponEquipped;
+    if (!isBareHand) {
+      world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 6, stats.weapon.bladeColor || '#f5c85b', 'arc');
+      audio.playSlash();
+    } else {
+      audio.playChop();
+    }
 
     let hitAny = false;
     let landedCrit = false;
@@ -354,23 +359,41 @@ export class CombatSystem {
         let diff = Math.abs(angToEn - angle);
         if (diff > Math.PI) diff = Math.PI * 2 - diff;
         if (diff <= 1.25 || d < 36) {
-          const isCrit = Math.random() < stats.critChance;
-          const raw = stats.atk * (0.9 + Math.random() * 0.22) * (isCrit ? 1.65 : 1);
-          this.damageEnemy(en, raw, isCrit, angToEn, world, true);
-          hitAny = true;
-          if (isCrit) landedCrit = true;
+          const def = GameData.enemies[en.type];
+          const enemyTier = def?.tier || 1;
+          if (isBareHand) {
+            if (enemyTier > 1) {
+              audio.playError();
+              world.addFloatingText(en.x, en.y - 42, 'Requiere arma', '#ff7b72');
+            } else {
+              this.damageEnemy(en, 1, false, angToEn, world, false, true);
+              hitAny = true;
+            }
+          } else {
+            const isCrit = Math.random() < stats.critChance;
+            const raw = stats.atk * (0.9 + Math.random() * 0.22) * (isCrit ? 1.65 : 1);
+            this.damageEnemy(en, raw, isCrit, angToEn, world, true, false);
+            hitAny = true;
+            if (isCrit) landedCrit = true;
+          }
         }
       }
     }
 
     if (hitAny) {
-      world.renderer.triggerShake(landedCrit ? 6 : 4.2);
+      world.renderer.triggerShake(landedCrit ? 6 : isBareHand ? 2.4 : 4.2);
       world.triggerHitStop(landedCrit ? 0.04 : 0.018);
     }
     return true;
   }
 
   performWhirlwind(world) {
+    const stats = getPlayerStats();
+    if (!stats.hasWeaponEquipped) {
+      audio.playError();
+      world.addFloatingText(world.player.x, world.player.y - 48, 'Equipa un arma primero', '#ff7b72');
+      return false;
+    }
     if (this.whirlwindCd > 0) return false;
     if (state.energy < CONFIG.PLAYER.WHIRLWIND_ENERGY) {
       audio.playError();
@@ -379,7 +402,6 @@ export class CombatSystem {
     }
 
     const p = world.player;
-    const stats = getPlayerStats();
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.WHIRLWIND_ENERGY);
     this.whirlwindCd = CONFIG.PLAYER.WHIRLWIND_COOLDOWN;
     p.swingTimer = 0.36;
@@ -398,7 +420,7 @@ export class CombatSystem {
         const ang = Math.atan2(en.y - p.y, en.x - p.x);
         const isCrit = Math.random() < stats.critChance + 0.1;
         const dmg = stats.atk * 1.65 * (isCrit ? 1.5 : 1);
-        this.damageEnemy(en, dmg, isCrit, ang, world, true);
+        this.damageEnemy(en, dmg, isCrit, ang, world, true, false);
         hitAny = true;
       }
     }
@@ -408,9 +430,9 @@ export class CombatSystem {
     return true;
   }
 
-  damageEnemy(en, rawDamage, isCrit, knockAngle, world, canStagger = true) {
+  damageEnemy(en, rawDamage, isCrit, knockAngle, world, canStagger = true, exactDamage = false) {
     const def = GameData.enemies[en.type];
-    const finalDmg = Math.max(2, Math.round(rawDamage - en.def * 0.55));
+    const finalDmg = exactDamage ? Math.max(1, Math.round(rawDamage)) : Math.max(2, Math.round(rawDamage - en.def * 0.55));
     en.hp -= finalDmg;
     en.hitFlash = 0.16;
 

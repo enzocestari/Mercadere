@@ -320,7 +320,10 @@ class ModelLoaderManager {
         return clip ? mixer.clipAction(clip) : null;
       };
       actions.idle = mapClip(/idle|stand|breath|wait/i, 0);
-      actions.walk = mapClip(/walk|run|jog|move|locomotion/i, gltf.animations.length > 1 ? 1 : 0);
+      actions.walk = mapClip(/walk/i, null) || mapClip(/jog|move|locomotion|run/i, gltf.animations.length > 1 ? 1 : 0);
+      if (actions.walk) {
+        actions.walk.timeScale = 1.12;
+      }
       actions.attack = mapClip(/attack|slash|hit|swing|punch|strike|chop/i, null);
       actions.death = mapClip(/death|die|fall|defeat/i, null);
       if (actions.attack) {

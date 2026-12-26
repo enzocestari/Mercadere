@@ -11,7 +11,7 @@ export const CONFIG = {
   },
 
   PLAYER: {
-    BASE_SPEED: 215,
+    BASE_SPEED: 168,
     BASE_HP: 100,
     BASE_ENERGY: 100,
     BASE_ATK: 12,

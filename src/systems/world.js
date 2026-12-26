@@ -774,19 +774,33 @@ export class WorldSystem {
 
   handleGather(node) {
     if (this.player.swingTimer > 0) return;
+
+    const activeHand = state.equipment?.activeHand || 'none';
+    const hasSwordInHand =
+      activeHand === 'weapon' && state.equipment?.weapon && state.equipment.weapon !== 'none';
+    if (hasSwordInHand) {
+      audio.playError();
+      this.addFloatingText(node.x, node.y - 38, 'La espada solo sirve contra enemigos', '#ff7b72');
+      return;
+    }
+
     if (state.energy < CONFIG.PLAYER.GATHER_ENERGY) return this.noEnergy();
 
     const isTree = node.kind === 'tree';
     const matchingToolKey = isTree ? 'axe' : 'pickaxe';
     const ownedMatchLevel = state.tools[matchingToolKey] || 0;
-    const activeHand = state.equipment?.activeHand || null;
 
     // Daño por golpe según herramienta equipada:
     // Mano vacía o herramienta incorrecta: 5 | Nv.1: 10 | Nv.2 Hierro: 18 | Nv.3 Bronce: 28 | Nv.4 Plata: 40 | Nv.5 Acero: 55 | Nv.6 Mitril: 75
     const TOOL_DAMAGE_TABLE = [5, 10, 18, 28, 40, 55, 75];
-    let effectiveLevel = ownedMatchLevel;
-    if (activeHand && activeHand !== 'weapon') {
-      effectiveLevel = activeHand === matchingToolKey ? ownedMatchLevel : 0;
+    let effectiveLevel = 0;
+    if (activeHand === matchingToolKey) {
+      effectiveLevel = ownedMatchLevel;
+    } else if (activeHand === 'none' && ownedMatchLevel > 0) {
+      // Si tiene la herramienta pero eligió mano vacía, pega a mano (5 daño)
+      effectiveLevel = 0;
+    } else if (!activeHand) {
+      effectiveLevel = ownedMatchLevel;
     }
 
     // Nodos Tier 2+ siguen requiriendo la herramienta correspondiente de ese nivel

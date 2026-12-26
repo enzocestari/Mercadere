@@ -305,6 +305,14 @@ export class CraftingSystem {
   }
 
   equipWeapon(weaponId) {
+    if (weaponId === 'none') {
+      state.equipment.weapon = 'none';
+      if (state.equipment.activeHand === 'weapon') state.equipment.activeHand = 'none';
+      audio.playCraft();
+      saveGame();
+      bus.emit('state_changed');
+      return true;
+    }
     if (!(state.unlockedWeapons || []).includes(weaponId)) return false;
     state.equipment.weapon = weaponId;
     state.equipment.activeHand = 'weapon';
@@ -314,9 +322,14 @@ export class CraftingSystem {
     return true;
   }
 
+  unequipWeapon() {
+    return this.equipWeapon('none');
+  }
+
   setActiveHand(handKey) {
     const allowed = ['weapon', 'axe', 'pickaxe', 'hoe', 'hammer', 'none'];
     if (!allowed.includes(handKey)) return false;
+    if (handKey === 'weapon' && (!state.equipment.weapon || state.equipment.weapon === 'none')) return false;
     if (handKey !== 'weapon' && handKey !== 'none' && (state.tools[handKey] || 0) <= 0) return false;
     state.equipment.activeHand = handKey;
     audio.playCraft();

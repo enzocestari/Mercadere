@@ -473,45 +473,22 @@ export class GameRenderer {
         let heldKind = null;
         let heldTier = 1;
         let heldColor = null;
-        const activeHand = state.equipment?.activeHand || null;
-        const near = world.nearestTarget;
+        const activeHand = state.equipment?.activeHand || 'none';
 
         if (activeHand === 'none') {
           heldKind = null;
-        } else if (p.swingTimer > 0 && p.swingType === 'axe') {
-          if ((state.tools.axe || 0) > 0) {
-            heldKind = 'axe';
-            heldTier = state.tools.axe;
-          }
-        } else if (p.swingTimer > 0 && p.swingType === 'pick') {
-          if ((state.tools.pickaxe || 0) > 0) {
-            heldKind = 'pickaxe';
-            heldTier = state.tools.pickaxe;
-          }
-        } else if (p.swingTimer > 0 && p.swingType === 'hoe') {
-          if ((state.tools.hoe || 0) > 0) {
-            heldKind = 'hoe';
-            heldTier = state.tools.hoe;
-          }
         } else if (building.isBuildMode() && (state.tools.hammer || 0) > 0) {
           heldKind = 'hammer';
           heldTier = state.tools.hammer;
-        } else if (activeHand && activeHand !== 'weapon' && (state.tools[activeHand] || 0) > 0) {
+        } else if (activeHand === 'weapon') {
+          if (state.equipment?.weapon && state.equipment.weapon !== 'none' && stats.weapon) {
+            heldKind = 'sword';
+            heldTier = Math.max(1, stats.weapon.tier || 1);
+            heldColor = stats.weapon.bladeColor || null;
+          }
+        } else if ((state.tools[activeHand] || 0) > 0) {
           heldKind = activeHand;
           heldTier = state.tools[activeHand];
-        } else if (near?.kind === 'tree' && (state.tools.axe || 0) > 0) {
-          heldKind = 'axe';
-          heldTier = state.tools.axe;
-        } else if (near?.kind === 'rock' && (state.tools.pickaxe || 0) > 0) {
-          heldKind = 'pickaxe';
-          heldTier = state.tools.pickaxe;
-        } else if (near?.kind === 'farm' && (state.tools.hoe || 0) > 0) {
-          heldKind = 'hoe';
-          heldTier = state.tools.hoe;
-        } else if (state.equipment?.weapon && state.equipment.weapon !== 'none' && stats.weapon) {
-          heldKind = 'sword';
-          heldTier = Math.max(1, stats.weapon.tier || 1);
-          heldColor = stats.weapon.bladeColor || null;
         }
 
         const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
@@ -767,22 +744,29 @@ export class GameRenderer {
 
     ctx.textAlign = 'center';
 
-    // 0. Placas de edificios de la ciudad
+    const px = world.player.x;
+    const py = world.player.y;
+
+    // 0. Placas de edificios de la ciudad (solo al estar cerca)
     ctx.font = '700 10.5px Inter, system-ui, sans-serif';
     for (const b of isl.buildings || []) {
       const title = b.label || b.name;
       if (!title) continue;
+      const bx = b.x + b.w / 2;
+      const by = b.y + b.h / 2;
+      if (Math.hypot(bx - px, by - py) > 175) continue;
       const yH = b.type === 'dock' ? 24 : 84;
-      const pos = this.projectToScreen(b.x + b.w / 2, yH, b.y + b.h / 2);
+      const pos = this.projectToScreen(bx, yH, by);
       if (!pos || pos.x < -80 || pos.x > this.w + 80 || pos.y < -30 || pos.y > this.h + 30) continue;
       drawPlaque(pos.x, pos.y, title, 'rgba(245, 200, 91, 0.65)', '#f6dfa4');
     }
 
-    // 0.5. Placas de construcciones del jugador (+ botín acumulado / estado de horno)
+    // 0.5. Placas de construcciones del jugador (solo al estar cerca)
     ctx.font = '600 10px Inter, system-ui, sans-serif';
     for (const c of getIslandConstructions(isl.id)) {
       const def = GameData.buildingMap[c.type];
       if (!def || def.isFarmPlot) continue;
+      if (Math.hypot(c.x - px, c.y - py) > 165) continue;
       const mesh = this.constructionMeshes.get(c.uid);
       const labelY = mesh?.userData?.labelY || 58;
       const pos = this.projectToScreen(c.x, labelY, c.y);
@@ -828,9 +812,10 @@ export class GameRenderer {
       }
     }
 
-    // 1. Etiquetas de NPCs
+    // 1. Etiquetas de NPCs (solo cuando el jugador está en rango de cercanía)
     ctx.font = '600 10.5px Inter, system-ui, sans-serif';
     for (const npc of isl.npcs || []) {
+      if (Math.hypot(npc.x - px, npc.y - py) > 145) continue;
       const pos = this.projectToScreen(npc.x, 48, npc.y);
       if (!pos || pos.x < -60 || pos.x > this.w + 60 || pos.y < -40 || pos.y > this.h + 40) continue;
       drawPlaque(pos.x, pos.y, npc.name);
@@ -936,9 +921,6 @@ export class GameRenderer {
       ctx.fillText(ft.text, pos.x, pos.y);
     }
     ctx.globalAlpha = 1;
-
-    // 5. Minimapa táctico de bronce
-    this.drawMinimap(ctx, world);
   }
 
   drawMinimap(ctx, world) {

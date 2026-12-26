@@ -113,18 +113,28 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   }
 
   const stats = getPlayerStats();
-  const bagFilter = ui.bagFilter || 'all';
+  const bagFilter = ui.bagFilter || 'gear';
   const allEntries = Object.entries(state.inventory).filter(([, q]) => q > 0);
   const ownedTools = Object.entries(state.tools || {}).filter(([, lv]) => lv > 0);
+  const gemIds = new Set(Object.keys(WEAPON_GEMS));
+  const questItemIds = new Set(
+    (GameData.quests || []).flatMap((q) => [q.targetItem, q.itemId, q.reqItem]).filter(Boolean)
+  );
   const filteredEntries = allEntries.filter(([id]) => {
     if (bagFilter === 'all') return true;
-    if (bagFilter === 'tool') return false;
+    if (bagFilter === 'gear') return false;
     const it = GameData.itemMap[id];
     if (!it) return false;
-    if (bagFilter === 'consumable') return it.category === 'consumable';
-    if (bagFilter === 'seed') return it.category === 'seed';
-    if (bagFilter === 'building') return it.category === 'building';
-    return it.category !== 'consumable' && it.category !== 'seed' && it.category !== 'building';
+    if (bagFilter === 'consumable_upg') {
+      return it.category === 'consumable' || gemIds.has(id) || it.category === 'ingot' || it.category === 'refined';
+    }
+    if (bagFilter === 'quest') {
+      return it.category === 'quest' || it.category === 'monster' || questItemIds.has(id);
+    }
+    if (bagFilter === 'material') {
+      return it.category !== 'consumable' && !gemIds.has(id) && it.category !== 'quest';
+    }
+    return true;
   });
 
   if (!ui.selectedBagItemId || !state.inventory[ui.selectedBagItemId]) {
@@ -236,9 +246,10 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         <button class="mu-equip-slot rarity-${stats.weapon.rarity || 'common'} ${activeSlot === 'weapon' ? 'active-slot' : ''}" data-open-slot="weapon" title="${stats.weapon.name}${weaponPlusLabel}">
           <span class="mu-slot-label">Arma</span>
           ${iconHTML(stats.weapon.iconKey, 36)}
-          <span class="mu-slot-tier">${stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : `T${stats.weapon.tier || 1}`}</span>
+          <span class="mu-slot-tier">${stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : stats.weapon.tier > 0 ? `T${stats.weapon.tier}` : '—'}</span>
         </button>
         <div class="card-sub" style="text-align:center;font-size:10px;line-height:1.15">${stats.weapon.name}${weaponPlusLabel}${weaponGemDot}</div>
+        ${stats.hasWeaponEquipped ? '<button type="button" class="btn btn-ghost btn-sm" data-quick-eq="weapon:none" style="padding:2px 6px;font-size:9px;margin-top:2px">Desequipar</button>' : ''}
       </div>
 
       <div class="mu-hero-figure">
@@ -309,42 +320,106 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   const rightCol = document.createElement('div');
   rightCol.className = 'mu-panel';
 
+  const ownedWeaponsList = (state.unlockedWeapons || []).filter((id) => id !== 'none' && GameData.weapons[id]);
+  const ownedArmorsList = (state.unlockedArmors || []).filter((id) => GameData.armors[id]);
+  const ownedAmuletsList = (state.unlockedAmulets || []).filter((id) => id !== 'none' && GameData.amulets[id]);
+  const totalGearCount = ownedWeaponsList.length + ownedTools.length + ownedArmorsList.length + ownedAmuletsList.length;
+
   const filters = [
-    { id: 'all', label: `Todo (${allEntries.length})` },
+    { id: 'gear', label: `Equipo (${totalGearCount})` },
+    { id: 'consumable_upg', label: 'Pociones y Mejoras' },
+    { id: 'quest', label: 'Misiones' },
     { id: 'material', label: 'Recursos' },
-    { id: 'tool', label: `Herramientas (${ownedTools.length})` },
-    { id: 'building', label: 'Edificios' },
-    { id: 'consumable', label: 'Pociones' },
-    { id: 'seed', label: 'Semillas' }
+    { id: 'all', label: `Todo (${allEntries.length})` }
   ];
 
   let cellsHtml = [];
-  let tooltipHtml = '<div class="card-sub">Toca una casilla del inventario para inspeccionar el objeto, usarlo o colocarlo en tu isla.</div>';
+  let tooltipHtml = '<div class="card-sub">Toca una casilla del inventario para inspeccionar, equipar o usar el objeto.</div>';
   const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
 
-  if (bagFilter === 'tool') {
-    if (ownedTools.length === 0) {
-      tooltipHtml = '<div class="card-sub">Aún no tienes herramientas. Abre <strong>Manos (H)</strong> o tu <strong>Mesa de Crafteo</strong> para fabricar tu primer Pico, Hacha o Pala/Azada.</div>';
-    } else {
-      tooltipHtml = '<div class="card-sub">Para evolucionar tus herramientas con aleaciones (Hierro → Bronce → Plata → Acero → Mitril), acércate al <strong>Herrero Damón</strong> en Ciudad Safety.</div>';
+  if (bagFilter === 'gear') {
+    const gearItems = [];
+    for (const id of ownedWeaponsList) {
+      const w = GameData.weapons[id];
+      const plus = Math.max(0, getGearUpgradeLevel('weapon', id) - 1);
+      const isEq = state.equipment.weapon === id && state.equipment.activeHand === 'weapon';
+      gearItems.push({
+        kind: 'weapon',
+        id,
+        name: w.name,
+        iconKey: w.iconKey,
+        rarity: w.rarity || 'common',
+        topBadge: plus > 0 ? `+${plus}` : `T${w.tier || 1}`,
+        bottomLabel: isEq ? 'EN MANO' : 'Arma',
+        equipped: isEq
+      });
     }
-    const totalCells = Math.max(18, Math.ceil(ownedTools.length / 6) * 6);
+    for (const [toolKey, lv] of ownedTools) {
+      const tDef = GameData.tools[toolKey];
+      const isEq = state.equipment.activeHand === toolKey;
+      const rarity = lv >= 6 ? 'mythic' : lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common';
+      gearItems.push({
+        kind: 'tool',
+        id: toolKey,
+        name: tDef?.name || toolKey,
+        iconKey: tDef?.iconKey || 'tool_pickaxe',
+        rarity,
+        topBadge: `Nv.${lv}`,
+        bottomLabel: isEq ? 'EN MANO' : (tDef?.name || toolKey).split(' ')[0],
+        equipped: isEq
+      });
+    }
+    for (const id of ownedArmorsList) {
+      const a = GameData.armors[id];
+      const isEq = state.equipment.armor === id;
+      gearItems.push({
+        kind: 'armor',
+        id,
+        name: a.name,
+        iconKey: a.iconKey,
+        rarity: a.rarity || 'common',
+        topBadge: `T${a.tier || 1}`,
+        bottomLabel: isEq ? 'PUESTA' : 'Coraza',
+        equipped: isEq
+      });
+    }
+    for (const id of ownedAmuletsList) {
+      const am = GameData.amulets[id];
+      const isEq = state.equipment.amulet === id;
+      gearItems.push({
+        kind: 'amulet',
+        id,
+        name: am.name,
+        iconKey: am.iconKey,
+        rarity: am.rarity || 'common',
+        topBadge: `T${am.tier || 1}`,
+        bottomLabel: isEq ? 'ACTIVA' : 'Escudo/Rel',
+        equipped: isEq
+      });
+    }
+
+    tooltipHtml =
+      gearItems.length === 0
+        ? '<div class="card-sub">Aún no tenés armas ni herramientas. Usá <strong>Manos (H)</strong> o tu <strong>Mesa de Crafteo</strong> para forjar tu primer Hacha, Pico o Espada.</div>'
+        : '<div class="card-sub">Toca cualquier <strong>arma, herramienta, armadura o escudo</strong> para equiparlo o guardarlo (Mano vacía). Mejoralos en el Herrero Damón para sumar brillo +1/+2/+3/+4.</div>';
+
+    const totalCells = Math.max(18, Math.ceil(gearItems.length / 6) * 6);
     for (let i = 0; i < totalCells; i++) {
-      const entry = ownedTools[i];
-      if (!entry) {
+      const g = gearItems[i];
+      if (!g) {
         cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
         continue;
       }
-      const [toolKey, lv] = entry;
-      const tDef = GameData.tools[toolKey];
-      const tierObj = tDef?.tiers?.[lv - 1];
-      const rarity = lv >= 6 ? 'mythic' : lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common';
+      const actionAttr =
+        g.kind === 'tool'
+          ? `data-bag-hand="${g.equipped ? 'none' : g.id}"`
+          : `data-bag-eq="${g.kind}:${g.equipped && g.kind === 'weapon' ? 'none' : g.id}"`;
       cellsHtml.push(`
-        <div class="mu-cell has-item rarity-${rarity}" title="${tierObj?.title || tDef?.name || toolKey} (Nv.${lv})">
-          <span class="slot-badge-top" style="color:#f5c85b">Nv.${lv}</span>
-          ${iconHTML(tDef?.iconKey || 'tool_pickaxe', 34)}
-          <span class="slot-qty" style="font-size:9px">${(tDef?.name || toolKey).split(' ')[0]}</span>
-        </div>
+        <button type="button" class="mu-cell has-item rarity-${g.rarity} ${g.equipped ? 'selected' : ''}" ${actionAttr} title="${g.name} (toca para ${g.equipped ? 'desequipar' : 'equipar'})">
+          <span class="slot-badge-top" style="color:${g.equipped ? '#7ee2aa' : '#f5c85b'}">${g.topBadge}</span>
+          ${iconHTML(g.iconKey, 34)}
+          <span class="slot-qty" style="font-size:8.5px">${g.bottomLabel}</span>
+        </button>
       `);
     }
   } else {
@@ -533,6 +608,26 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     btn.onclick = () => {
       ui.bagFilter = btn.dataset.bagFilter;
       ui.renderModal();
+    };
+  });
+
+  rightCol.querySelectorAll('[data-bag-eq]').forEach((btn) => {
+    btn.onclick = () => {
+      const [slot, id] = btn.dataset.bagEq.split(':');
+      if (slot === 'weapon') crafting.equipWeapon(id);
+      else if (slot === 'armor') crafting.equipArmor(id);
+      else if (slot === 'amulet') crafting.equipAmulet(id);
+      ui.refreshHUD();
+      ui.renderModal();
+    };
+  });
+
+  rightCol.querySelectorAll('[data-bag-hand]').forEach((btn) => {
+    btn.onclick = () => {
+      if (crafting.setActiveHand(btn.dataset.bagHand)) {
+        ui.refreshHUD();
+        ui.renderModal();
+      }
     };
   });
 
