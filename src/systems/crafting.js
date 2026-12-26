@@ -54,11 +54,29 @@ export class CraftingSystem {
     return null;
   }
 
+  getEffectiveWorkbenchLevel() {
+    const { refugeBonuses } = getPlayerStats();
+    const refugeLv = refugeBonuses?.workbenchLevel || 0;
+    // En Ciudad Safety la Forja pública ofrece nivel 1 básico; Nv.2 y Nv.3 requieren Mesa en tu Isla Refugio
+    return Math.max(refugeLv, state.currentIslandId === 'isla_verde' ? 1 : 0);
+  }
+
+  getEffectiveGoldCost(recipe) {
+    const base = recipe?.goldCost || 0;
+    if (base <= 0) return 0;
+    const discPct = getPlayerStats().refugeBonuses?.craftGoldDiscountPct || 0;
+    return Math.max(0, Math.round(base * (1 - discPct / 100)));
+  }
+
   canCraft(recipeId) {
     const r = GameData.recipeMap[recipeId];
     if (!r) return { ok: false, reason: 'Receta inexistente' };
     if (this.isRecipeOwnedGear(r)) return { ok: false, reason: 'Ya forjado' };
-    if (state.gold < (r.goldCost || 0)) return { ok: false, reason: 'Oro insuficiente' };
+    if (r.reqWorkbench && this.getEffectiveWorkbenchLevel() < r.reqWorkbench) {
+      return { ok: false, reason: `Requiere Mesa Nv.${r.reqWorkbench} en Refugio` };
+    }
+    const goldCost = this.getEffectiveGoldCost(r);
+    if (state.gold < goldCost) return { ok: false, reason: 'Oro insuficiente' };
     if (!hasMaterials(r.inputs)) return { ok: false, reason: 'Faltan materiales' };
 
     if (r.output.type === 'item') {
@@ -74,6 +92,7 @@ export class CraftingSystem {
   getMaxCraftable(recipeId) {
     const r = GameData.recipeMap[recipeId];
     if (!r) return 0;
+    if (r.reqWorkbench && this.getEffectiveWorkbenchLevel() < r.reqWorkbench) return 0;
     if (r.output.type !== 'item') return this.canCraft(recipeId).ok ? 1 : 0;
 
     let maxByMats = 99;
@@ -81,8 +100,9 @@ export class CraftingSystem {
       const have = state.inventory[inp.id] || 0;
       maxByMats = Math.min(maxByMats, Math.floor(have / inp.qty));
     }
-    if (r.goldCost > 0) {
-      maxByMats = Math.min(maxByMats, Math.floor(state.gold / r.goldCost));
+    const goldCost = this.getEffectiveGoldCost(r);
+    if (goldCost > 0) {
+      maxByMats = Math.min(maxByMats, Math.floor(state.gold / goldCost));
     }
 
     const netDelta = (r.output.qty || 1) - r.inputs.reduce((s, i) => s + i.qty, 0);
@@ -102,7 +122,8 @@ export class CraftingSystem {
 
     const r = GameData.recipeMap[recipeId];
     const statsBefore = getPlayerStats();
-    state.gold -= r.goldCost || 0;
+    const goldCost = this.getEffectiveGoldCost(r);
+    state.gold -= goldCost;
     consumeMaterials(r.inputs);
 
     let message = '';
@@ -110,13 +131,21 @@ export class CraftingSystem {
 
     if (r.output.type === 'item') {
       const baseQty = r.output.qty || 1;
-      const bonusChance = Math.min(0.35, (statsBefore.craftBonusPct || 0) / 200);
-      const extra = (bonusChance > 0 && Math.random() < bonusChance) ? 1 : 0;
+      let extra = 0;
+      if (r.category === 'consumable') {
+        const alchChance = statsBefore.refugeBonuses?.alchemyExtraChance || 0;
+        if (alchChance > 0 && Math.random() < alchChance) extra += 1;
+      } else {
+        const bonusChance = Math.min(0.45, (statsBefore.craftBonusPct || 0) / 180);
+        if (bonusChance > 0 && Math.random() < bonusChance) extra += 1;
+      }
       const added = addItem(r.output.id, baseQty + extra);
       masterwork = added > baseQty;
       const item = GameData.itemMap[r.output.id];
       message = masterwork
-        ? `✨ ¡Obra Maestra! Forjaste ×${added} ${item.name}`
+        ? (r.category === 'consumable'
+          ? `⚗️ ¡Torre Alquímica! Obtuviste ×${added} ${item.name} (+1 gratis)`
+          : `✨ ¡Obra Maestra! Forjaste ×${added} ${item.name}`)
         : `Forjaste ×${added} ${item.name}`;
     } else if (r.output.type === 'weapon') {
       if (!state.unlockedWeapons) state.unlockedWeapons = [];

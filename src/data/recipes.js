@@ -49,6 +49,19 @@ export const RECIPES_DATA = [
     xp: 18
   },
   {
+    id: 'craft_hierro',
+    category: 'refined',
+    rarity: 'uncommon',
+    name: 'Lingote de Hierro',
+    iconKey: 'lingote_hierro',
+    desc: 'Hierro puro fundido en horno o forja.',
+    inputs: [{ id: 'hierro', qty: 2 }, { id: 'carbon', qty: 1 }],
+    output: { type: 'item', id: 'lingote_hierro', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 1,
+    xp: 22
+  },
+  {
     id: 'craft_acero',
     category: 'refined',
     rarity: 'rare',
@@ -58,6 +71,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'hierro', qty: 2 }, { id: 'carbon', qty: 1 }],
     output: { type: 'item', id: 'lingote_acero', qty: 1 },
     goldCost: 10,
+    reqWorkbench: 2,
     xp: 28
   },
   {
@@ -70,6 +84,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'oro_mineral', qty: 2 }, { id: 'carbon', qty: 1 }],
     output: { type: 'item', id: 'lingote_oro', qty: 1 },
     goldCost: 15,
+    reqWorkbench: 2,
     xp: 36
   },
   {
@@ -82,6 +97,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'mitril', qty: 2 }, { id: 'lingote_oro', qty: 1 }],
     output: { type: 'item', id: 'lingote_oricalco', qty: 1 },
     goldCost: 30,
+    reqWorkbench: 3,
     xp: 55
   },
 
@@ -96,6 +112,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'lingote_bronce', qty: 2 }, { id: 'tablon_noble', qty: 2 }],
     output: { type: 'weapon', id: 'lanza_hierro' },
     goldCost: 50,
+    reqWorkbench: 1,
     xp: 45
   },
   {
@@ -108,6 +125,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'lingote_acero', qty: 2 }, { id: 'cuerno_satiro', qty: 2 }, { id: 'cuero_curtido', qty: 1 }],
     output: { type: 'weapon', id: 'hoja_acero' },
     goldCost: 160,
+    reqWorkbench: 2,
     xp: 90
   },
   {
@@ -120,6 +138,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'lingote_oricalco', qty: 2 }, { id: 'nucleo_obsidiana', qty: 2 }],
     output: { type: 'weapon', id: 'filo_oricalco' },
     goldCost: 420,
+    reqWorkbench: 3,
     xp: 175
   },
   {
@@ -132,6 +151,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'cuero_curtido', qty: 2 }, { id: 'lingote_bronce', qty: 1 }],
     output: { type: 'armor', id: 'coraza_cuero' },
     goldCost: 45,
+    reqWorkbench: 1,
     xp: 45
   },
   {
@@ -144,6 +164,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'lingote_acero', qty: 2 }, { id: 'hueso_antiguo', qty: 2 }, { id: 'bloque_marmol', qty: 1 }],
     output: { type: 'armor', id: 'armadura_hoplita' },
     goldCost: 180,
+    reqWorkbench: 2,
     xp: 95
   },
   {
@@ -156,6 +177,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'lingote_oricalco', qty: 2 }, { id: 'nucleo_obsidiana', qty: 2 }, { id: 'rubi', qty: 1 }],
     output: { type: 'armor', id: 'egida_titan' },
     goldCost: 450,
+    reqWorkbench: 3,
     xp: 185
   },
   {

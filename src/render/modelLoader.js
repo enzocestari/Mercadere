@@ -116,6 +116,41 @@ export const MODEL_MANIFEST = {
     targetHeight: 26,
     yOffset: 0,
     rotY: 0
+  },
+  refuge_house: {
+    url: './assets/models/refuge_house.glb',
+    enabled: false,
+    targetHeight: 62,
+    yOffset: 0,
+    rotY: 0
+  },
+  alchemy_tower: {
+    url: './assets/models/alchemy_tower.glb',
+    enabled: false,
+    targetHeight: 74,
+    yOffset: 0,
+    rotY: 0
+  },
+  private_shipyard: {
+    url: './assets/models/private_shipyard.glb',
+    enabled: false,
+    targetHeight: 56,
+    yOffset: 0,
+    rotY: 0
+  },
+  treasure_vault: {
+    url: './assets/models/treasure_vault.glb',
+    enabled: false,
+    targetHeight: 58,
+    yOffset: 0,
+    rotY: 0
+  },
+  hephaestus_anvil: {
+    url: './assets/models/hephaestus_anvil.glb',
+    enabled: false,
+    targetHeight: 46,
+    yOffset: 0,
+    rotY: 0
   }
 };
 

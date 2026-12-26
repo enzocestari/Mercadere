@@ -14,6 +14,7 @@ import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { combat } from './combat.js';
 import { building } from './building.js';
+import { refuge } from './refuge.js';
 import { isPointInsideIsland } from '../render/textures.js';
 
 const MAX_PARTICLES = 150;
@@ -165,16 +166,50 @@ export class WorldSystem {
       return;
     }
 
+    // Toque directo sobre un NPC para caminar hacia él e interactuar automáticamente
+    for (const npc of this.island.npcs || []) {
+      if (Math.hypot(worldX - npc.x, worldY - npc.y) <= 44) {
+        if (Math.hypot(npc.x - this.player.x, npc.y - this.player.y) <= 84) {
+          this.interactWithNpc(npc);
+          this.clearMoveTarget();
+          return;
+        }
+        this.moveTarget = { x: npc.x, y: npc.y, ripple: 1.0, enemyRef: null, npcRef: npc };
+        return;
+      }
+    }
+
     this.moveTarget = {
       x: Math.max(150, Math.min(this.island.size.w - 150, worldX)),
       y: Math.max(150, Math.min(this.island.size.h - 140, worldY)),
       ripple: 1.0,
-      enemyRef: null
+      enemyRef: null,
+      npcRef: null
     };
   }
 
   clearMoveTarget() {
     this.moveTarget = null;
+  }
+
+  interactWithNpc(npc) {
+    if (!npc) return;
+    audio.playPlant();
+    if (npc.role === 'refuge') {
+      bus.emit('travel_instant', 'isla_refugio');
+    } else if (npc.role === 'safety') {
+      bus.emit('travel_instant', 'isla_verde');
+    } else if (npc.role === 'alchemy') {
+      bus.emit('open_modal', { type: 'craft', tab: 'alchemy' });
+    } else if (npc.role === 'map') {
+      bus.emit('open_modal', 'map');
+    } else if (npc.role === 'quests') {
+      bus.emit('open_modal', 'quests');
+    } else if (npc.role === 'craft') {
+      bus.emit('open_modal', { type: 'craft', tab: 'workbench' });
+    } else {
+      bus.emit('open_modal', 'market');
+    }
   }
 
   update(dt, input, paused = false) {
@@ -229,10 +264,12 @@ export class WorldSystem {
           const dx = this.moveTarget.x - p.x;
           const dy = this.moveTarget.y - p.y;
           const dist = Math.hypot(dx, dy);
-          const stopDist = this.moveTarget.enemyRef ? CONFIG.PLAYER.MELEE_RANGE - 10 : 12;
+          const stopDist = this.moveTarget.enemyRef ? CONFIG.PLAYER.MELEE_RANGE - 10 : this.moveTarget.npcRef ? 68 : 12;
           if (dist <= stopDist) {
             if (this.moveTarget.enemyRef) {
               combat.performMeleeAttack(this, this.moveTarget.enemyRef);
+            } else if (this.moveTarget.npcRef) {
+              this.interactWithNpc(this.moveTarget.npcRef);
             }
             this.clearMoveTarget();
           } else {
@@ -298,6 +335,7 @@ export class WorldSystem {
     }
 
     combat.update(dt, this, paused);
+    refuge.updateFurnaces(dt);
 
     // Actualizar nodos
     for (let i = 0; i < this.nodes.length; i++) {
@@ -369,9 +407,17 @@ export class WorldSystem {
     let hpRate = 0;
     let enRate = 0;
 
-    if (Math.hypot(p.x - tc.x, p.y - tc.y) < CONFIG.WORLD.TOWN_SAFE_RADIUS) {
+    if (this.island.isSafeZone) {
+      hpRate += 6.0;
+      enRate += 4.0;
+    } else if (Math.hypot(p.x - tc.x, p.y - tc.y) < CONFIG.WORLD.TOWN_SAFE_RADIUS) {
       hpRate += 2.5;
       enRate += 1.4;
+    }
+
+    if (this.island.isRefuge && stats.refugeBonuses?.asclepiusLevel > 0) {
+      hpRate += 5 * stats.refugeBonuses.asclepiusLevel;
+      enRate += 3 * stats.refugeBonuses.asclepiusLevel;
     }
 
     for (const c of getIslandConstructions(this.island.id)) {
@@ -472,13 +518,58 @@ export class WorldSystem {
       });
     }
 
-    const bIconMap = { market: 'market_scales', craft: 'craft_anvil', guild: 'quest_scroll', dock: 'sail_ship' };
+    // NPCs interactivos (Safety 6 NPCs + Barquero del Refugio)
+    const npcIconMap = {
+      market: 'market_scales',
+      craft: 'craft_anvil',
+      alchemy: 'pocion_ambrosia',
+      quests: 'quest_scroll',
+      refuge: 'refuge_house',
+      safety: 'sail_ship',
+      map: 'sail_ship'
+    };
+    const npcLabelMap = {
+      market: 'Mercado',
+      craft: 'Herrero',
+      alchemy: 'Alquimia',
+      quests: 'Gremio',
+      refuge: 'Ir al Refugio',
+      safety: 'Volver al Safety',
+      map: 'Carta Náutica'
+    };
+    for (const npc of this.island.npcs || []) {
+      const d = Math.hypot(npc.x - p.x, npc.y - p.y);
+      if (d < 84) {
+        candidates.push({
+          priority: 1.5,
+          d,
+          kind: 'npc',
+          ref: npc,
+          x: npc.x,
+          y: npc.y,
+          iconKey: npcIconMap[npc.role] || 'hero_shield',
+          label: npcLabelMap[npc.role] || npc.name
+        });
+      }
+    }
+
+    const bIconMap = { market: 'market_scales', craft: 'craft_anvil', alchemy: 'pocion_ambrosia', guild: 'quest_scroll', dock: 'sail_ship' };
     for (const b of this.island.buildings) {
       const cx = b.x + b.w / 2;
       const cy = b.type === 'dock' ? b.y + 52 : b.y + b.h;
       const d = Math.hypot(cx - p.x, cy - p.y);
       if (d < CONFIG.PLAYER.INTERACT_BUILDING_RANGE) {
-        const shortLabel = b.type === 'dock' ? 'Zarpar' : b.type === 'market' ? 'Mercado' : b.type === 'craft' ? 'Forja' : 'Gremio';
+        const shortLabel = b.action === 'safety'
+          ? 'Volver al Safety'
+          : b.type === 'dock'
+            ? 'Zarpar'
+            : b.type === 'market'
+              ? 'Mercado'
+              : b.type === 'craft'
+                ? 'Forja'
+                : b.type === 'alchemy'
+                  ? 'Alquimia'
+                  : 'Gremio';
         candidates.push({ priority: 2, d, kind: 'building', ref: b, x: cx, y: cy, iconKey: bIconMap[b.type] || 'build_temple', label: shortLabel });
       }
     }
@@ -487,9 +578,34 @@ export class WorldSystem {
       const def = GameData.buildingMap[c.type];
       if (!def || def.isFarmPlot) continue;
       const d = Math.hypot(c.x - p.x, c.y + def.h / 2 - p.y);
-      if (d < 88) {
+      if (d < 92) {
         const storedQty = Object.values(c.storedLoot || {}).reduce((s, v) => s + v, 0);
-        if (def.dailyYield) {
+        if (c.type === 'furnace') {
+          const outQty = refuge.getFurnaceOutputTotal(c.uid);
+          candidates.push({
+            priority: 2,
+            d,
+            kind: 'construction_open',
+            ref: c,
+            action: { type: 'furnace', uid: c.uid, islandId: this.island.id },
+            x: c.x,
+            y: c.y,
+            iconKey: 'furnace',
+            label: outQty > 0 ? `Horno (+${outQty})` : 'Horno'
+          });
+        } else if (c.type === 'storage_chest') {
+          candidates.push({
+            priority: 2,
+            d,
+            kind: 'construction_open',
+            ref: c,
+            action: { type: 'chest', uid: c.uid, islandId: this.island.id },
+            x: c.x,
+            y: c.y,
+            iconKey: 'storage_chest',
+            label: 'Abrir Baúl'
+          });
+        } else if (def.dailyYield) {
           candidates.push({
             priority: 2,
             d,
@@ -500,17 +616,18 @@ export class WorldSystem {
             iconKey: storedQty > 0 ? 'bag_cargo' : def.iconKey,
             label: storedQty > 0 ? `Recoger (${storedQty})` : 'Taller'
           });
-        } else if (def.interactAction) {
+        } else {
+          // Mesa de Trabajo, Refugio Personal, Edificios Únicos o cualquier construcción: abre menú interactivo con acción directa + mejorar/demoler
           candidates.push({
             priority: 2,
             d,
             kind: 'construction_open',
             ref: c,
-            action: def.interactAction,
+            action: { type: 'station', uid: c.uid, islandId: this.island.id },
             x: c.x,
             y: c.y,
             iconKey: def.iconKey,
-            label: def.name
+            label: def.levelNames?.[Math.max(0, (c.level || 1) - 1)] || def.name
           });
         }
       }
@@ -568,7 +685,9 @@ export class WorldSystem {
 
     const t = this.nearestTarget;
     if (!t) {
-      combat.performMeleeAttack(this, null);
+      if (!this.island?.isSafeZone) {
+        combat.performMeleeAttack(this, null);
+      }
       return;
     }
 
@@ -577,7 +696,20 @@ export class WorldSystem {
       return;
     }
 
+    if (t.kind === 'npc') {
+      this.interactWithNpc(t.ref);
+      return;
+    }
+
     if (t.kind === 'building') {
+      if (t.ref.action === 'safety') {
+        bus.emit('travel_instant', 'isla_verde');
+        return;
+      }
+      if (t.ref.type === 'alchemy') {
+        bus.emit('open_modal', { type: 'craft', tab: 'alchemy' });
+        return;
+      }
       const map = { market: 'market', craft: 'craft', guild: 'quests', dock: 'map' };
       bus.emit('open_modal', map[t.ref.type] || 'market');
       return;

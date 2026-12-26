@@ -487,6 +487,57 @@ const ICONS = {
     <path d="M12 21 H36 L32 27 H16 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.6"/>
     <path d="M24 7 C31 14 31 20 24 21 C17 20 17 14 24 7 Z" fill="url(#ig-copper)"/>
     <path d="M24 12 C27 16 27 20 24 20 C21 20 21 16 24 12 Z" fill="#fef08a"/>
+  `,
+  lingote_hierro: ingotBar('ig-iron', 'rgba(226,232,240,0.48)'),
+  workbench: `
+    <rect x="7" y="15" width="34" height="8" rx="2" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.6"/>
+    <rect x="10" y="23" width="5" height="16" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.4"/>
+    <rect x="33" y="23" width="5" height="16" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.4"/>
+    <rect x="15" y="30" width="18" height="4" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.2"/>
+    <path d="M16 11 H26 V15 H16 Z" fill="url(#ig-steel)" stroke="#1e293b" stroke-width="1.2"/>
+  `,
+  furnace: `
+    <path d="M10 39 V21 L18 11 H30 L38 21 V39 Z" fill="url(#ig-stone)" stroke="#1f1a15" stroke-width="1.8"/>
+    <path d="M18 39 V28 C18 24 30 24 30 28 V39 Z" fill="#1c120c" stroke="#2c221a" stroke-width="1.4"/>
+    <path d="M24 26 C28 30 28 36 24 37 C20 36 20 30 24 26 Z" fill="url(#ig-copper)"/>
+    <path d="M24 30 C26 33 26 36 24 36 C22 36 22 33 24 30 Z" fill="#fef08a"/>
+  `,
+  storage_chest: `
+    <rect x="8" y="17" width="32" height="22" rx="3" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.8"/>
+    <path d="M8 24 H40" stroke="url(#ig-bronze)" stroke-width="3"/>
+    <rect x="20" y="21" width="8" height="8" rx="1.5" fill="url(#ig-gold)" stroke="#2b1908" stroke-width="1.3"/>
+    <rect x="13" y="17" width="4" height="22" fill="url(#ig-bronze)" opacity="0.65"/>
+    <rect x="31" y="17" width="4" height="22" fill="url(#ig-bronze)" opacity="0.65"/>
+  `,
+  refuge_house: `
+    <path d="M7 23 L24 9 L41 23 Z" fill="url(#ig-crimson)" stroke="#2b140d" stroke-width="1.8" stroke-linejoin="round"/>
+    <rect x="11" y="23" width="26" height="16" fill="url(#ig-marble)" stroke="#3b3126" stroke-width="1.6"/>
+    <rect x="20" y="28" width="8" height="11" rx="1" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.3"/>
+    <rect x="14" y="27" width="4" height="4" fill="#fef08a" stroke="#5c4223" stroke-width="1"/>
+    <rect x="30" y="27" width="4" height="4" fill="#fef08a" stroke="#5c4223" stroke-width="1"/>
+  `,
+  alchemy_tower: `
+    <path d="M14 39 L17 17 H31 L34 39 Z" fill="url(#ig-stone)" stroke="#1f1c18" stroke-width="1.6"/>
+    <path d="M13 18 L24 6 L35 18 Z" fill="url(#ig-emerald)" stroke="#0f3d23" stroke-width="1.6"/>
+    <circle cx="24" cy="26" r="4.2" fill="url(#ig-emerald)" stroke="#0f3d23" stroke-width="1.2"/>
+    <circle cx="24" cy="26" r="1.8" fill="#d1fae5"/>
+  `,
+  private_shipyard: `
+    <path d="M9 32 H39 L34 39 H14 Z" fill="url(#ig-wood)" stroke="#241408" stroke-width="1.6"/>
+    <path d="M23 10 V32" stroke="#5c3416" stroke-width="2.6"/>
+    <path d="M24 12 L36 25 H24 Z" fill="url(#ig-marble)" stroke="#4a4033" stroke-width="1.3"/>
+    <path d="M22 15 L13 26 H22 Z" fill="url(#ig-gold)" stroke="#5c3d0d" stroke-width="1.2"/>
+  `,
+  treasure_vault: `
+    <path d="M10 21 C10 11 38 11 38 21 Z" fill="url(#ig-gold)" stroke="#4a3109" stroke-width="1.6"/>
+    <rect x="9" y="21" width="30" height="18" fill="url(#ig-marble)" stroke="#3b3126" stroke-width="1.6"/>
+    <rect x="19" y="26" width="10" height="13" rx="4" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.4"/>
+    <circle cx="24" cy="32" r="2" fill="#fef08a"/>
+  `,
+  hephaestus_anvil: `
+    <path d="M8 20 H38 L33 27 H15 Z" fill="url(#ig-iron)" stroke="#111827" stroke-width="1.8"/>
+    <path d="M17 27 H31 L34 38 H14 Z" fill="url(#ig-steel)" stroke="#111827" stroke-width="1.6"/>
+    <path d="M24 9 C28 13 28 18 24 19 C20 18 20 13 24 9 Z" fill="url(#ig-copper)"/>
   `
 };
 

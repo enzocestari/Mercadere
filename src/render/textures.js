@@ -196,11 +196,22 @@ export function bakeIslandTerrain(island) {
   }
   ctx.globalAlpha = 1;
 
-  // 4. Classical Flagstone Roads & Central Agora Mosaic Plaza
+  // 4. Classical Flagstone Roads & Central Agora Mosaic Plaza (omitir en Isla Refugio virgen)
   const tc = island.townCenter || { x: w / 2, y: 520 };
-  drawFlagstoneRoad(ctx, tc.x, tc.y, tc.x, 965, 76, pal, rng);
-  drawFlagstoneRoad(ctx, 515, 505, 1080, 505, 68, pal, rng);
-  drawAgoraPlaza(ctx, tc.x, tc.y, 142, pal, rng);
+  if (island.isRefuge) {
+    // Sendero rústico corto desde el muelle sur hasta la pradera libre
+    ctx.save();
+    ctx.fillStyle = pal.dirt;
+    ctx.globalAlpha = 0.42;
+    ctx.beginPath();
+    ctx.roundRect(tc.x - 28, 790, 56, 175, 22);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    drawFlagstoneRoad(ctx, tc.x, tc.y, tc.x, 965, 76, pal, rng);
+    drawFlagstoneRoad(ctx, 515, 505, 1080, 505, 68, pal, rng);
+    drawAgoraPlaza(ctx, tc.x, tc.y, 142, pal, rng);
+  }
 
   // Plateau rim ambient occlusion shadow
   tracePoly(ctx, plateauPoly, 0);
@@ -212,9 +223,11 @@ export function bakeIslandTerrain(island) {
   for (let i = 0; i < 780; i++) {
     const fx = 140 + rng() * (w - 280);
     const fy = 140 + rng() * (h - 280);
-    if (Math.hypot(fx - tc.x, fy - tc.y) < 168) continue;
-    if (Math.abs(fx - tc.x) < 48 && fy > tc.y) continue;
-    if (Math.abs(fy - 505) < 42 && fx > 505 && fx < 1090) continue;
+    if (!island.isRefuge) {
+      if (Math.hypot(fx - tc.x, fy - tc.y) < 168) continue;
+      if (Math.abs(fx - tc.x) < 48 && fy > tc.y) continue;
+      if (Math.abs(fy - 505) < 42 && fx > 505 && fx < 1090) continue;
+    }
 
     ctx.strokeStyle = rng() > 0.5 ? pal.grassDark : pal.grassLight;
     ctx.lineWidth = 1.25;

@@ -1,11 +1,12 @@
 export const ISLANDS_DATA = [
   {
     id: 'isla_verde',
-    name: 'Ágora de Olivos',
-    subtitle: 'Colinas helénicas, olivares dorados y puerto mercante',
+    name: 'Ágora Segura (Safety)',
+    subtitle: 'Ciudad Santuario sin enemigos · Mercado, Forja, Alquimia y Puerto',
     mapX: 22,
     mapY: 64,
     biome: 'mediterranean',
+    isSafeZone: true,
     palette: {
       waterDeep: '#0a486b',
       waterShallow: '#1b7da1',
@@ -23,52 +24,95 @@ export const ISLANDS_DATA = [
     townCenter: { x: 800, y: 520 },
     spawn: { x: 800, y: 635 },
     buildings: [
-      { type: 'market', x: 725, y: 390, w: 150, h: 92, label: 'Ágora Mercante', icon: '⚖️', roofColor: '#b84b2c' },
-      { type: 'craft', x: 935, y: 420, w: 132, h: 86, label: 'Forja de Bronce', icon: '⚒️', roofColor: '#5c4b42' },
-      { type: 'guild', x: 540, y: 420, w: 128, h: 86, label: 'Templo del Gremio', icon: '📜', roofColor: '#36687d' },
-      { type: 'dock', x: 735, y: 920, w: 130, h: 88, label: 'Muelle del Sur', icon: '⛵', roofColor: '#7c4b24' }
+      { type: 'market', x: 725, y: 385, w: 150, h: 92, label: 'Ágora Mercante', icon: '⚖️', roofColor: '#b84b2c' },
+      { type: 'craft', x: 935, y: 415, w: 132, h: 86, label: 'Forja de Bronce', icon: '⚒️', roofColor: '#5c4b42' },
+      { type: 'alchemy', x: 1120, y: 455, w: 124, h: 82, label: 'Boticario de Asclepio', icon: '⚗️', roofColor: '#2d7a5e' },
+      { type: 'guild', x: 540, y: 415, w: 128, h: 86, label: 'Templo del Gremio', icon: '📜', roofColor: '#36687d' },
+      { type: 'dock', x: 735, y: 920, w: 130, h: 88, label: 'Puerto del Egeo', icon: '⛵', roofColor: '#7c4b24' }
     ],
     ruins: [
       { x: 430, y: 365, kind: 'colonnade' },
-      { x: 1185, y: 365, kind: 'arch' },
+      { x: 1210, y: 345, kind: 'arch' },
       { x: 1180, y: 790, kind: 'pillar_broken' },
       { x: 430, y: 785, kind: 'statue' }
     ],
     npcs: [
-      { name: 'Mercader Nikias', x: 800, y: 534, role: 'market', cloak: '#c97b2b' },
-      { name: 'Herrero Damón', x: 998, y: 546, role: 'craft', cloak: '#7f3328' },
-      { name: 'Escriba Helena', x: 604, y: 546, role: 'quests', cloak: '#2c6d85' }
+      { name: 'Mercader Nikias', x: 800, y: 530, role: 'market', cloak: '#c97b2b' },
+      { name: 'Herrero Damón', x: 998, y: 542, role: 'craft', cloak: '#7f3328' },
+      { name: 'Alquimista Circe', x: 1182, y: 576, role: 'alchemy', cloak: '#258a66' },
+      { name: 'Escriba Helena', x: 604, y: 542, role: 'quests', cloak: '#2c6d85' },
+      { name: 'Barquero del Refugio', x: 685, y: 890, role: 'refuge', cloak: '#1d6f8a' },
+      { name: 'Capitán de Flota', x: 915, y: 890, role: 'map', cloak: '#8b2f3c' }
     ],
     farmPlots: [
-      { x: 600, y: 650 }, { x: 656, y: 650 }, { x: 712, y: 650 },
-      { x: 600, y: 706 }, { x: 656, y: 706 }, { x: 712, y: 706 }
+      { x: 560, y: 650 }, { x: 616, y: 650 }, { x: 672, y: 650 },
+      { x: 560, y: 706 }, { x: 616, y: 706 }, { x: 672, y: 706 }
     ],
     resources: {
       trees: [
-        { item: 'roble', count: 11 },
-        { item: 'pino', count: 7 }
+        { item: 'roble', count: 8 },
+        { item: 'pino', count: 5 }
       ],
       rocks: [
-        { item: 'piedra', count: 6 },
-        { item: 'carbon', count: 3 },
-        { item: 'cobre', count: 5 },
-        { item: 'oro_mineral', count: 2 }
+        { item: 'piedra', count: 5 },
+        { item: 'carbon', count: 2 },
+        { item: 'cobre', count: 4 }
       ],
       fish: [
         { pool: ['sardina', 'atun'], x: 430, y: 955 },
         { pool: ['sardina', 'atun'], x: 1160, y: 945 }
       ]
     },
-    enemySpawns: [
-      { type: 'wild_boar', x: 300, y: 380 },
-      { type: 'wild_boar', x: 340, y: 720 },
-      { type: 'wild_boar', x: 1260, y: 420 },
-      { type: 'satyr_raider', x: 1290, y: 740 },
-      { type: 'satyr_raider', x: 320, y: 270 }
-    ],
+    enemySpawns: [],
     marketModifiers: { wood: 0.85, crop: 0.88, ore: 1.18, fish: 1.05, seed: 0.92, monster: 1.10, refined: 1.05, luxury: 1.12, consumable: 1.0 },
-    specialty: 'Olivo, Ciprés y Cultivos baratos',
-    demand: 'Minerales, Acero y Ánforas'
+    specialty: 'Ciudad Segura · Semillas, Olivo y Cultivos básicos',
+    demand: 'Botín de monstruos, Lingotes y Bienes de Lujo'
+  },
+  {
+    id: 'isla_refugio',
+    name: 'Isla Refugio',
+    subtitle: 'Tu isla privada virgen · Construye desde cero tu base, hornos, baúles y granja',
+    mapX: 35,
+    mapY: 78,
+    biome: 'mediterranean',
+    isSafeZone: true,
+    isRefuge: true,
+    palette: {
+      waterDeep: '#0b4e6e',
+      waterShallow: '#218eb0',
+      sand: '#e8d2a2',
+      sandWet: '#c7ae7c',
+      cliff: '#82735e',
+      grass: '#698a47',
+      grassLight: '#84a65a',
+      grassDark: '#4f6d34',
+      dirt: '#bca072',
+      cobble: '#c8bca3',
+      cobbleDark: '#a0937a'
+    },
+    size: { w: 1600, h: 1180 },
+    townCenter: { x: 800, y: 580 },
+    spawn: { x: 800, y: 840 },
+    buildings: [
+      { type: 'dock', x: 735, y: 920, w: 130, h: 88, label: 'Bote al Safety', icon: '⛵', roofColor: '#7c4b24', action: 'safety' }
+    ],
+    ruins: [],
+    npcs: [
+      { name: 'Barquero al Safety', x: 705, y: 895, role: 'safety', cloak: '#1d6f8a' }
+    ],
+    farmPlots: [],
+    resources: {
+      trees: [],
+      rocks: [],
+      fish: [
+        { pool: ['sardina', 'atun'], x: 440, y: 955 },
+        { pool: ['sardina', 'atun'], x: 1150, y: 945 }
+      ]
+    },
+    enemySpawns: [],
+    marketModifiers: { wood: 1.0, crop: 1.0, ore: 1.0, fish: 1.0, seed: 1.0, monster: 1.0, refined: 1.0, luxury: 1.0, consumable: 1.0 },
+    specialty: 'Terreno libre 100% edificable (0 enemigos)',
+    demand: 'Tu base privada: Hornos, Baúles y Edificios Únicos'
   },
   {
     id: 'pico_hierro',

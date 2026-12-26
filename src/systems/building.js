@@ -4,6 +4,7 @@ import {
   state,
   hasMaterials,
   consumeMaterials,
+  getAllConstructions,
   getIslandConstructions,
   addItem,
   recordGathered,
@@ -13,6 +14,7 @@ import {
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { isPointInsideIsland } from '../render/textures.js';
+import { refuge } from './refuge.js';
 
 export class BuildingSystem {
   constructor() {
@@ -24,6 +26,24 @@ export class BuildingSystem {
     return Boolean(this.activeType);
   }
 
+  hasUniqueBuilt(buildingId) {
+    const def = GameData.buildingMap[buildingId];
+    if (!def || !def.unique) return false;
+    return getAllConstructions().some((c) => c.type === buildingId);
+  }
+
+  canBuildHere(buildingId, islandId = state.currentIslandId) {
+    const def = GameData.buildingMap[buildingId];
+    if (!def) return { ok: false, reason: 'Plano inválido' };
+    if (def.unique && this.hasUniqueBuilt(buildingId)) {
+      return { ok: false, reason: 'Edificio único ya construido (máx. 1)' };
+    }
+    if (def.refugeOnly && islandId !== 'isla_refugio') {
+      return { ok: false, reason: 'Solo construible en tu Isla Refugio' };
+    }
+    return { ok: true };
+  }
+
   canAfford(buildingId) {
     const def = GameData.buildingMap[buildingId];
     if (!def) return false;
@@ -33,6 +53,12 @@ export class BuildingSystem {
   startBuildMode(buildingId, world) {
     const def = GameData.buildingMap[buildingId];
     if (!def) return false;
+    const rule = this.canBuildHere(buildingId, world.island?.id);
+    if (!rule.ok) {
+      audio.playError();
+      bus.emit('toast', rule.reason);
+      return false;
+    }
     if (!this.canAfford(buildingId)) {
       audio.playError();
       bus.emit('toast', `Necesitas más oro o materiales para construir ${def.name}.`);
@@ -239,9 +265,18 @@ export class BuildingSystem {
   demolishConstruction(islandId, uid) {
     const list = getIslandConstructions(islandId);
     const idx = list.findIndex((x) => x.uid === uid);
-    if (idx === -1) return false;
+    if (idx === -1) return { ok: false, reason: 'Estructura no encontrada' };
+
+    const target = list[idx];
+    if (target.type === 'storage_chest' && !refuge.isChestEmpty(uid)) {
+      audio.playError();
+      bus.emit('toast', 'Vacía el baúl antes de recogerlo o demolerlo.');
+      return { ok: false, reason: 'El baúl contiene ítems' };
+    }
+
     const [removed] = list.splice(idx, 1);
     const def = GameData.buildingMap[removed.type];
+    refuge.cleanupStationData(uid);
 
     let refundGold = 0;
     let liquidatedGold = 0;
@@ -274,7 +309,7 @@ export class BuildingSystem {
     if (liquidatedGold > 0) {
       bus.emit('toast', `Demolido: +${refundGold + liquidatedGold} oro (materiales sobrantes liquidados).`);
     }
-    return true;
+    return { ok: true };
   }
 
   collectProduction(world, construction) {

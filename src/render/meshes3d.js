@@ -520,16 +520,76 @@ export function createNpcMesh3D(npc) {
   const g = new THREE.Group();
   g.position.set(npc.x, 0, npc.y);
 
-  const tunic = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(6.5, 8.2, 26, 10), stdMat(0xebe3d3, 0.82, 0.04)));
+  const tunicColor =
+    npc.role === 'craft' ? 0x4a3d36 :
+    npc.role === 'alchemy' ? 0x1e4d3f :
+    npc.role === 'map' ? 0x253852 :
+    npc.role === 'refuge' || npc.role === 'safety' ? 0x264b5e : 0xebe3d3;
+
+  const tunic = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(6.5, 8.4, 26, 10), stdMat(tunicColor, 0.82, 0.04)));
   tunic.position.y = 13;
-  const cloak = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(7.2, 8.8, 17, 10, 1, false, 0, Math.PI * 1.4), stdMat(npc.cloak || '#b86c28', 0.78, 0.05)));
+  const cloak = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(7.4, 9.2, 18, 10, 1, false, 0, Math.PI * 1.45), stdMat(npc.cloak || '#b86c28', 0.76, 0.06)));
   cloak.position.y = 16;
   const head = addShadow(new THREE.Mesh(new THREE.SphereGeometry(6.2, 10, 10), stdMat(0xf0c59b, 0.78, 0.02)));
   head.position.y = 31;
-  const hair = addShadow(new THREE.Mesh(new THREE.SphereGeometry(6.6, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), stdMat(0x4a3525, 0.85, 0.02)));
-  hair.position.y = 32;
 
-  g.add(tunic, cloak, head, hair);
+  g.add(tunic, cloak, head);
+
+  if (npc.role === 'alchemy') {
+    // Capucha / sombrero puntiagudo esmeralda + frasco brillante
+    const hat = addShadow(new THREE.Mesh(new THREE.ConeGeometry(8.5, 13, 9), stdMat(0x1f7a58, 0.75, 0.08)));
+    hat.position.y = 40;
+    const flask = new THREE.Mesh(new THREE.SphereGeometry(3.2, 8, 8), stdMat(0x56c286, 0.25, 0.1, 0x38a169, 0.9));
+    flask.position.set(8.5, 20, 4);
+    g.add(hat, flask);
+  } else if (npc.role === 'craft') {
+    // Delantal de cuero + martillo de herrero
+    const apron = addShadow(new THREE.Mesh(new THREE.BoxGeometry(10, 16, 3), stdMat(0x6e3d1d, 0.88, 0.05)));
+    apron.position.set(0, 13, 7);
+    const handle = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 16, 6), stdMat(0x5c3416, 0.86, 0.04)));
+    handle.position.set(9.5, 20, 4);
+    handle.rotation.z = -0.35;
+    const headM = addShadow(new THREE.Mesh(new THREE.BoxGeometry(6.5, 4, 4), stdMat(0x64748b, 0.4, 0.78)));
+    headM.position.set(12, 27, 4);
+    const hair = addShadow(new THREE.Mesh(new THREE.SphereGeometry(6.6, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), stdMat(0x3a2a1d, 0.85, 0.02)));
+    hair.position.y = 32;
+    g.add(apron, handle, headM, hair);
+  } else if (npc.role === 'map') {
+    // Sombrero de Capitán naval con borde dorado
+    const brim = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 2, 10), stdMat(0x1e293b, 0.7, 0.12)));
+    brim.position.y = 36;
+    const crown = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(6.2, 7.2, 6, 10), stdMat(0x8b2f3c, 0.72, 0.1)));
+    crown.position.y = 39.5;
+    g.add(brim, crown);
+  } else if (npc.role === 'refuge' || npc.role === 'safety') {
+    // Capucha marinera + remo de madera
+    const hood = addShadow(new THREE.Mesh(new THREE.SphereGeometry(7.4, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), stdMat(0x1d6f8a, 0.8, 0.05)));
+    hood.position.y = 32.5;
+    const oar = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 34, 6), stdMat(0x7c4a21, 0.86, 0.04)));
+    oar.position.set(10, 18, 2);
+    oar.rotation.z = -0.18;
+    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(4.5, 10, 1.2), stdMat(0x9a6434, 0.85, 0.04)));
+    blade.position.set(12.5, 33, 2);
+    g.add(hood, oar, blade);
+  } else if (npc.role === 'quests') {
+    // Corona de laurel dorado + pergamino
+    const laurel = new THREE.Mesh(new THREE.TorusGeometry(6.4, 1.1, 6, 14), stdMat(0xf5c85b, 0.35, 0.72));
+    laurel.rotation.x = Math.PI / 2;
+    laurel.position.y = 35.5;
+    const scroll = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 11, 8), stdMat(0xf5ead2, 0.78, 0.04)));
+    scroll.position.set(8.5, 20, 4);
+    scroll.rotation.z = 0.4;
+    g.add(laurel, scroll);
+  } else {
+    // Mercader del Ágora con turbante/diadema dorada
+    const turban = addShadow(new THREE.Mesh(new THREE.TorusGeometry(6.2, 2.4, 8, 12), stdMat(0xd49a2a, 0.55, 0.42)));
+    turban.rotation.x = Math.PI / 2;
+    turban.position.y = 35.5;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(2, 0), stdMat(0xef4444, 0.2, 0.3, 0xdc2626, 0.7));
+    gem.position.set(0, 36.2, 7.6);
+    g.add(turban, gem);
+  }
+
   return g;
 }
 
@@ -592,8 +652,141 @@ export function createConstructionMesh3D(c, def) {
   g.position.set(c.x, 0, c.y);
   const w = def.w || 58;
   const h = def.h || 52;
+  const lv = c.level || 1;
+  g.userData.builtLevel = lv;
 
-  if (c.type === 'bronze_brazier') {
+  if (c.type === 'workbench') {
+    const woodMat = stdMat(lv >= 2 ? 0x5c3c22 : 0x8c5a2b, 0.85, 0.06);
+    const topMat = stdMat(lv >= 3 ? 0xb87833 : lv === 2 ? 0x64748b : 0xa67442, lv >= 2 ? 0.45 : 0.82, lv >= 2 ? 0.65 : 0.08);
+    const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 4, h), stdMat(0x7c5330, 0.88, 0.04)));
+    deck.position.y = 2;
+    const tableTop = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 10, 6, h - 14), topMat));
+    tableTop.position.y = 22;
+    for (const [lx, lz] of [[-w * 0.36, -h * 0.3], [w * 0.36, -h * 0.3], [-w * 0.36, h * 0.3], [w * 0.36, h * 0.3]]) {
+      const leg = addShadow(new THREE.Mesh(new THREE.BoxGeometry(5.5, 18, 5.5), woodMat));
+      leg.position.set(lx, 11, lz);
+      g.add(leg);
+    }
+    const anvil = addShadow(new THREE.Mesh(new THREE.BoxGeometry(16, 7, 10), stdMat(0x475569, 0.38, 0.8)));
+    anvil.position.set(-10, 28, 0);
+    g.add(deck, tableTop, anvil);
+    if (lv >= 3) {
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(7, 0), stdMat(0xffa726, 0.3, 0.2, 0xff5722, 1.25));
+      core.position.set(14, 32, 0);
+      g.add(core);
+      g.userData.spinTarget = core;
+    }
+    g.userData.labelY = 46;
+  } else if (c.type === 'furnace') {
+    const stoneColor = lv >= 2 ? 0x3b3532 : 0x7a7066;
+    const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(24, 28, 12, 10), stdMat(stoneColor, 0.9, 0.06)));
+    base.position.y = 6;
+    const body = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(16, 23, 28, 10), stdMat(stoneColor, 0.88, 0.08)));
+    body.position.y = 26;
+    const chimney = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(9, 13, lv >= 2 ? 24 : 14, 8), stdMat(0x4a423d, 0.9, 0.06)));
+    chimney.position.y = lv >= 2 ? 50 : 45;
+    const firebox = new THREE.Mesh(new THREE.BoxGeometry(16, 13, 10), stdMat(0x1c120c, 0.95, 0.02));
+    firebox.position.set(0, 14, 17);
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(7.2, 14, 7),
+      stdMat(0xffb732, 0.25, 0.05, 0xff5500, 1.6)
+    );
+    flame.position.set(0, 15, 20);
+    flame.visible = false;
+    g.add(base, body, chimney, firebox, flame);
+    g.userData.flameTarget = flame;
+    g.userData.isFurnace = true;
+    g.userData.labelY = lv >= 2 ? 68 : 60;
+  } else if (c.type === 'storage_chest') {
+    const bodyMat = lv >= 2 ? stdMat(0x475569, 0.44, 0.72) : stdMat(0x7c4a21, 0.86, 0.06);
+    const bandMat = lv >= 2 ? stdMat(0xf5c85b, 0.34, 0.82) : stdMat(0xb67b36, 0.42, 0.7);
+    const box = addShadow(new THREE.Mesh(new THREE.BoxGeometry(36, 18, 24), bodyMat));
+    box.position.y = 9;
+    const lid = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 36, 10, 1, false, 0, Math.PI), bodyMat));
+    lid.rotation.z = Math.PI / 2;
+    lid.rotation.y = Math.PI / 2;
+    lid.position.y = 18;
+    const lock = new THREE.Mesh(new THREE.BoxGeometry(6, 7, 3), bandMat);
+    lock.position.set(0, 17, 12.5);
+    const bandL = new THREE.Mesh(new THREE.BoxGeometry(4, 19, 25), bandMat);
+    bandL.position.set(-11, 9.5, 0);
+    const bandR = new THREE.Mesh(new THREE.BoxGeometry(4, 19, 25), bandMat);
+    bandR.position.set(11, 9.5, 0);
+    g.add(box, lid, lock, bandL, bandR);
+    g.userData.labelY = 38;
+  } else if (c.type === 'refuge_house') {
+    const wallMat = lv === 1 ? stdMat(0x8c5a2b, 0.88, 0.04) : lv === 2 ? stdMat(0xb8aea0, 0.84, 0.06) : stdMat(0xf0e9da, 0.74, 0.06);
+    const roofMat = lv === 1 ? stdMat(0x7c4a21, 0.88, 0.04) : lv === 2 ? stdMat(0x9e4228, 0.76, 0.1) : stdMat(0xb84b2c, 0.7, 0.14);
+    const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 8, h), stdMat(0xbdb29c, 0.84, 0.05)));
+    base.position.y = 4;
+    const wallH = lv === 1 ? 30 : lv === 2 ? 38 : 44;
+    const walls = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 14, wallH, h - 14), wallMat));
+    walls.position.y = 8 + wallH / 2;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(16, 22, 4), stdMat(0x451a03, 0.85, 0.06));
+    door.position.set(0, 19, (h - 14) / 2 + 1);
+    const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, h) * 0.72, 24 + lv * 3, 4), roofMat));
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(w / Math.max(w, h), 1, h / Math.max(w, h));
+    roof.position.y = 8 + wallH + 12 + lv * 1.5;
+    g.add(base, walls, door, roof);
+    if (lv >= 3) {
+      const colMat = stdMat(0xf6f0e4, 0.72, 0.06);
+      for (const cx of [-w * 0.38, -w * 0.14, w * 0.14, w * 0.38]) {
+        const col = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, wallH, 8), colMat));
+        col.position.set(cx, 8 + wallH / 2, h / 2 - 2);
+        g.add(col);
+      }
+    }
+    g.userData.labelY = 8 + wallH + 34;
+  } else if (c.type === 'alchemy_tower') {
+    const base = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(24, 28, 10, 10), stdMat(0xbdb29c, 0.82, 0.06)));
+    base.position.y = 5;
+    const tower = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(16, 21, 52, 10), stdMat(0xdcd3c2, 0.8, 0.06)));
+    tower.position.y = 36;
+    const spire = addShadow(new THREE.Mesh(new THREE.ConeGeometry(21, 24, 10), stdMat(0x257a5c, 0.65, 0.16)));
+    spire.position.y = 74;
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(8.5, 0), stdMat(0x7ee2aa, 0.2, 0.15, 0x22c55e, 1.1));
+    orb.position.y = 92;
+    g.add(base, tower, spire, orb);
+    g.userData.spinTarget = orb;
+    g.userData.spinBaseY = 92;
+    g.userData.labelY = 104;
+  } else if (c.type === 'private_shipyard') {
+    const deck = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 6, h), stdMat(0x7c4a21, 0.86, 0.05)));
+    deck.position.y = 3;
+    const hull = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, 16, 26), stdMat(0x9a5c2a, 0.82, 0.06)));
+    hull.position.set(0, 14, 0);
+    const mast = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3, 46, 8), stdMat(0x5c3416, 0.88, 0.04)));
+    mast.position.set(0, 36, 0);
+    const sail = addShadow(new THREE.Mesh(new THREE.BoxGeometry(34, 24, 2.5), stdMat(0xf5efe0, 0.78, 0.04)));
+    sail.position.set(0, 42, 4);
+    g.add(deck, hull, mast, sail);
+    g.userData.labelY = 68;
+  } else if (c.type === 'treasure_vault') {
+    const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 8, h), stdMat(0xc7bdab, 0.82, 0.06)));
+    base.position.y = 4;
+    const walls = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 14, 34, h - 14), stdMat(0xede5d5, 0.76, 0.08)));
+    walls.position.y = 25;
+    const dome = addShadow(new THREE.Mesh(new THREE.SphereGeometry(28, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), stdMat(0xd49a2a, 0.34, 0.82)));
+    dome.position.y = 42;
+    const vaultDoor = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 4, 12), stdMat(0xb67b36, 0.35, 0.85));
+    vaultDoor.rotation.x = Math.PI / 2;
+    vaultDoor.position.set(0, 22, (h - 14) / 2 + 1.5);
+    g.add(base, walls, dome, vaultDoor);
+    g.userData.labelY = 76;
+  } else if (c.type === 'hephaestus_anvil') {
+    const ped = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(26, 32, 12, 8), stdMat(0x4a423d, 0.9, 0.08)));
+    ped.position.y = 6;
+    const anvilBase = addShadow(new THREE.Mesh(new THREE.BoxGeometry(20, 14, 16), stdMat(0x334155, 0.45, 0.75)));
+    anvilBase.position.y = 19;
+    const anvilTop = addShadow(new THREE.Mesh(new THREE.BoxGeometry(36, 10, 18), stdMat(0x64748b, 0.36, 0.85)));
+    anvilTop.position.y = 30;
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(8, 16, 7), stdMat(0xff9f1c, 0.25, 0.05, 0xff4500, 1.45));
+    flame.position.y = 42;
+    g.add(ped, anvilBase, anvilTop, flame);
+    g.userData.flameTarget = flame;
+    g.userData.labelY = 58;
+  } else if (c.type === 'bronze_brazier') {
     const plinth = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(11, 14, 7, 8), stdMat(0xc7bdab, 0.84, 0.06)));
     plinth.position.y = 3.5;
     const stem = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(3.8, 5.2, 18, 8), stdMat(0xb67b36, 0.42, 0.72)));

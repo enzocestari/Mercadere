@@ -3,6 +3,7 @@ import { CONFIG } from '../config/constants.js';
 import { GameData, state, getPlayerStats, getIslandConstructions } from '../core/state.js';
 import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
+import { refuge } from '../systems/refuge.js';
 import { bakeIslandTerrain } from './textures.js';
 import { modelLoader } from './modelLoader.js';
 import {
@@ -411,12 +412,19 @@ export class GameRenderer {
       if (!def || def.isFarmPlot) continue;
       activeUids.add(c.uid);
       let mesh = this.constructionMeshes.get(c.uid);
+      const curLv = c.level || 1;
+      if (mesh && !mesh.userData.isGLB && mesh.userData.builtLevel !== curLv) {
+        this.islandGroup.remove(mesh);
+        this.constructionMeshes.delete(c.uid);
+        mesh = null;
+      }
       if (!mesh) {
         if (modelLoader.hasReadyModel(c.type)) {
           const glbInst = modelLoader.createInstance(c.type);
           mesh = glbInst.root;
           mesh.position.set(c.x, 0, c.y);
           mesh.userData.isGLB = true;
+          mesh.userData.builtLevel = curLv;
           mesh.userData.labelY = (def.h || 52) + 10;
         } else {
           mesh = createConstructionMesh3D(c, def);
@@ -426,12 +434,22 @@ export class GameRenderer {
         this.constructionMeshes.set(c.uid, mesh);
       }
       if (mesh.userData.spinTarget) {
+        const baseY = mesh.userData.spinBaseY ?? 34;
         mesh.userData.spinTarget.rotation.y = timeSec * 1.4;
-        mesh.userData.spinTarget.position.y = 34 + Math.sin(timeSec * 3) * 3;
+        mesh.userData.spinTarget.position.y = baseY + Math.sin(timeSec * 3) * 3;
       }
       if (mesh.userData.flameTarget) {
-        const flk = 0.88 + Math.sin(timeSec * 11 + c.x) * 0.16;
-        mesh.userData.flameTarget.scale.set(0.92 + Math.cos(timeSec * 9) * 0.08, flk, 0.92 + Math.sin(timeSec * 9) * 0.08);
+        if (mesh.userData.isFurnace) {
+          const lit = refuge.isFurnaceLit(c.uid);
+          mesh.userData.flameTarget.visible = lit;
+          if (lit) {
+            const flk = 0.85 + Math.sin(timeSec * 14 + c.x) * 0.22;
+            mesh.userData.flameTarget.scale.set(0.95 + Math.cos(timeSec * 10) * 0.1, flk, 0.95 + Math.sin(timeSec * 10) * 0.1);
+          }
+        } else {
+          const flk = 0.88 + Math.sin(timeSec * 11 + c.x) * 0.16;
+          mesh.userData.flameTarget.scale.set(0.92 + Math.cos(timeSec * 9) * 0.08, flk, 0.92 + Math.sin(timeSec * 9) * 0.08);
+        }
       }
     }
     for (const [uid, mesh] of this.constructionMeshes.entries()) {
@@ -706,7 +724,7 @@ export class GameRenderer {
       drawPlaque(pos.x, pos.y, title, 'rgba(245, 200, 91, 0.65)', '#f6dfa4');
     }
 
-    // 0.5. Placas de construcciones del jugador (+ botín acumulado)
+    // 0.5. Placas de construcciones del jugador (+ botín acumulado / estado de horno)
     ctx.font = '600 10px Inter, system-ui, sans-serif';
     for (const c of getIslandConstructions(isl.id)) {
       const def = GameData.buildingMap[c.type];
@@ -715,10 +733,20 @@ export class GameRenderer {
       const labelY = mesh?.userData?.labelY || 58;
       const pos = this.projectToScreen(c.x, labelY, c.y);
       if (!pos || pos.x < -80 || pos.x > this.w + 80 || pos.y < -30 || pos.y > this.h + 30) continue;
-      const stars = '★'.repeat(c.level || 1);
-      drawPlaque(pos.x, pos.y, `${def.name} ${stars}`, 'rgba(86, 194, 134, 0.68)', '#e2f8ec');
+      const lv = c.level || 1;
+      const stars = '★'.repeat(lv);
+      const displayName = def.levelNames?.[lv - 1] || def.name;
+      drawPlaque(pos.x, pos.y, `${displayName} ${stars}`, 'rgba(86, 194, 134, 0.68)', '#e2f8ec');
 
-      if (c.storedLoot) {
+      if (c.type === 'furnace') {
+        const outQty = refuge.getFurnaceOutputTotal(c.uid);
+        const lit = refuge.isFurnaceLit(c.uid);
+        if (outQty > 0) {
+          drawPlaque(pos.x, pos.y - 19, `+${outQty} lingotes`, 'rgba(245, 200, 91, 0.9)', '#fde68a');
+        } else if (lit) {
+          drawPlaque(pos.x, pos.y - 19, 'Fundiendo...', 'rgba(249, 115, 22, 0.9)', '#fed7aa');
+        }
+      } else if (c.storedLoot) {
         const totalLoot = Object.values(c.storedLoot).reduce((s, v) => s + v, 0);
         if (totalLoot > 0) {
           drawPlaque(pos.x, pos.y - 19, `+${totalLoot} botín`, 'rgba(245, 200, 91, 0.85)', '#fde68a');

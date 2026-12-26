@@ -22,9 +22,15 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
 
   const placed = getIslandConstructions(isl.id);
   const tabs = [
-    { id: 'catalog', label: 'Planos de Obra', iconKey: 'build_temple' },
-    { id: 'placed', label: `Construidas aquí (${placed.length})`, iconKey: 'market_stall' }
+    { id: 'station', label: 'Estaciones', iconKey: 'workbench' },
+    { id: 'unique', label: 'Edificios Únicos', iconKey: 'treasure_vault' },
+    { id: 'catalog', label: 'Generales', iconKey: 'build_temple' },
+    { id: 'placed', label: `Mis Obras (${placed.length})`, iconKey: 'market_stall' }
   ];
+
+  if (!tabs.some((t) => t.id === ui.buildTab)) {
+    ui.buildTab = isl.isRefuge ? 'station' : 'station';
+  }
 
   for (const t of tabs) {
     const b = document.createElement('button');
@@ -42,31 +48,68 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
     return;
   }
 
+  const isUniqueTab = ui.buildTab === 'unique';
+  const isStationTab = ui.buildTab === 'station';
+
   const banner = document.createElement('div');
   banner.className = 'card highlight-card';
   banner.innerHTML = `
     <div>
-      <div class="card-title">Arquitectura del Imperio</div>
-      <div class="card-sub">Selecciona una estructura para posicionarla libremente sobre la isla. Cada obra potencia tu economía, crafteo o defensa.</div>
+      <div class="card-title">${isUniqueTab ? 'Edificios Únicos del Refugio (Máx. 1 c/u)' : isStationTab ? 'Estaciones Colocables (estilo Rust)' : 'Obras Generales'}</div>
+      <div class="card-sub">
+        ${
+          isUniqueTab
+            ? 'Cada edificio único otorga mejoras globales permanentes de Nv.1 a Nv.3 en tu Isla Refugio.'
+            : isStationTab
+              ? 'Fabrica y coloca Mesas de Trabajo, Hornos de Fundición, Baúles, Parcelas y tu Casa Personal desde cero.'
+              : 'Estructuras comerciales, defensivas e iluminación para tus islas.'
+        }
+      </div>
     </div>
+    ${!isl.isRefuge && (isUniqueTab || isStationTab) ? `<button class="btn btn-gold btn-sm" id="bld-go-refuge">Ir a Isla Refugio</button>` : ''}
   `;
   bodyEl.appendChild(banner);
 
-  for (const bDef of GameData.buildings) {
+  const goRefBtn = banner.querySelector('#bld-go-refuge');
+  if (goRefBtn) {
+    goRefBtn.onclick = () => {
+      ui.closeModal();
+      ui.travelInstant('isla_refugio');
+    };
+  }
+
+  const list = GameData.buildings.filter((bDef) => {
+    if (isStationTab) return bDef.category === 'station';
+    if (isUniqueTab) return bDef.category === 'unique';
+    return bDef.category !== 'station' && bDef.category !== 'unique';
+  });
+
+  for (const bDef of list) {
+    const rule = building.canBuildHere(bDef.id, isl.id);
+    const alreadyUnique = bDef.unique && building.hasUniqueBuilt(bDef.id);
     const canAfford = building.canAfford(bDef.id);
+    const canPlace = rule.ok && canAfford;
+
     const card = document.createElement('div');
     card.className = 'card';
     card.innerHTML = `
       <div class="card-info">
         <div class="card-ico">${iconHTML(bDef.iconKey, 36)}</div>
         <div>
-          <div class="card-title">${bDef.name} ${bDef.maxLevel > 1 ? `<span class="tag tag-tier">Hasta Nv.${bDef.maxLevel}</span>` : ''}</div>
+          <div class="card-title">
+            ${bDef.name}
+            ${bDef.maxLevel > 1 ? `<span class="tag tag-tier">Hasta Nv.${bDef.maxLevel}</span>` : ''}
+            ${alreadyUnique ? '<span class="tag tag-up">Ya construido</span>' : ''}
+            ${!alreadyUnique && bDef.refugeOnly && !isl.isRefuge ? '<span class="tag tag-gold">Solo Isla Refugio</span>' : ''}
+          </div>
           <div class="card-sub">${bDef.desc}</div>
           ${renderCostChips(bDef.materials, bDef.goldCost)}
         </div>
       </div>
       <div class="card-actions">
-        <button class="btn btn-gold" data-place="${bDef.id}" ${canAfford ? '' : 'disabled'}>Colocar en mapa</button>
+        <button class="btn btn-gold" data-place="${bDef.id}" ${canPlace ? '' : 'disabled'}>
+          ${alreadyUnique ? 'Construido' : !rule.ok ? 'Requiere Refugio' : 'Colocar en mapa'}
+        </button>
       </div>
     `;
     bodyEl.appendChild(card);
@@ -83,7 +126,7 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
 
 function renderPlacedTab(ui, islandId, placed, bodyEl) {
   if (placed.length === 0) {
-    bodyEl.innerHTML = `<div class="card"><div class="card-sub">Aún no has levantado estructuras en esta isla. Abre <strong>Planos de Obra</strong> para construir tu primer edificio.</div></div>`;
+    bodyEl.innerHTML = `<div class="card"><div class="card-sub">Aún no has levantado estructuras en esta isla. Abre <strong>Estaciones</strong> o <strong>Edificios Únicos</strong> para construir desde cero.</div></div>`;
     return;
   }
 
@@ -91,10 +134,16 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
     const def = GameData.buildingMap[c.type];
     if (!def) continue;
     const lv = c.level || 1;
+    const lvName = def.levelNames?.[lv - 1] || def.name;
     const canUpgrade = lv < (def.maxLevel || 1);
     const upCost = canUpgrade ? building.getUpgradeCost(c) : null;
     const canAffordUp = upCost && state.gold >= upCost.gold && hasMaterials(upCost.materials);
     const storedQty = Object.values(c.storedLoot || {}).reduce((s, v) => s + v, 0);
+
+    const openAction =
+      c.type === 'furnace' ? 'furnace' :
+      c.type === 'storage_chest' ? 'chest' :
+      !def.isFarmPlot ? 'station' : null;
 
     const card = document.createElement('div');
     card.className = 'card';
@@ -102,12 +151,13 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
       <div class="card-info">
         <div class="card-ico">${iconHTML(def.iconKey, 36)}</div>
         <div>
-          <div class="card-title">${def.name} <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}</span></div>
+          <div class="card-title">${lvName} <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}</span></div>
           <div class="card-sub">${def.desc}</div>
           ${upCost ? renderCostChips(upCost.materials, upCost.gold) : '<div class="card-sub"><span class="tag tag-up">Nivel Máximo</span></div>'}
         </div>
       </div>
       <div class="card-actions">
+        ${openAction ? `<button class="btn btn-primary btn-sm" data-open-station="${openAction}" data-uid="${c.uid}">Abrir</button>` : ''}
         ${storedQty > 0 ? `<button class="btn btn-success btn-sm" data-collect="${c.uid}">Recoger (${storedQty})</button>` : ''}
         ${canUpgrade ? `<button class="btn btn-gold btn-sm" data-upgrade="${c.uid}" ${canAffordUp ? '' : 'disabled'}>Mejorar</button>` : ''}
         <button class="btn btn-danger btn-sm" data-demolish="${c.uid}">Demoler</button>
@@ -115,6 +165,12 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
     `;
     bodyEl.appendChild(card);
   }
+
+  bodyEl.querySelectorAll('[data-open-station]').forEach((btn) => {
+    btn.onclick = () => {
+      ui.openModal({ type: btn.dataset.openStation, uid: btn.dataset.uid, islandId });
+    };
+  });
 
   bodyEl.querySelectorAll('[data-collect]').forEach((btn) => {
     btn.onclick = () => {
@@ -138,11 +194,13 @@ function renderPlacedTab(ui, islandId, placed, bodyEl) {
 
   bodyEl.querySelectorAll('[data-demolish]').forEach((btn) => {
     btn.onclick = () => {
-      if (!confirm('¿Demoler esta estructura y recuperar 50% de recursos?')) return;
-      building.demolishConstruction(islandId, btn.dataset.demolish);
-      ui.toast('Estructura demolida (50% de materiales reembolsados).');
-      ui.refreshHUD();
-      ui.renderModal();
+      if (!confirm('¿Recoger/demoler esta estructura y recuperar 50% de recursos?')) return;
+      const res = building.demolishConstruction(islandId, btn.dataset.demolish);
+      if (res.ok) {
+        ui.toast('Estructura demolida (50% de materiales reembolsados).');
+        ui.refreshHUD();
+        ui.renderModal();
+      }
     };
   });
 }

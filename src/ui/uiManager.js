@@ -21,6 +21,9 @@ import { renderBuildModal } from './modalBuild.js';
 import { renderCharacterModal } from './modalCharacter.js';
 import { renderMapModal } from './modalMap.js';
 import { renderQuestsModal, renderNewsModal } from './modalQuests.js';
+import { renderFurnaceModal } from './modalFurnace.js';
+import { renderChestModal } from './modalChest.js';
+import { renderStationModal } from './modalStation.js';
 
 const MODAL_HEADER_ICONS = {
   market: 'market_scales',
@@ -29,17 +32,21 @@ const MODAL_HEADER_ICONS = {
   character: 'hero_shield',
   map: 'sail_ship',
   quests: 'quest_scroll',
-  news: 'chronicle'
+  news: 'chronicle',
+  furnace: 'furnace',
+  chest: 'storage_chest',
+  station: 'workbench'
 };
 
 export class UIController {
   constructor(world) {
     this.world = world;
     this.currentModal = null;
+    this.modalContext = null;
     this.lastRenderKey = '';
     this.marketFilter = 'all';
     this.craftTab = 'workbench';
-    this.buildTab = 'catalog';
+    this.buildTab = 'station';
     this.charTab = 'hero';
     this.bagFilter = 'all';
     this.activeEquipSlot = null;
@@ -128,7 +135,8 @@ export class UIController {
   bindBus() {
     bus.on('state_changed', () => this.refreshHUD());
     bus.on('toast', (msg) => this.toast(msg));
-    bus.on('open_modal', (type) => this.openModal(type));
+    bus.on('open_modal', (payload) => this.openModal(payload));
+    bus.on('travel_instant', (destId) => this.travelInstant(destId));
     bus.on('start_fishing', (spot) => this.startFishing(spot));
     bus.on('day_rollover', () => this.advanceDay());
     bus.on('level_up', ({ level }) => {
@@ -152,7 +160,7 @@ export class UIController {
     const found = order.find((id) => (state.inventory[id] || 0) > 0);
     if (!found) {
       audio.playError();
-      this.toast('No tienes pociones. Prepara Ambrosía o Pan en la Mesa de Crafteo.');
+      this.toast('No tienes pociones. Prepara Ambrosía o Pan en Alquimia.');
       return;
     }
     const res = useConsumable(found);
@@ -177,27 +185,51 @@ export class UIController {
     renderHUD(this.world);
   }
 
-  advanceDay() {
+  advanceDay(fullHeal = false) {
     const summary = economy.advanceDay();
     const stats = getPlayerStats();
     state.energy = stats.maxEnergy;
-    state.hp = Math.min(stats.maxHp, state.hp + Math.round(stats.maxHp * 0.45));
+    state.hp = fullHeal ? stats.maxHp : Math.min(stats.maxHp, state.hp + Math.round(stats.maxHp * 0.45));
     state.timeOfDay = 0.24;
     audio.playUpgrade();
 
     const extras = [];
     if (summary.passiveGold > 0) extras.push(`+${summary.passiveGold} oro de tus bazares`);
     if (summary.producedCount > 0) extras.push(`+${summary.producedCount} recursos en talleres`);
+    if (summary.smeltedCount > 0) extras.push(`+${summary.smeltedCount} lingotes en hornos`);
     const extraText = extras.length ? ` · ${extras.join(' · ')}` : '';
-    this.toast(`Amanece el Día ${state.day}. Energía restaurada${extraText}.`);
+    this.toast(`Amanece el Día ${state.day}. ${fullHeal ? 'HP y Energía al 100%' : 'Energía restaurada'}${extraText}.`);
 
     saveGame();
     this.refreshHUD();
     if (this.currentModal) this.renderModal();
   }
 
-  openModal(type) {
-    this.currentModal = type;
+  restAtRefuge() {
+    this.advanceDay(true);
+  }
+
+  travelInstant(destId) {
+    const dest = GameData.islandMap[destId];
+    if (!dest || this.isSailing) return;
+    building.cancelBuildMode();
+    this.closeModal();
+    this.world.loadIsland(destId);
+    audio.playSplash();
+    this.toast(`Barquero: llegaste gratis a ${dest.name}.`);
+    this.refreshHUD();
+  }
+
+  openModal(payload) {
+    if (typeof payload === 'object' && payload !== null) {
+      this.currentModal = payload.type;
+      this.modalContext = payload;
+      if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
+      if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
+    } else {
+      this.currentModal = payload;
+      this.modalContext = null;
+    }
     this.activeEquipSlot = null;
     document.getElementById('game-modal').classList.remove('hidden');
     this.renderModal();
@@ -205,6 +237,7 @@ export class UIController {
 
   closeModal() {
     this.currentModal = null;
+    this.modalContext = null;
     this.activeEquipSlot = null;
     this.lastRenderKey = '';
     document.getElementById('game-modal').classList.add('hidden');
@@ -215,6 +248,9 @@ export class UIController {
     if (this.currentModal === 'craft') return this.craftTab;
     if (this.currentModal === 'build') return this.buildTab;
     if (this.currentModal === 'character') return this.charTab;
+    if (this.currentModal === 'furnace' || this.currentModal === 'chest' || this.currentModal === 'station') {
+      return this.modalContext?.uid || '';
+    }
     return '';
   }
 
@@ -244,6 +280,9 @@ export class UIController {
     else if (this.currentModal === 'map') renderMapModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'quests') renderQuestsModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'news') renderNewsModal(this, titleEl, bodyEl);
+    else if (this.currentModal === 'furnace') renderFurnaceModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'chest') renderChestModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'station') renderStationModal(this, titleEl, tabsEl, bodyEl);
 
     bodyEl.scrollTop = keepScroll ? prevScrollTop : 0;
   }
@@ -256,6 +295,9 @@ export class UIController {
 
     const dest = GameData.islandMap[destId];
     const sailTier = GameData.shipUpgrades.sails[state.ship.sails - 1];
+    const shipyardPct = getPlayerStats().refugeBonuses?.sailDiscountPct || 0;
+    const shipyardTimeMult = 1 - shipyardPct / 100;
+
     const modal = document.getElementById('sailing-modal');
     const bar = document.getElementById('sailing-bar');
     const shipEl = document.getElementById('sailing-ship');
@@ -268,7 +310,7 @@ export class UIController {
 
     let progress = 0;
     let eventTriggered = false;
-    const stepMs = Math.max(42, Math.round(85 / sailTier.speed));
+    const stepMs = Math.max(28, Math.round((85 / sailTier.speed) * shipyardTimeMult));
 
     const timer = setInterval(() => {
       progress += 6;

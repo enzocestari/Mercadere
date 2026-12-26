@@ -70,6 +70,8 @@ export function createInitialState() {
     },
     farms: {},
     constructions: {},
+    chests: {},
+    furnaces: {},
     questsClaimed: [],
     stats: {
       earnedGold: 0,
@@ -108,6 +110,8 @@ function hydrateState(parsed) {
     inventory: { ...(parsed.inventory || base.inventory) },
     farms: { ...(parsed.farms || {}) },
     constructions: { ...(parsed.constructions || {}) },
+    chests: { ...(parsed.chests || {}) },
+    furnaces: { ...(parsed.furnaces || {}) },
     questsClaimed: Array.isArray(parsed.questsClaimed) ? parsed.questsClaimed : [],
     visitedIslands: Array.isArray(parsed.visitedIslands) ? parsed.visitedIslands : base.visitedIslands,
     stats: {
@@ -133,18 +137,71 @@ export function getIslandConstructions(islandId = state.currentIslandId) {
   return state.constructions[islandId];
 }
 
+export function getRefugeBonuses() {
+  const all = getAllConstructions();
+  let workbenchLevel = 0;
+  let houseLevel = 0;
+  let asclepiusLevel = 0;
+  let alchemyTowerLevel = 0;
+  let shipyardLevel = 0;
+  let treasureVaultLevel = 0;
+  let hephaestusLevel = 0;
+
+  for (const c of all) {
+    const lv = c.level || 1;
+    if (c.type === 'workbench') workbenchLevel = Math.max(workbenchLevel, lv);
+    else if (c.type === 'refuge_house') houseLevel = Math.max(houseLevel, lv);
+    else if (c.type === 'healing_shrine') asclepiusLevel = Math.max(asclepiusLevel, lv);
+    else if (c.type === 'alchemy_tower') alchemyTowerLevel = Math.max(alchemyTowerLevel, lv);
+    else if (c.type === 'private_shipyard') shipyardLevel = Math.max(shipyardLevel, lv);
+    else if (c.type === 'treasure_vault') treasureVaultLevel = Math.max(treasureVaultLevel, lv);
+    else if (c.type === 'hephaestus_anvil') hephaestusLevel = Math.max(hephaestusLevel, lv);
+  }
+
+  return {
+    workbenchLevel,
+    houseLevel,
+    asclepiusLevel,
+    alchemyTowerLevel,
+    shipyardLevel,
+    treasureVaultLevel,
+    hephaestusLevel,
+    bonusHp: asclepiusLevel * 25,
+    bonusEnergy: houseLevel * 20,
+    alchemyExtraChance: alchemyTowerLevel * 0.15,
+    sailDiscountPct: shipyardLevel * 15,
+    sellBonusPct: treasureVaultLevel * 5,
+    chestSlotBonus: treasureVaultLevel * 6,
+    craftBonusPct: hephaestusLevel * 12,
+    craftGoldDiscountPct: hephaestusLevel * 10
+  };
+}
+
 export function getPlayerStats() {
   const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.espada_bronce;
   const armor = GameData.armors[state.equipment.armor] || GameData.armors.tunica_viajero;
   const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
   const { str, vit, trade } = state.attributes;
+  const refugeBonuses = getRefugeBonuses();
 
-  const maxHp = CONFIG.PLAYER.BASE_HP + (state.level - 1) * 14 + (vit - 1) * 18 + (armor.bonusHp || 0) + (amulet.bonusHp || 0);
-  const maxEnergy = CONFIG.PLAYER.BASE_ENERGY + (state.level - 1) * 8 + (trade - 1) * 12;
+  const maxHp =
+    CONFIG.PLAYER.BASE_HP +
+    (state.level - 1) * 14 +
+    (vit - 1) * 18 +
+    (armor.bonusHp || 0) +
+    (amulet.bonusHp || 0) +
+    refugeBonuses.bonusHp;
+
+  const maxEnergy =
+    CONFIG.PLAYER.BASE_ENERGY +
+    (state.level - 1) * 8 +
+    (trade - 1) * 12 +
+    refugeBonuses.bonusEnergy;
+
   const atk = CONFIG.PLAYER.BASE_ATK + (state.level - 1) * 2 + (str - 1) * 4 + (weapon.atk || 0) + (amulet.atk || 0);
   const def = CONFIG.PLAYER.BASE_DEF + Math.floor((state.level - 1) * 0.8) + (vit - 1) * 2 + (armor.def || 0) + (amulet.def || 0);
   const critChance = Math.min(0.68, (weapon.crit || 0.08) + (str - 1) * 0.015);
-  const tradeBonus = 1 + (trade - 1) * 0.04 + (amulet.tradePct || 0) / 100;
+  const tradeBonus = 1 + (trade - 1) * 0.04 + (amulet.tradePct || 0) / 100 + refugeBonuses.sellBonusPct / 100;
   const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(45, (state.level - 1) * 3);
 
   let craftBonusPct = 0;
@@ -153,7 +210,20 @@ export function getPlayerStats() {
     if (defB?.craftBonusPct) craftBonusPct += defB.craftBonusPct * (c.level || 1);
   }
 
-  return { maxHp, maxEnergy, atk, def, critChance, tradeBonus, speed, weapon, armor, amulet, craftBonusPct };
+  return {
+    maxHp,
+    maxEnergy,
+    atk,
+    def,
+    critChance,
+    tradeBonus,
+    speed,
+    weapon,
+    armor,
+    amulet,
+    craftBonusPct,
+    refugeBonuses
+  };
 }
 
 export function getCargoUsed() {

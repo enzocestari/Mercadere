@@ -5,6 +5,7 @@ import { iconHTML } from './icons.js';
 
 const CRAFT_TABS = [
   { id: 'workbench', label: 'Mesa de Forja', iconKey: 'craft_anvil' },
+  { id: 'alchemy', label: 'Alquimia', iconKey: 'pocion_ambrosia' },
   { id: 'upgrades', label: 'Herramientas y Barco', iconKey: 'sail_ship' }
 ];
 
@@ -64,9 +65,71 @@ function loadRecipeIntoBench(ui, recipe) {
   audio.playPlant();
 }
 
+function renderAlchemyTab(ui, bodyEl) {
+  const { refugeBonuses } = getPlayerStats();
+  const extraPct = Math.round((refugeBonuses?.alchemyExtraChance || 0) * 100);
+  const recipes = GameData.recipes.filter((r) => r.category === 'consumable');
+
+  const banner = document.createElement('div');
+  banner.className = 'card highlight-card';
+  banner.innerHTML = `
+    <div>
+      <div class="card-title">${iconHTML('pocion_ambrosia', 20)} Boticario y Alquimia</div>
+      <div class="card-sub">
+        Prepara pociones, elíxires y provisiones con tus cultivos y hierbas medicinales.
+        ${extraPct > 0 ? `<strong style="color:#7ee2aa"> · Torre Alquímica activa: ${extraPct}% de +1 poción gratis!</strong>` : ' Construye la Torre Alquímica en Isla Refugio para pociones extra gratis.'}
+      </div>
+    </div>
+  `;
+  bodyEl.appendChild(banner);
+
+  for (const r of recipes) {
+    const check = crafting.canCraft(r.id);
+    const goldCost = crafting.getEffectiveGoldCost(r);
+    const matsHtml = r.inputs.map((inp) => {
+      const it = GameData.itemMap[inp.id];
+      const have = state.inventory[inp.id] || 0;
+      return `<span class="mat-chip ${have >= inp.qty ? 'ok' : 'missing'}">${iconHTML(it?.iconKey || 'trigo', 14)} ${it?.name || inp.id}: ${have}/${inp.qty}</span>`;
+    }).join('');
+    const goldChip = goldCost > 0
+      ? `<span class="mat-chip ${state.gold >= goldCost ? 'ok' : 'missing'}">${iconHTML('gold_coin', 14)} ${goldCost}</span>`
+      : '';
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-info">
+        <div class="card-ico">${iconHTML(r.iconKey, 36)}</div>
+        <div>
+          <div class="card-title">${r.name} <span class="tag tag-tier">×${r.output.qty || 1}</span> <span class="tag tag-up">+${r.xp} XP</span></div>
+          <div class="card-sub">${r.desc}</div>
+          <div class="mat-list">${matsHtml}${goldChip}</div>
+        </div>
+      </div>
+      <div class="card-actions">
+        <button class="btn btn-success" data-alch-craft="${r.id}" ${check.ok ? '' : 'disabled'}>${check.ok ? 'Alquimizar' : check.reason}</button>
+      </div>
+    `;
+    bodyEl.appendChild(card);
+  }
+
+  bodyEl.querySelectorAll('[data-alch-craft]').forEach((btn) => {
+    btn.onclick = () => {
+      const res = crafting.craft(btn.dataset.alchCraft);
+      if (res.ok) {
+        ui.toast(res.message);
+        ui.refreshHUD();
+        ui.renderModal();
+      } else {
+        ui.toast(res.reason);
+      }
+    };
+  });
+}
+
 export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   initWorkbenchState(ui);
-  titleEl.textContent = 'Mesa de Crafteo y Forja';
+  titleEl.textContent = ui.craftTab === 'alchemy' ? 'Alquimia y Pociones' : 'Mesa de Crafteo y Forja';
 
   for (const t of CRAFT_TABS) {
     const b = document.createElement('button');
@@ -77,6 +140,11 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
     tabsEl.appendChild(b);
+  }
+
+  if (ui.craftTab === 'alchemy') {
+    renderAlchemyTab(ui, bodyEl);
+    return;
   }
 
   if (ui.craftTab === 'upgrades') {
@@ -126,8 +194,9 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
         ${activeRecipe.output.qty > 1 ? `<span class="slot-qty">×${activeRecipe.output.qty}</span>` : ''}
       </div>
     `;
-    const goldTag = activeRecipe.goldCost > 0
-      ? `<span class="inline-price">${iconHTML('gold_coin', 14)} ${activeRecipe.goldCost}</span>`
+    const effGold = crafting.getEffectiveGoldCost(activeRecipe);
+    const goldTag = effGold > 0
+      ? `<span class="inline-price">${iconHTML('gold_coin', 14)} ${effGold}</span>`
       : '<span class="tag tag-up">Sin costo en oro</span>';
 
     resultInfoHtml = `
@@ -167,7 +236,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
 
   leftCol.innerHTML = `
     <div class="section-heading">
-      <span>Yunque Interactivo ${craftBonusPct > 0 ? `(+${craftBonusPct}% XP)` : ''}</span>
+      <span>Yunque Interactivo ${craftBonusPct > 0 ? `(+${craftBonusPct}% XP)` : ''} · Mesa Nv.${crafting.getEffectiveWorkbenchLevel()}</span>
       <button class="btn btn-ghost btn-sm" id="btn-bench-clear">Limpiar Mesa</button>
     </div>
     <div class="forge-bench-row">
@@ -194,12 +263,15 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     (f) => `<button class="tab-btn ${ui.recipeFilter === f.id ? 'active' : ''}" style="padding:4px 8px;font-size:11px" data-rfilter="${f.id}">${f.label}</button>`
   ).join('');
 
+  const curBenchLv = crafting.getEffectiveWorkbenchLevel();
   const filteredRecipes = GameData.recipes.filter((r) => ui.recipeFilter === 'all' || r.category === ui.recipeFilter);
   const recipesHtml = filteredRecipes
     .map((r) => {
       const check = crafting.canCraft(r.id);
       const isOwned = crafting.isRecipeOwnedGear(r);
       const active = activeRecipe && activeRecipe.id === r.id;
+      const effGold = crafting.getEffectiveGoldCost(r);
+      const needsBench = r.reqWorkbench && curBenchLv < r.reqWorkbench;
       const matsMini = r.inputs
         .map((inp) => {
           const it = GameData.itemMap[inp.id];
@@ -207,8 +279,8 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
           return `<span class="mat-chip ${ok ? 'ok' : 'missing'}" style="padding:1px 5px;font-size:10px">${iconHTML(it?.iconKey || 'roble', 13)} ${inp.qty}</span>`;
         })
         .join('');
-      const goldMini = r.goldCost > 0
-        ? `<span class="mat-chip ${state.gold >= r.goldCost ? 'ok' : 'missing'}" style="padding:1px 5px;font-size:10px">${iconHTML('gold_coin', 13)} ${r.goldCost}</span>`
+      const goldMini = effGold > 0
+        ? `<span class="mat-chip ${state.gold >= effGold ? 'ok' : 'missing'}" style="padding:1px 5px;font-size:10px">${iconHTML('gold_coin', 13)} ${effGold}</span>`
         : '';
 
       return `
@@ -219,7 +291,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
           <div style="flex:1;min-width:0">
             <div class="card-title" style="font-size:12.5px">
               ${r.name}
-              ${isOwned ? '<span class="tag tag-up">Forjado</span>' : check.ok ? '<span class="tag tag-gold">Listo</span>' : ''}
+              ${isOwned ? '<span class="tag tag-up">Forjado</span>' : needsBench ? `<span class="tag tag-down">Mesa Nv.${r.reqWorkbench}</span>` : check.ok ? '<span class="tag tag-gold">Listo</span>' : ''}
             </div>
             <div class="mat-list" style="margin-top:3px">${matsMini}${goldMini}</div>
           </div>

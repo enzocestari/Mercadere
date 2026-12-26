@@ -1,4 +1,5 @@
 import { GameData, state, getPlayerStats } from '../core/state.js';
+import { refuge } from './refuge.js';
 
 const CYCLES = [
   { id: 'estabilidad', name: 'Estabilidad', mult: 1.0, desc: 'Flujo comercial equilibrado en el Egeo.' },
@@ -30,7 +31,7 @@ export class EconomySystem {
         cycleDaysLeft: 4,
         activeEpisode: null,
         pendingRumor: null,
-        newsLog: ['Día 1: Desembarcas en Ágora de Olivos con 160 dracmas de oro.'],
+        newsLog: ['Día 1: Desembarcas en Ágora Segura (Safety) con 180 dracmas de oro.'],
         markets: {}
       };
     }
@@ -73,6 +74,11 @@ export class EconomySystem {
     return state.economy?.pendingRumor || null;
   }
 
+  isItemBuyable(itemId) {
+    const item = GameData.itemMap[itemId];
+    return Boolean(item && item.buyable !== false);
+  }
+
   getMarketEntry(islandId, itemId) {
     if (!state.economy?.markets) this.init();
     if (!state.economy.markets[islandId]) state.economy.markets[islandId] = {};
@@ -110,6 +116,7 @@ export class EconomySystem {
     let best = null;
     let maxP = -1;
     for (const isl of GameData.islands) {
+      if (isl.isRefuge) continue;
       const p = this.getSellPrice(isl.id, itemId);
       if (p > maxP) {
         maxP = p;
@@ -266,7 +273,8 @@ export class EconomySystem {
       }
     }
 
-    return { passiveGold, producedCount };
+    const smeltedCount = refuge.advanceFurnacesOnDay();
+    return { passiveGold, producedCount, smeltedCount };
   }
 }
 

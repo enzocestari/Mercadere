@@ -1,6 +1,7 @@
 import {
   GameData,
   state,
+  getPlayerStats,
   getCargoUsed,
   getMaxCargo,
   addItem,
@@ -72,11 +73,14 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
     ui.selectedMarketItemId = list[0]?.id || null;
   }
 
+  const { refugeBonuses } = getPlayerStats();
+  const vaultBonusPct = refugeBonuses?.sellBonusPct || 0;
+
   const banner = document.createElement('div');
   banner.className = 'card highlight-card';
   banner.innerHTML = `
     <div>
-      <div class="card-title">Bolsa Mercantil de ${isl.name}</div>
+      <div class="card-title">Bolsa Mercantil de ${isl.name} ${vaultBonusPct > 0 ? `<span class="tag tag-gold">+${vaultBonusPct}% Venta (Cámara del Tesoro)</span>` : ''}</div>
       <div class="card-sub">Barato aquí: <strong>${isl.specialty}</strong> · Paga primas por: <strong>${isl.demand}</strong></div>
     </div>
     <span class="tag tag-aegean">${iconHTML('bag_cargo', 14)} ${getCargoUsed()}/${getMaxCargo()}</span>
@@ -92,19 +96,20 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
 
   for (const item of list) {
     const entry = economy.getMarketEntry(isl.id, item.id);
-    const buyP = economy.getBuyPrice(isl.id, item.id);
+    const isBuyable = economy.isItemBuyable(item.id);
+    const displayPrice = isBuyable ? economy.getBuyPrice(isl.id, item.id) : economy.getSellPrice(isl.id, item.id);
     const owned = state.inventory[item.id] || 0;
     const diff = entry.price - entry.prevPrice;
     const selected = ui.selectedMarketItemId === item.id;
 
     const slot = document.createElement('button');
     slot.className = `rpg-slot market-slot rarity-${item.rarity || 'common'} ${selected ? 'selected' : ''}`;
-    slot.title = item.name;
+    slot.title = isBuyable ? item.name : `${item.name} (SOLO VENTA · ${item.source || 'Botín'})`;
     slot.innerHTML = `
-      ${owned > 0 ? `<span class="slot-badge-top" style="color:#7ee2aa">×${owned}</span>` : ''}
+      ${owned > 0 ? `<span class="slot-badge-top" style="color:#7ee2aa">×${owned}</span>` : (!isBuyable ? `<span class="slot-badge-top" style="color:#f5c85b;font-size:8px">VENTA</span>` : '')}
       ${diff !== 0 ? `<span style="position:absolute;top:2px;right:4px;font-size:9px;font-weight:800;color:${diff > 0 ? '#56c286' : '#ef5347'}">${diff > 0 ? '▲' : '▼'}</span>` : ''}
       ${iconHTML(item.iconKey, 34)}
-      <span class="market-slot-price">${iconHTML('gold_coin', 12)} ${buyP}</span>
+      <span class="market-slot-price" style="${isBuyable ? '' : 'color:#7ee2aa'}">${iconHTML('gold_coin', 12)} ${displayPrice}</span>
     `;
     slot.onclick = () => {
       ui.selectedMarketItemId = item.id;
@@ -120,14 +125,15 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
   const selItem = GameData.itemMap[ui.selectedMarketItemId];
   if (selItem) {
     const entry = economy.getMarketEntry(isl.id, selItem.id);
+    const isBuyable = economy.isItemBuyable(selItem.id);
     const buyP = economy.getBuyPrice(isl.id, selItem.id);
     const sellP = economy.getSellPrice(isl.id, selItem.id);
     const owned = state.inventory[selItem.id] || 0;
     const diff = entry.price - entry.prevPrice;
     const best = economy.getBestIslandFor(selItem.id);
 
-    const canBuy1 = state.gold >= buyP && entry.stock >= 1 && getCargoUsed() < getMaxCargo();
-    const canBuy5 = state.gold >= buyP * 5 && entry.stock >= 5 && getCargoUsed() + 5 <= getMaxCargo();
+    const canBuy1 = isBuyable && state.gold >= buyP && entry.stock >= 1 && getCargoUsed() < getMaxCargo();
+    const canBuy5 = isBuyable && state.gold >= buyP * 5 && entry.stock >= 5 && getCargoUsed() + 5 <= getMaxCargo();
 
     const rarityLabels = {
       common: 'Común',
@@ -146,6 +152,7 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
           <div class="card-title">${selItem.name}</div>
           <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
             <span class="tag tag-tier">${rarityLabels[selItem.rarity] || 'Común'}</span>
+            ${!isBuyable ? '<span class="tag tag-gold">SOLO VENTA</span>' : ''}
             ${diff > 0 ? `<span class="tag tag-up">▲ +${diff}</span>` : diff < 0 ? `<span class="tag tag-down">▼ ${diff}</span>` : '<span class="tag tag-aegean">Estable</span>'}
           </div>
           <div class="card-sub">${selItem.desc || ''}</div>
@@ -155,25 +162,35 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
       <div class="price-chart-box">
         <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-muted);margin-bottom:4px">
           <span>Historial de Cotización</span>
-          <span>Stock en puerto: <strong style="color:var(--text-parchment)">${entry.stock}</strong></span>
+          <span>${isBuyable ? `Stock en puerto: <strong style="color:var(--text-parchment)">${entry.stock}</strong>` : `Origen: <strong style="color:#f5c85b">${selItem.source || 'Aventura'}</strong>`}</span>
         </div>
         ${buildAreaChartSVG(entry.history)}
       </div>
 
-      <div class="stat-line"><span>Precio de Compra</span><span class="inline-price">${iconHTML('gold_coin', 15)} ${buyP}</span></div>
+      ${isBuyable
+        ? `<div class="stat-line"><span>Precio de Compra</span><span class="inline-price">${iconHTML('gold_coin', 15)} ${buyP}</span></div>`
+        : `<div class="stat-line"><span>Disponibilidad</span><span style="color:#f5c85b;font-weight:700">No se vende · Origen: ${selItem.source || 'Aventura'}</span></div>`}
       <div class="stat-line"><span>Precio de Venta</span><span class="inline-price" style="color:#7ee2aa">${iconHTML('gold_coin', 15)} ${sellP}</span></div>
       <div class="stat-line"><span>En tu Bodega</span><strong>${owned} u.</strong></div>
       <div class="stat-line"><span>Mejor Puerto de Venta</span><strong>${best ? `${best.island.name} (${best.price})` : '—'}</strong></div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:4px">
-        <button class="btn btn-primary" id="mk-buy-1" ${canBuy1 ? '' : 'disabled'}>Comprar ×1</button>
-        <button class="btn btn-ghost" id="mk-buy-5" ${canBuy5 ? '' : 'disabled'}>Comprar ×5</button>
+        ${isBuyable
+          ? `<button class="btn btn-primary" id="mk-buy-1" ${canBuy1 ? '' : 'disabled'}>Comprar ×1</button>
+             <button class="btn btn-ghost" id="mk-buy-5" ${canBuy5 ? '' : 'disabled'}>Comprar ×5</button>`
+          : `<div style="grid-column:1/-1;padding:7px 10px;border-radius:8px;background:rgba(245,200,91,0.1);border:1px solid rgba(245,200,91,0.3);font-size:11px;color:#f6dfa4;text-align:center">
+               <strong>SOLO VENTA</strong> — Consíguelo mediante <strong>${selItem.source || 'Caza / Minería / Crafteo'}</strong>
+             </div>`}
         <button class="btn btn-success" id="mk-sell-1" ${owned <= 0 ? 'disabled' : ''}>Vender ×1</button>
         <button class="btn btn-gold" id="mk-sell-all" ${owned <= 0 ? 'disabled' : ''}>Vender Todo (${owned})</button>
       </div>
     `;
 
     const doBuy = (qty) => {
+      if (!economy.isItemBuyable(selItem.id)) {
+        audio.playError();
+        return;
+      }
       const total = economy.getBuyPrice(isl.id, selItem.id) * qty;
       if (state.gold < total || entry.stock < qty || getCargoUsed() + qty > getMaxCargo()) {
         audio.playError();
@@ -203,8 +220,10 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
 
-    inspector.querySelector('#mk-buy-1').onclick = () => doBuy(1);
-    inspector.querySelector('#mk-buy-5').onclick = () => doBuy(5);
+    const buy1Btn = inspector.querySelector('#mk-buy-1');
+    const buy5Btn = inspector.querySelector('#mk-buy-5');
+    if (buy1Btn) buy1Btn.onclick = () => doBuy(1);
+    if (buy5Btn) buy5Btn.onclick = () => doBuy(5);
     inspector.querySelector('#mk-sell-1').onclick = () => doSell(1);
     inspector.querySelector('#mk-sell-all').onclick = () => doSell(owned);
   }
