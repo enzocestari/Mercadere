@@ -7,11 +7,11 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
  * Coloca cada .glb en ./assets/models/ y cambia enabled a true para activarlo.
  */
 export const MODEL_MANIFEST = {
-  // Personaje principal (Rigged + Animaciones Idle/Walk/Attack)
+  // Personaje principal (Rigged + Animaciones Idle_9 / Running / Walking / Right_Hand_Sword_Slash)
   hero: {
-    url: './assets/models/hero_hoplite.glb',
-    enabled: false,
-    targetHeight: 54,
+    url: './assets/models/hero_base.glb',
+    enabled: true,
+    targetHeight: 56,
     yOffset: 0,
     rotY: 0
   },
