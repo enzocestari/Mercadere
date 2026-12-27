@@ -121,17 +121,20 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
         </div>
         <div class="tq1-market-hint">
           ${ui.marketTab === 'shop'
-            ? `Toca o clic derecho para comprar · Las armas solo se forjan con piezas de enemigos${vaultBonusPct > 0 ? ` · +${vaultBonusPct}% venta` : ''}`
-            : 'Recupera objetos vendidos recientemente al mismo precio.'}
+            ? (vaultBonusPct > 0 ? `+${vaultBonusPct}% valor de venta` : '')
+            : 'Recompra al mismo precio'}
         </div>
         <div id="tq1-merchant-list" class="tq1-merchant-grid"></div>
       </section>
 
-      <!-- DERECHA: INVENTARIO EN CUADRÍCULA 12×5 DEL JUGADOR -->
+      <!-- DERECHA: INVENTARIO / MATERIALES EN CUADRÍCULA 12×5 DEL JUGADOR -->
       <section class="tq1-market-right">
         <div class="tq1-market-bar">
-          <span class="tq1-block-hdr">Tu Inventario (clic / clic der. para vender)</span>
-          <span class="tq1-cap-txt">Celdas ${getGridUsedCells()}/${getGridTotalCells()}</span>
+          <div class="tq1-seg-tabs">
+            <button type="button" class="tq1-seg-btn ${ui.marketBagKey !== 'materialsGrid' ? 'active' : ''}" data-mk-bag="bagGrid">Inventario</button>
+            <button type="button" class="tq1-seg-btn ${ui.marketBagKey === 'materialsGrid' ? 'active' : ''}" data-mk-bag="materialsGrid">Materiales</button>
+          </div>
+          <span class="tq1-cap-txt">Celdas ${getGridUsedCells(ui.marketBagKey || 'bagGrid')}/${getGridTotalCells()}</span>
         </div>
         <div id="tq1-market-bag-host"></div>
         <div class="tq1-bag-footer">
@@ -157,6 +160,13 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
   wrap.querySelectorAll('[data-mk-grp]').forEach((btn) => {
     btn.onclick = () => {
       ui.marketShopGroup = btn.dataset.mkGrp;
+      ui.renderModal();
+    };
+  });
+
+  wrap.querySelectorAll('[data-mk-bag]').forEach((btn) => {
+    btn.onclick = () => {
+      ui.marketBagKey = btn.dataset.mkBag;
       ui.renderModal();
     };
   });
@@ -325,6 +335,7 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
   };
 
   const sellGridEntry = (entry, meta) => {
+    if (entry.kind === 'tool') return;
     hideTQTooltip();
     const totalGold = getSellValueForEntry(entry, meta);
     const removed = removeGridEntry(entry.uid);
@@ -353,12 +364,13 @@ export function renderMarketModal(ui, titleEl, tabsEl, bodyEl) {
   };
 
   renderTetrisGrid(bagHost, ui, {
+    gridKey: ui.marketBagKey || 'bagGrid',
     allowDrag: false,
     onItemClick: sellGridEntry,
     onItemRightClick: sellGridEntry,
     getItemTooltipExtra: (entry, meta) => ({
-      sellPrice: getSellValueForEntry(entry, meta),
-      desc: `${meta.desc} (Clic para vender por ${getSellValueForEntry(entry, meta)} Oro)`
+      sellPrice: entry.kind === 'tool' ? 0 : getSellValueForEntry(entry, meta),
+      desc: meta.desc
     })
   });
 }

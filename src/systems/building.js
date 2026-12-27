@@ -41,7 +41,7 @@ export class BuildingSystem {
       return { ok: false, reason: 'Edificio único ya construido (máx. 1)' };
     }
     if (def.refugeOnly && islandId !== 'isla_refugio') {
-      return { ok: false, reason: 'Solo construible en tu Isla Refugio' };
+      return { ok: false, reason: 'Solo se puede colocar en tu Isla Privada.' };
     }
     return { ok: true };
   }

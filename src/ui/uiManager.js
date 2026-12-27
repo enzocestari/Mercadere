@@ -18,6 +18,7 @@ import { refreshHUD as renderHUD } from './hudView.js';
 import { renderMarketModal } from './modalMarket.js';
 import { renderCraftModal, renderAlchemyModal } from './modalCraft.js';
 import { renderBuildModal } from './modalBuild.js';
+import { renderBuildingsInventoryModal } from './modalBuildings.js';
 import { renderCharacterModal, hideTQTooltip } from './modalCharacter.js';
 import { heroPreview3D } from '../render/heroPreview3d.js';
 import { renderMapModal } from './modalMap.js';
@@ -33,6 +34,7 @@ const MODAL_HEADER_ICONS = {
   blacksmith: 'craft_anvil',
   alchemy: 'pocion_ambrosia',
   build: 'build_temple',
+  buildings: 'build_temple',
   character: 'hero_shield',
   map: 'sail_ship',
   quests: 'quest_scroll',
@@ -70,10 +72,10 @@ export class UIController {
       if (this.isSailing) return;
       audio.unlock();
       building.cancelBuildMode();
-      if (this.currentModal === 'character' && (!this.bagView || this.bagView === 'grid')) {
+      if (this.currentModal === 'character') {
         this.closeModal();
       } else {
-        this.openModal({ type: 'character', bagView: 'grid' });
+        this.openModal({ type: 'character', tab: 'inventory' });
       }
     });
 
@@ -89,10 +91,10 @@ export class UIController {
       if (this.isSailing) return;
       audio.unlock();
       building.cancelBuildMode();
-      if (this.currentModal === 'character' && this.bagView === 'buildings') {
+      if (this.currentModal === 'buildings') {
         this.closeModal();
       } else {
-        this.openModal({ type: 'character', bagView: 'buildings' });
+        this.openModal('buildings');
       }
     });
 
@@ -236,7 +238,7 @@ export class UIController {
       this.modalContext = payload;
       if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
       if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
-      if (payload.type === 'character' && payload.bagView) this.bagView = payload.bagView;
+      if (payload.type === 'character' && payload.tab) this.charRightTab = payload.tab;
     } else {
       this.currentModal = payload;
       this.modalContext = null;
@@ -255,12 +257,12 @@ export class UIController {
   }
 
   getActiveSubTabKey() {
-    if (this.currentModal === 'market') return `${this.marketTab}:${this.marketShopGroup}`;
+    if (this.currentModal === 'market') return `${this.marketTab}:${this.marketShopGroup}:${this.marketBagKey || 'bagGrid'}`;
     if (this.currentModal === 'craft') return this.craftTab;
     if (this.currentModal === 'build') return this.buildTab;
-    if (this.currentModal === 'character') return this.bagView || 'grid';
+    if (this.currentModal === 'character') return this.charRightTab || 'inventory';
     if (this.currentModal === 'diary') return this.diaryTab || 'quests';
-    if (this.currentModal === 'blacksmith') return this.blacksmithTab || 'chaos';
+    if (this.currentModal === 'blacksmith') return this.blacksmithTab || 'forge';
     if (this.currentModal === 'furnace' || this.currentModal === 'chest' || this.currentModal === 'station') {
       return this.modalContext?.uid || '';
     }
@@ -283,6 +285,7 @@ export class UIController {
 
     if (sheetEl) {
       sheetEl.classList.toggle('tq1-sheet', this.currentModal === 'character');
+      sheetEl.classList.toggle('tq1-buildings-sheet', this.currentModal === 'buildings');
       sheetEl.classList.toggle('tq1-market-sheet', this.currentModal === 'market');
     }
 
@@ -297,8 +300,7 @@ export class UIController {
     const hdrIconKey = MODAL_HEADER_ICONS[this.currentModal] || 'gold_coin';
     if (titleIconEl) titleIconEl.innerHTML = iconHTML(hdrIconKey, 18);
     if (goldBadgeEl) {
-      // En Héroe y Mercader el oro se muestra en la esquina inferior de la cuadrícula 12×5
-      if (this.currentModal === 'character' || this.currentModal === 'market') {
+      if (this.currentModal === 'character' || this.currentModal === 'market' || this.currentModal === 'buildings') {
         goldBadgeEl.classList.add('hidden');
       } else {
         goldBadgeEl.classList.remove('hidden');
@@ -311,6 +313,7 @@ export class UIController {
     else if (this.currentModal === 'blacksmith') renderBlacksmithModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'alchemy') renderAlchemyModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'build') renderBuildModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'buildings') renderBuildingsInventoryModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'character') renderCharacterModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'map') renderMapModal(this, titleEl, bodyEl);
     else if (this.currentModal === 'quests') renderQuestsModal(this, titleEl, bodyEl);

@@ -186,6 +186,8 @@ export function createInitialState() {
       pocion_ambrosia: 2
     },
     bagGrid: [],
+    materialsGrid: [],
+    buildingsGrid: [],
     buyback: [],
     tools: {
       axe: 0,
@@ -273,6 +275,8 @@ function hydrateState(parsed) {
     ship: { ...base.ship, ...(parsed.ship || {}) },
     inventory: { ...(parsed.inventory || base.inventory) },
     bagGrid: Array.isArray(parsed.bagGrid) ? parsed.bagGrid.map((e) => ({ ...e })) : [],
+    materialsGrid: Array.isArray(parsed.materialsGrid) ? parsed.materialsGrid.map((e) => ({ ...e })) : [],
+    buildingsGrid: Array.isArray(parsed.buildingsGrid) ? parsed.buildingsGrid.map((e) => ({ ...e })) : [],
     buyback: Array.isArray(parsed.buyback) ? parsed.buyback.slice(0, 12).map((b) => ({ ...b })) : [],
     farms: { ...(parsed.farms || {}) },
     constructions: { ...(parsed.constructions || {}) },
@@ -564,8 +568,8 @@ export function getPlayerStats() {
   };
 }
 
-export function getGridUsedCells() {
-  return getGridCellsUsed(state.bagGrid);
+export function getGridUsedCells(gridKey = 'bagGrid') {
+  return getGridCellsUsed(state[gridKey] || []);
 }
 
 export function getGridTotalCells() {
@@ -573,7 +577,7 @@ export function getGridTotalCells() {
 }
 
 export function getCargoUsed() {
-  return getGridUsedCells();
+  return getGridUsedCells('bagGrid');
 }
 
 export function getMaxCargo() {
@@ -611,8 +615,8 @@ export function removeGridEntry(uid) {
   return removeGridEntryByUid(state, GameData, uid);
 }
 
-export function moveGridEntry(uid, x, y) {
-  return moveOrSwapInGrid(state, GameData, uid, x, y);
+export function moveGridEntry(uid, x, y, gridKey = 'bagGrid') {
+  return moveOrSwapInGrid(state, GameData, uid, x, y, gridKey);
 }
 
 export function equipGridEntry(uid, forcedSlot = null) {
@@ -633,8 +637,8 @@ export function unequipSlotToGrid(slot, targetX = null, targetY = null) {
   return res;
 }
 
-export function sortBagGrid() {
-  return autoSortGrid(state, GameData);
+export function sortBagGrid(gridKey = 'bagGrid') {
+  return autoSortGrid(state, GameData, gridKey);
 }
 
 export function syncGridState() {

@@ -5,7 +5,6 @@ import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
 
 let lastActionIconKey = '';
-let lastProximityKey = '';
 let lastSoundState = null;
 let minimapBound = false;
 let minimapOpen = false;
@@ -112,28 +111,6 @@ function syncEnemyTargetBar() {
   if (hpFillEl) hpFillEl.style.width = `${Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100)))}%`;
 }
 
-function syncProximityLabels(world) {
-  const tagEl = document.getElementById('hud-proximity-tag');
-  const iconEl = document.getElementById('hud-proximity-icon');
-  const nameEl = document.getElementById('hud-proximity-name');
-
-  const target = !building.isBuildMode() ? world?.nearestTarget : null;
-
-  if (tagEl && iconEl && nameEl) {
-    if (target && target.kind !== 'enemy' && target.label) {
-      tagEl.classList.remove('hidden');
-      nameEl.textContent = target.label;
-      const key = target.iconKey || 'quest_scroll';
-      if (key !== lastProximityKey) {
-        lastProximityKey = key;
-        iconEl.innerHTML = iconHTML(key, 13);
-      }
-    } else {
-      tagEl.classList.add('hidden');
-    }
-  }
-}
-
 export function refreshHUD(world) {
   bindMinimapToggle();
 
@@ -195,7 +172,6 @@ export function refreshHUD(world) {
   if (potEl) potEl.textContent = potionQty;
 
   syncEnemyTargetBar();
-  syncProximityLabels(world);
   renderMinimap(world);
 
   const btn = document.getElementById('btn-action');
@@ -212,7 +188,7 @@ export function refreshHUD(world) {
   } else if (world?.nearestTarget) {
     const t = world.nearestTarget;
     desiredIconKey = t.iconKey || 'espada_bronce';
-    labelEl.textContent = t.label.length > 8 ? `${t.label.slice(0, 7)}…` : t.label;
+    labelEl.textContent = t.label || 'Usar';
     if (t.kind === 'enemy') btn.classList.add('combat-mode');
   } else {
     labelEl.textContent = 'Atacar';

@@ -735,9 +735,9 @@ export class WorldSystem {
       craft: 'Herrero',
       alchemy: 'Alquimia',
       quests: 'Gremio',
-      refuge: 'Ir al Refugio',
-      safety: 'Volver al Safety',
-      map: 'Carta Náutica'
+      refuge: 'Refugio',
+      safety: 'Safety',
+      map: 'Mapa'
     };
     for (const npc of this.island.npcs || []) {
       const d = Math.hypot(npc.x - p.x, npc.y - p.y);
@@ -762,7 +762,7 @@ export class WorldSystem {
       const d = Math.hypot(cx - p.x, cy - p.y);
       if (d < CONFIG.PLAYER.INTERACT_BUILDING_RANGE) {
         const shortLabel = b.action === 'safety'
-          ? 'Volver al Safety'
+          ? 'Safety'
           : b.type === 'dock'
             ? 'Zarpar'
             : b.type === 'market'
@@ -776,6 +776,21 @@ export class WorldSystem {
       }
     }
 
+    const stationShortLabels = {
+      stone_cottage: 'Casa',
+      refuge_house: 'Refugio',
+      healing_shrine: 'Templo',
+      alchemy_tower: 'Torre',
+      private_shipyard: 'Muelle',
+      treasure_vault: 'Bóveda',
+      hephaestus_anvil: 'Yunque',
+      bronze_brazier: 'Brasero',
+      market_stall: 'Puesto',
+      stone_warehouse: 'Almacén',
+      artisan_forge: 'Forja',
+      watchtower: 'Torre'
+    };
+
     for (const c of getIslandConstructions(this.island.id)) {
       const def = GameData.buildingMap[c.type];
       if (!def || def.isFarmPlot) continue;
@@ -784,7 +799,6 @@ export class WorldSystem {
       if (d < interactR) {
         const storedQty = Object.values(c.storedLoot || {}).reduce((s, v) => s + v, 0);
         if (c.type === 'furnace') {
-          const outQty = refuge.getFurnaceOutputTotal(c.uid);
           candidates.push({
             priority: 2,
             d,
@@ -794,7 +808,7 @@ export class WorldSystem {
             x: c.x,
             y: c.y,
             iconKey: 'furnace',
-            label: outQty > 0 ? `Horno (+${outQty})` : 'Horno'
+            label: 'Horno'
           });
         } else if (c.type === 'storage_chest') {
           candidates.push({
@@ -806,7 +820,7 @@ export class WorldSystem {
             x: c.x,
             y: c.y,
             iconKey: 'storage_chest',
-            label: 'Abrir Baúl'
+            label: 'Baúl'
           });
         } else if (c.type === 'workbench') {
           candidates.push({
@@ -818,7 +832,7 @@ export class WorldSystem {
             x: c.x,
             y: c.y,
             iconKey: 'workbench',
-            label: 'Mesa de Crafteo'
+            label: 'Crafteo'
           });
         } else if (c.type === 'build_table') {
           candidates.push({
@@ -830,7 +844,7 @@ export class WorldSystem {
             x: c.x,
             y: c.y,
             iconKey: 'build_temple',
-            label: 'Mesa de Obra'
+            label: 'Obra'
           });
         } else if (def.dailyYield) {
           candidates.push({
@@ -841,7 +855,7 @@ export class WorldSystem {
             x: c.x,
             y: c.y,
             iconKey: storedQty > 0 ? 'bag_cargo' : def.iconKey,
-            label: storedQty > 0 ? `Recoger (${storedQty})` : 'Taller'
+            label: storedQty > 0 ? 'Recoger' : 'Taller'
           });
         } else {
           candidates.push({
@@ -853,7 +867,7 @@ export class WorldSystem {
             x: c.x,
             y: c.y,
             iconKey: def.iconKey,
-            label: def.levelNames?.[Math.max(0, (c.level || 1) - 1)] || def.name
+            label: stationShortLabels[c.type] || 'Usar'
           });
         }
       }
@@ -868,7 +882,7 @@ export class WorldSystem {
         let iconKey = 'semilla_trigo';
         if (crop) {
           const ready = (Date.now() - crop.plantedAt) / 1000 >= crop.growSeconds;
-          label = ready ? 'Cosechar' : 'Creciendo';
+          label = ready ? 'Cosechar' : 'Cultivo';
           iconKey = ready ? 'trigo' : 'farm_terrace';
         }
         candidates.push({ priority: 2, d, kind: 'farm', plotKey: plot.key, x: plot.x, y: plot.y, iconKey, label });

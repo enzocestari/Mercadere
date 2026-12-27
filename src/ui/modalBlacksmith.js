@@ -106,9 +106,9 @@ function renderShipUpgradesSubtab(ui, bodyEl) {
 export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
   titleEl.textContent = 'Herrero Damón — Forja de Aleaciones';
 
-  if (!ui.blacksmithTab) ui.blacksmithTab = 'chaos';
+  if (!ui.blacksmithTab || ui.blacksmithTab === 'chaos') ui.blacksmithTab = 'forge';
   const tabs = [
-    { id: 'chaos', label: 'Forja por Aleaciones', iconKey: 'craft_anvil' },
+    { id: 'forge', label: 'Forja por Aleaciones', iconKey: 'craft_anvil' },
     { id: 'ship', label: 'Astillero (Barco)', iconKey: 'sail_ship' }
   ];
   for (const t of tabs) {
@@ -147,13 +147,13 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
 
   const evalRes = activeObj
     ? evaluateBlacksmithUpgrade(activeObj.kind, activeObj.id, activeObj.level, ui.bsAlloyId, matOwned)
-    : { status: 'no_obj', hint: 'Fabrica primero una herramienta en tu Mesa de Crafteo o selecciona un arma/armadura.' };
+    : { status: 'no_obj', hint: 'Selecciona una herramienta, arma o armadura.' };
 
   const discPct = getPlayerStats().refugeBonuses?.craftGoldDiscountPct || 0;
   const fee = evalRes.step ? Math.max(0, Math.round(evalRes.step.goldFee * (1 - discPct / 100))) : 0;
   const canForge = evalRes.status === 'ready' && state.gold >= fee;
 
-  // ---- BANNER Y MÁQUINA DE CHAOS (2 RANURAS + RESULTADO) ----
+  // ---- ESTACIÓN DE TEMPLADO (2 RANURAS + RESULTADO) ----
   const forgePanel = document.createElement('div');
   forgePanel.className = 'forge-table-panel';
   forgePanel.style.marginBottom = '10px';
@@ -194,7 +194,7 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
 
   forgePanel.innerHTML = `
     <div class="section-heading">
-      <span>Estación de Templado por Aleaciones (Estilo Chaos)</span>
+      <span>Templado por Aleaciones</span>
       <span class="tag tag-gold">Nv.1 → Nv.6</span>
     </div>
     <div class="forge-bench-row">

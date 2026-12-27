@@ -223,7 +223,8 @@
   flex-shrink: 0;
   position: relative;
   z-index: 2;
-  padding: 8px 12px;
+  padding: 10px 14px;
+  min-height: 42px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -246,6 +247,8 @@
 .modal-header h2 {
   font-family: var(--font-display);
   font-size: 14px;
+  line-height: 1.35;
+  padding: 2px 0;
   letter-spacing: 0.04em;
   color: var(--gold);
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
@@ -1369,8 +1372,7 @@
 }
 
 /* ==========================================================================
-   TITAN QUEST 1 (ANNIVERSARY EDITION) — VENTANA ÚNICA, GRILLA 12×5, TOOLTIP Y MERCADER
-   Estética estricta: piedra oscura/pizarra, mármol gastado, marcos delgados de bronce.
+   VENTANA DE PERSONAJE E INVENTARIO (2 COLUMNAS HORIZONTALES) Y MERCADER
    ========================================================================== */
 
 .modal-tabs.hidden {
@@ -1378,9 +1380,19 @@
 }
 
 .modal-sheet.tq1-sheet {
-  max-width: 720px;
-  width: min(96vw, 720px);
-  max-height: 94dvh;
+  max-width: 900px;
+  width: min(97vw, 900px);
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 6px));
+  background: linear-gradient(180deg, #1f1c18 0%, #141210 55%, #0e0c0a 100%);
+  border: 1.5px solid #8c6d3b;
+  border-radius: 4px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(218, 184, 118, 0.2);
+}
+
+.modal-sheet.tq1-buildings-sheet {
+  max-width: 680px;
+  width: min(95vw, 680px);
+  max-height: calc(100dvh - max(14px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 6px));
   background: linear-gradient(180deg, #1f1c18 0%, #141210 55%, #0e0c0a 100%);
   border: 1.5px solid #8c6d3b;
   border-radius: 4px;
@@ -1397,14 +1409,16 @@
 }
 
 .modal-sheet.tq1-sheet .modal-header,
+.modal-sheet.tq1-buildings-sheet .modal-header,
 .modal-sheet.tq1-market-sheet .modal-header {
-  padding: 5px 9px;
+  padding: 5px 10px;
   min-height: 30px;
   background: linear-gradient(180deg, #2a241d 0%, #181410 100%);
   border-bottom: 1px solid #755b31;
 }
 
 .modal-sheet.tq1-sheet .modal-header h2,
+.modal-sheet.tq1-buildings-sheet .modal-header h2,
 .modal-sheet.tq1-market-sheet .modal-header h2 {
   font-size: 12px;
   letter-spacing: 0.04em;
@@ -1412,6 +1426,7 @@
 }
 
 .modal-sheet.tq1-sheet .close-btn,
+.modal-sheet.tq1-buildings-sheet .close-btn,
 .modal-sheet.tq1-market-sheet .close-btn {
   width: 24px;
   height: 24px;
@@ -1423,29 +1438,37 @@
 }
 
 .modal-sheet.tq1-sheet .modal-body,
+.modal-sheet.tq1-buildings-sheet .modal-body {
+  padding: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .modal-sheet.tq1-market-sheet .modal-body {
   padding: 6px;
   overflow-y: auto;
 }
 
-/* Contenedor principal de las 3 Zonas */
+/* Contenedor principal de 2 columnas fijas horizontales */
 .tq1-window {
   display: flex;
   flex-direction: column;
   gap: 6px;
   user-select: none;
   -webkit-user-select: none;
-  padding-bottom: 4px;
 }
 
-.tq1-top-row {
+.tq1-window.tq1-two-col {
   display: grid;
-  grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.88fr);
-  gap: 6px;
+  grid-template-columns: minmax(256px, 0.92fr) minmax(0, 1.28fr);
+  gap: 8px;
   align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
-/* 1. ARRIBA-IZQUIERDA: PAPER-DOLL + VISOR 3D EN VIVO + 7 SLOTS PROPORCIONALES */
+/* COLUMNA IZQUIERDA SIEMPRE VISIBLE: VISOR 3D + 7 RANURAS PROPORCIONALES */
 .tq1-paperdoll {
   background: linear-gradient(180deg, #231f1a 0%, #15120f 100%);
   border: 1px solid #6e5732;
@@ -1454,16 +1477,18 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
+  min-width: 0;
+  min-height: 0;
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.72);
 }
 
 .tq1-doll-layout {
-  --u: 23px;
+  --u: clamp(17px, min(2.6vw, 5.6dvh), 23px);
   display: grid;
   grid-template-columns: calc(var(--u) * 2 + 4px) minmax(0, 1fr) calc(var(--u) * 2 + 4px);
-  gap: 6px;
+  gap: 5px;
   align-items: center;
+  width: 100%;
 }
 
 .tq1-col-side {
@@ -1471,14 +1496,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .tq1-col-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1490,7 +1515,7 @@
 .tq1-lower-slots {
   display: flex;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 /* Ranuras proporcionales exactas (2×2, 2×3, 2×4) */
@@ -1548,7 +1573,7 @@
   left: 1px;
   right: 1px;
   text-align: center;
-  font-size: 7px;
+  font-size: 6.8px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -1589,12 +1614,12 @@
   text-shadow: 0 1px 2px #000;
 }
 
-/* Visor 3D central del Héroe (proporción vertical saludable sin aplastar) */
+/* Visor 3D central del Héroe (nítido, nunca se aplasta al cambiar pestaña) */
 .tq1-hero-stage {
   position: relative;
   width: 100%;
-  min-width: 112px;
-  height: 186px;
+  min-width: 108px;
+  height: clamp(134px, 44dvh, 212px);
   border-radius: 3px;
   border: 1px solid #634f2e;
   background: radial-gradient(ellipse at 50% 38%, rgba(76, 63, 46, 0.52), rgba(11, 9, 7, 0.98) 78%);
@@ -1849,7 +1874,7 @@
 .tq1-res .r-pois { color: #5ec26e; }
 .tq1-res .r-pierce { color: #c7b58f; }
 
-/* 3. ABAJO (ANCHO COMPLETO): MATRIZ REAL 12×5 ESTILO TETRIS */
+/* COLUMNA DERECHA: PESTAÑAS + GRILLA 12×5 O ESTADÍSTICAS */
 .tq1-bag-panel {
   background: linear-gradient(180deg, #171411 0%, #0d0b09 100%);
   border: 1px solid #755b31;
@@ -1858,7 +1883,35 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  min-height: 0;
   box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.85);
+}
+
+.tq1-right-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.tq1-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-height: 0;
+}
+
+.tq1-stats-pane {
+  flex: 1 1 auto;
+  justify-content: space-between;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 2px 3px;
+  gap: 4px;
 }
 
 .tq1-grid-12x5 {
@@ -1885,14 +1938,8 @@
   z-index: 2;
 }
 
-.tq1-cell-bg.hl-swap {
-  background: rgba(214, 174, 66, 0.36);
-  outline: 1px solid #f2d65b;
-  z-index: 2;
-}
-
 .tq1-cell-bg.hl-bad {
-  background: rgba(196, 54, 46, 0.38);
+  background: rgba(196, 54, 46, 0.44);
   outline: 1px solid #e05246;
   z-index: 2;
 }
@@ -2428,54 +2475,80 @@
   color: #8f8068;
 }
 
-/* Mobile Portrait & Compact Landscape Tuning */
-@media (max-width: 680px) {
+/* Compact Landscape Tuning (Mobile Horizontal — Zero Scroll) */
+@media (max-height: 460px) {
   .modal-sheet.tq1-sheet {
-    width: 98vw;
-    max-height: 95dvh;
+    width: min(98vw, 900px);
+    max-height: calc(100dvh - max(8px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 4px));
   }
 
-  .tq1-top-row {
-    grid-template-columns: 1fr;
+  .modal-sheet.tq1-sheet .modal-header {
+    padding: 4px 9px;
+    min-height: 28px;
+  }
+
+  .modal-sheet.tq1-sheet .modal-body {
+    padding: 5px;
+  }
+
+  .tq1-window.tq1-two-col {
+    grid-template-columns: minmax(236px, 0.88fr) minmax(0, 1.32fr);
     gap: 6px;
   }
 
   .tq1-paperdoll {
-    padding: 6px;
+    padding: 4px 5px;
   }
 
   .tq1-doll-layout {
-    --u: 24px;
-    gap: 6px;
-  }
-
-  .tq1-hero-stage {
-    min-width: 120px;
-    height: 205px;
-  }
-
-  .tq1-stats {
-    padding: 6px 8px;
-    font-size: 10.5px;
+    --u: clamp(15px, min(2.3vw, 5.1dvh), 20px);
     gap: 4px;
   }
 
-  .tq1-hero-name {
-    font-size: 12px;
+  .tq1-hero-stage {
+    min-width: 96px;
+    height: clamp(122px, 42dvh, 174px);
+  }
+
+  .tq1-bag-panel {
+    padding: 5px;
+    gap: 4px;
+  }
+
+  .tq1-stats-pane {
+    gap: 3px;
+    font-size: 9.8px;
   }
 
   .tq1-stat-line {
-    font-size: 10.2px;
+    font-size: 9.6px;
+    line-height: 1.2;
   }
 
-  .tq1-armor-zones {
-    font-size: 9px;
-    padding: 2px 4px;
+  .tq1-hero-name {
+    font-size: 11px;
+  }
+}
+
+/* Narrow Portrait Phones */
+@media (max-width: 560px) and (orientation: portrait) {
+  .modal-sheet.tq1-sheet .modal-body {
+    overflow-y: auto;
   }
 
-  .tq1-res {
-    font-size: 8.8px;
-    padding: 2px 3px;
+  .tq1-window.tq1-two-col {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .tq1-doll-layout {
+    --u: 21px;
+    gap: 5px;
+  }
+
+  .tq1-hero-stage {
+    min-width: 112px;
+    height: 185px;
   }
 
   .tq1-market-split {
@@ -2484,21 +2557,5 @@
 
   .tq1-merchant-grid {
     max-height: 195px;
-  }
-
-  .tq1-craft-inv-grid {
-    grid-template-columns: 1fr;
-    max-height: 185px;
-  }
-}
-
-@media (max-width: 390px) {
-  .tq1-doll-layout {
-    --u: 21px;
-    gap: 4px;
-  }
-
-  .tq1-hero-stage {
-    height: 190px;
   }
 }

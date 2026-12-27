@@ -1,9 +1,8 @@
 // ============================================================================
-// Mercadere — Ventana Única de Personaje e Inventario estilo Titan Quest 1
-// 3 ZONAS SIEMPRE VISIBLES AL MISMO TIEMPO, CERO PESTAÑAS, CERO FILTROS:
-//   1. Arriba-Izquierda: Figura 3D del héroe + 7 slots proporcionales
-//   2. Arriba-Derecha: Estadísticas compactas, armadura por zona, atributos, res.
-//   3. Abajo (ancho completo): Cuadrícula real 12×5 estilo Tetris + Auto-ordenar + Oro
+// Mercadere — Ventana de Personaje e Inventario (2 Columnas Fijas Horizontales)
+// - Columna izquierda SIEMPRE visible: Visor 3D del héroe + 7 ranuras de equipo.
+// - Columna derecha con 3 pestañas limpias: Inventario | Materiales | Estadísticas.
+// - Movimiento estricto sin intercambio (no-swap).
 // ============================================================================
 
 import {
@@ -30,11 +29,11 @@ import {
   getRarityInfo,
   getEntryMeta,
   getGearDef,
-  canPlaceAt
+  canPlaceAt,
+  canMergeStackAt
 } from '../systems/inventoryGrid.js';
 import { worldLoot } from '../systems/loot.js';
 import { crafting } from '../systems/crafting.js';
-import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { iconHTML } from './icons.js';
@@ -114,15 +113,17 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
 
   const slotLabel = slot && GEAR_SLOT_META[slot]
     ? `${GEAR_SLOT_META[slot].label}${w && h ? ` · ${w}×${h}` : ''}`
-    : itemDef?.category === 'consumable'
-      ? 'Consumible · 1×1'
-      : itemDef?.category === 'forge_part'
-        ? 'Pieza Especial de Forja · 1×1'
-        : itemDef?.category === 'seed'
-          ? 'Semilla · 1×1'
-          : itemDef?.category === 'building'
-            ? 'Plano de Obra · 1×1'
-            : 'Objeto · 1×1';
+    : entry?.kind === 'tool'
+      ? `Herramienta · Nv.${entry.level || 1}`
+      : itemDef?.category === 'consumable'
+        ? 'Consumible'
+        : itemDef?.category === 'forge_part'
+          ? 'Pieza de Forja'
+          : itemDef?.category === 'seed'
+            ? 'Semilla'
+            : itemDef?.category === 'building'
+              ? 'Edificio'
+              : 'Material';
 
   const compareHtml = (source === 'grid' || source === 'shop' || source === 'buyback') && slot ? buildComparisonHTML(slot, itemDef) : '';
 
@@ -132,14 +133,17 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     if (source === 'grid' && entry) {
       if (GEAR_SLOT_META[entry.kind]) {
         btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip">Equipar</button>`);
+      } else if (entry.kind === 'tool') {
+        const isActive = state.equipment?.activeHand === entry.id;
+        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="tool">${isActive ? 'Guardar' : 'Usar'}</button>`);
       } else if (itemDef?.category === 'consumable') {
         btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="use">Usar</button>`);
       } else if (itemDef?.category === 'seed') {
         btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="seed">Sembrar</button>`);
-      } else if (itemDef?.category === 'building') {
-        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="place">Colocar</button>`);
       }
-      btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
+      if (entry.kind !== 'tool') {
+        btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
+      }
     } else if (source === 'equipped' && slot) {
       btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="unequip">Desequipar</button>`);
       btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop_eq">Soltar</button>`);
@@ -147,17 +151,6 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     if (btns.length > 0) {
       actionsHtml = `<div class="tq-tt-actions">${btns.join('')}</div>`;
     }
-  } else {
-    const hint = source === 'grid'
-      ? (ui?.currentModal === 'market'
-        ? 'Clic o clic derecho para vender'
-        : GEAR_SLOT_META[entry?.kind] ? 'Arrastra o doble clic para equipar' : itemDef?.category === 'consumable' ? 'Clic derecho / doble clic para usar' : 'Arrastra para reubicar')
-      : source === 'shop'
-        ? 'Clic o clic derecho para comprar'
-        : source === 'buyback'
-          ? 'Clic o clic derecho para recomprar'
-          : 'Arrastra a la grilla o clic derecho para quitar';
-    actionsHtml = `<div class="tq-tt-hint">${hint}</div>`;
   }
 
   el.innerHTML = `
@@ -186,6 +179,13 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
           handleEquipFromGrid(ui, entry.uid);
         } else if (act === 'unequip' && slot) {
           handleUnequipSlot(ui, slot);
+        } else if (act === 'tool' && entry) {
+          const nextHand = state.equipment?.activeHand === entry.id ? 'none' : entry.id;
+          if (crafting.setActiveHand(nextHand)) {
+            heroPreview3D.syncEquipment();
+            ui.refreshHUD();
+            ui.renderModal();
+          }
         } else if (act === 'use' && entry) {
           const res = useConsumable(entry.id);
           if (res) {
@@ -199,9 +199,6 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
           audio.playPlant();
           ui.toast(`Semilla activa: ${name}`);
           ui.renderModal();
-        } else if (act === 'place' && entry) {
-          ui.closeModal();
-          building.startPlacementFromInventory(entry.id, ui.world);
         } else if (act === 'drop' && entry) {
           dropGridEntryToWorld(ui, entry.uid);
         } else if (act === 'drop_eq' && slot) {
@@ -232,7 +229,7 @@ function handleUnequipSlot(ui, slot, targetX = null, targetY = null) {
   const res = unequipSlotToGrid(slot, targetX, targetY);
   if (!res.ok) {
     audio.playError();
-    ui.toast(res.reason || 'Sin espacio en la cuadrícula 12×5');
+    ui.toast(res.reason || 'Espacio ocupado');
     return false;
   }
   audio.playCraft();
@@ -322,16 +319,20 @@ function buildPaperSlotHTML(slotKey, sizeClass, pieceDef, extraBadge = '') {
 }
 
 /**
- * Render reusable 12×5 Tetris Grid (used in both Character Window and Merchant side-by-side)
+ * Render reusable 12×5 Grid (used in Inventory, Materials, Buildings, and Merchant)
  */
 export function renderTetrisGrid(container, ui, options = {}) {
   const {
+    gridKey = 'bagGrid',
+    entries = null,
     allowDrag = true,
     onItemClick = null,
     onItemRightClick = null,
     onDragStartItem = null,
     getItemTooltipExtra = null
   } = options;
+
+  const list = Array.isArray(entries) ? entries : (state[gridKey] || []);
 
   container.innerHTML = '';
   container.className = 'tq1-grid-12x5';
@@ -354,7 +355,7 @@ export function renderTetrisGrid(container, ui, options = {}) {
   }
 
   // 2. Placed items spanning their exact w × h footprint
-  for (const entry of state.bagGrid || []) {
+  for (const entry of list) {
     const meta = getEntryMeta(GameData, entry);
     if (!meta) continue;
     const rar = getRarityInfo(meta.rarity);
@@ -367,13 +368,16 @@ export function renderTetrisGrid(container, ui, options = {}) {
     el.style.background = `linear-gradient(180deg, ${rar.bg}, rgba(10, 9, 8, 0.92))`;
 
     const isSeedActive = entry.kind === 'item' && entry.id === state.activeSeedId && meta.def?.category === 'seed';
+    const isToolActive = entry.kind === 'tool' && state.equipment?.activeHand === entry.id;
     const plusLv = entry.kind === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', entry.id) - 1) : 0;
+    const toolLv = entry.kind === 'tool' ? (entry.level || state.tools?.[entry.id] || 1) : 0;
 
     el.innerHTML = `
       <div class="tq1-item-art">${iconHTML(meta.iconKey, 48, 'tq1-art-img')}</div>
       ${entry.qty > 1 ? `<span class="tq1-item-qty">${entry.qty}</span>` : ''}
       ${plusLv > 0 ? `<span class="tq1-item-plus">+${plusLv}</span>` : ''}
-      ${isSeedActive ? `<span class="tq1-item-tag">★</span>` : ''}
+      ${toolLv > 0 ? `<span class="tq1-item-plus">N${toolLv}</span>` : ''}
+      ${isSeedActive || isToolActive ? `<span class="tq1-item-tag">★</span>` : ''}
     `;
 
     const buildTooltipOpts = () => {
@@ -435,6 +439,7 @@ export function renderTetrisGrid(container, ui, options = {}) {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         onDragStartItem(e, {
           source: 'grid',
+          gridKey,
           uid: entry.uid,
           kind: entry.kind,
           id: entry.id,
@@ -462,6 +467,13 @@ function quickActivateGridEntry(ui, entry, meta) {
   if (!entry) return;
   if (GEAR_SLOT_META[entry.kind]) {
     handleEquipFromGrid(ui, entry.uid);
+  } else if (entry.kind === 'tool') {
+    const nextHand = state.equipment?.activeHand === entry.id ? 'none' : entry.id;
+    if (crafting.setActiveHand(nextHand)) {
+      heroPreview3D.syncEquipment();
+      ui.refreshHUD();
+      ui.renderModal();
+    }
   } else if (meta?.def?.category === 'consumable') {
     const res = useConsumable(entry.id);
     if (res) {
@@ -475,408 +487,163 @@ function quickActivateGridEntry(ui, entry, meta) {
     audio.playPlant();
     ui.toast(`Semilla equipada: ${meta.name}`);
     ui.renderModal();
-  } else if (meta?.def?.category === 'building') {
-    ui.closeModal();
-    building.startPlacementFromInventory(entry.id, ui.world);
   }
+}
+
+function buildStatsHTML(stats) {
+  const xpNeeded = state.level * 120;
+  const xpPct = Math.max(0, Math.min(100, Math.round((state.xp / xpNeeded) * 100)));
+  const hasPts = state.attrPoints > 0;
+
+  return `
+    <div class="tq1-stats tq1-stats-pane">
+      <div class="tq1-stats-head">
+        <div>
+          <div class="tq1-hero-name">Héroe del Egeo</div>
+          <div class="tq1-hero-rank">${getRankTitle()}</div>
+        </div>
+        <div class="tq1-hero-lv">
+          <span>Nv.<strong>${state.level}</strong></span>
+          <small>${state.xp}/${xpNeeded} XP</small>
+        </div>
+      </div>
+      <div class="tq1-mini-xp"><div class="tq1-mini-xp-fill" style="width:${xpPct}%"></div></div>
+
+      <div class="tq1-stat-block">
+        <div class="tq1-stat-line"><span>Vida</span><strong class="c-hp">${Math.round(state.hp)} / ${stats.maxHp}</strong></div>
+        <div class="tq1-stat-line"><span>Energía</span><strong class="c-en">${Math.round(state.energy)} / ${stats.maxEnergy}</strong></div>
+        <div class="tq1-stat-line"><span>Daño (ATK / DPS)</span><strong>${stats.atk} <small class="c-dim">(${stats.dps}/s)</small></strong></div>
+        <div class="tq1-stat-line"><span>Crítico · Vel. Ataque</span><strong>${Math.round(stats.critChance * 100)}% · ${stats.attackSpeed}/s</strong></div>
+        <div class="tq1-stat-line"><span>Armadura Total</span><strong class="c-def">${stats.def}${stats.blockPct > 0 ? ` <small class="c-dim">· ${stats.blockPct}% Bloq</small>` : ''}</strong></div>
+        <div class="tq1-armor-zones">
+          <span>Cab <b>${stats.armorZones.head}</b></span>
+          <span>Tor <b>${stats.armorZones.torso}</b></span>
+          <span>Bra <b>${stats.armorZones.arms}</b></span>
+          <span>Pie <b>${stats.armorZones.legs}</b></span>
+        </div>
+      </div>
+
+      <div class="tq1-stat-block">
+        <div class="tq1-block-hdr">
+          <span>Atributos</span>
+          ${hasPts ? `<span class="tq1-pts-avail">+${state.attrPoints} disp.</span>` : ''}
+        </div>
+        <div class="tq1-stat-line">
+          <span>Fuerza <small class="c-dim">(+4 ATK)</small></span>
+          <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="str">+</button>' : ''}<strong>${state.attributes.str}</strong></span>
+        </div>
+        <div class="tq1-stat-line">
+          <span>Vitalidad <small class="c-dim">(+18 HP · +2 DEF)</small></span>
+          <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="vit">+</button>' : ''}<strong>${state.attributes.vit}</strong></span>
+        </div>
+        <div class="tq1-stat-line">
+          <span>Comercio <small class="c-dim">(+EN · Vel)</small></span>
+          <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="trade">+</button>' : ''}<strong>${state.attributes.trade}</strong></span>
+        </div>
+      </div>
+
+      <div class="tq1-resist-strip">
+        <span class="tq1-res"><i class="r-fire">●</i>Fue ${stats.resistances.fire}%</span>
+        <span class="tq1-res"><i class="r-cold">●</i>Frío ${stats.resistances.cold}%</span>
+        <span class="tq1-res"><i class="r-pois">●</i>Ven ${stats.resistances.poison}%</span>
+        <span class="tq1-res"><i class="r-pierce">●</i>Perf ${stats.resistances.pierce}%</span>
+      </div>
+    </div>
+  `;
 }
 
 export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   hideTQTooltip();
-  // CERO pestañas superiores en la ventana del Héroe/Inventario
   tabsEl.innerHTML = '';
 
-  if (!ui.bagView || !['grid', 'tools', 'buildings'].includes(ui.bagView)) {
-    ui.bagView = 'grid';
+  if (!ui.charRightTab || !['inventory', 'materials', 'stats'].includes(ui.charRightTab)) {
+    ui.charRightTab = 'inventory';
   }
 
   const stats = getPlayerStats();
-  const xpNeeded = state.level * 120;
-  const xpPct = Math.max(0, Math.min(100, Math.round((state.xp / xpNeeded) * 100)));
-  const hasPts = state.attrPoints > 0;
-  const usedCells = getGridUsedCells();
-  const totalCells = getGridTotalCells();
-
-  titleEl.textContent = `Héroe e Inventario — Nv.${state.level}`;
+  titleEl.textContent = `Héroe — Nv.${state.level}`;
 
   const activeSetPill = (stats.activeSets || [])
     .map((s) => `<span class="tq1-set-pill ${s.active ? 'active' : ''}" title="${s.bonusDesc}">${s.name} ${s.count}/${s.needed}</span>`)
     .join('');
 
-  // Contadores de kits portátiles en Herramientas y Edificios
-  const toolKitItems = GameData.items.filter((i) => i.category === 'building' && i.invGroup === 'tools');
-  const bldKitItems = GameData.items.filter((i) => i.category === 'building' && i.invGroup === 'buildings');
-  const ownedToolsCount = Object.values(state.tools || {}).filter((lv) => lv > 0).length +
-    toolKitItems.reduce((s, it) => s + (state.inventory[it.id] || 0), 0);
-  const ownedBldsCount = bldKitItems.reduce((s, it) => s + (state.inventory[it.id] || 0), 0);
-
   const wrap = document.createElement('div');
-  wrap.className = 'tq1-window';
+  wrap.className = 'tq1-window tq1-two-col';
   wrap.innerHTML = `
-    <!-- ZONA SUPERIOR: 2 PANELES SIEMPRE VISIBLES -->
-    <div class="tq1-top-row">
-      <!-- 1. ARRIBA A LA IZQUIERDA: PERSONAJE + 7 RANURAS PROPORCIONALES -->
-      <section class="tq1-paperdoll" aria-label="Equipo del Personaje">
-        <div class="tq1-doll-layout">
-          <!-- Izquierda: Arma (2×4) + Guantes (2×2) -->
-          <div class="tq1-col-side">
-            ${buildPaperSlotHTML('weapon', 'sz-2x4', stats.weapon, stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : '')}
-            ${buildPaperSlotHTML('gauntlets', 'sz-2x2', stats.gauntlets)}
-          </div>
-
-          <!-- Centro: Casco (2×2) + Figura 3D en vivo + Pantalones (2×2) y Botas (2×2) -->
-          <div class="tq1-col-center">
-            <div class="tq1-head-slot-row">
-              ${buildPaperSlotHTML('helmet', 'sz-2x2', stats.helmet)}
-            </div>
-            <div class="tq1-hero-stage">
-              <div id="tq-hero-3d-host" class="tq1-hero-3d-host" title="Arrastra para rotar al héroe"></div>
-              <button type="button" class="tq1-rot-btn left" id="tq-rot-left" title="Girar izquierda">‹</button>
-              <button type="button" class="tq1-rot-btn right" id="tq-rot-right" title="Girar derecha">›</button>
-            </div>
-            <div class="tq1-lower-slots">
-              ${buildPaperSlotHTML('legs', 'sz-2x2', stats.legs)}
-              ${buildPaperSlotHTML('boots', 'sz-2x2', stats.boots)}
-            </div>
-          </div>
-
-          <!-- Derecha: Escudo (2×3) + Pechera (2×3) -->
-          <div class="tq1-col-side">
-            ${buildPaperSlotHTML('shield', 'sz-2x3', stats.shield)}
-            ${buildPaperSlotHTML('armor', 'sz-2x3', stats.armor)}
-          </div>
+    <!-- COLUMNA IZQUIERDA SIEMPRE VISIBLE: VISOR 3D + 7 RANURAS -->
+    <section class="tq1-paperdoll tq1-col-left" aria-label="Equipo del Personaje">
+      <div class="tq1-doll-layout">
+        <div class="tq1-col-side">
+          ${buildPaperSlotHTML('weapon', 'sz-2x4', stats.weapon, stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : '')}
+          ${buildPaperSlotHTML('gauntlets', 'sz-2x2', stats.gauntlets)}
         </div>
-      </section>
 
-      <!-- 2. ARRIBA A LA DERECHA: ESTADÍSTICAS COMPACTAS SIEMPRE VISIBLES -->
-      <section class="tq1-stats" aria-label="Estadísticas del Personaje">
-        <div class="tq1-stats-head">
-          <div>
-            <div class="tq1-hero-name">Héroe del Egeo</div>
-            <div class="tq1-hero-rank">${getRankTitle()}</div>
+        <div class="tq1-col-center">
+          <div class="tq1-head-slot-row">
+            ${buildPaperSlotHTML('helmet', 'sz-2x2', stats.helmet)}
           </div>
-          <div class="tq1-hero-lv">
-            <span>Nv.<strong>${state.level}</strong></span>
-            <small>${state.xp}/${xpNeeded} XP</small>
+          <div class="tq1-hero-stage">
+            <div id="tq-hero-3d-host" class="tq1-hero-3d-host"></div>
+            <button type="button" class="tq1-rot-btn left" id="tq-rot-left" aria-label="Girar izquierda">‹</button>
+            <button type="button" class="tq1-rot-btn right" id="tq-rot-right" aria-label="Girar derecha">›</button>
           </div>
-        </div>
-        <div class="tq1-mini-xp"><div class="tq1-mini-xp-fill" style="width:${xpPct}%"></div></div>
-
-        <div class="tq1-stat-block">
-          <div class="tq1-stat-line"><span>Vida</span><strong class="c-hp">${Math.round(state.hp)} / ${stats.maxHp}</strong></div>
-          <div class="tq1-stat-line"><span>Energía</span><strong class="c-en">${Math.round(state.energy)} / ${stats.maxEnergy}</strong></div>
-          <div class="tq1-stat-line"><span>Daño (ATK / DPS)</span><strong>${stats.atk} <small class="c-dim">(${stats.dps}/s)</small></strong></div>
-          <div class="tq1-stat-line"><span>Crítico · Vel. Ataque</span><strong>${Math.round(stats.critChance * 100)}% · ${stats.attackSpeed}/s</strong></div>
-          <div class="tq1-stat-line"><span>Armadura Total</span><strong class="c-def">${stats.def}${stats.blockPct > 0 ? ` <small class="c-dim">· ${stats.blockPct}% Bloq</small>` : ''}</strong></div>
-          <div class="tq1-armor-zones" title="Defensa localizada por zona de impacto (Torso 40%, Cabeza 20%, Brazos 20%, Piernas 20%)">
-            <span>Cab <b>${stats.armorZones.head}</b></span>
-            <span>Tor <b>${stats.armorZones.torso}</b></span>
-            <span>Bra <b>${stats.armorZones.arms}</b></span>
-            <span>Pie <b>${stats.armorZones.legs}</b></span>
+          <div class="tq1-lower-slots">
+            ${buildPaperSlotHTML('legs', 'sz-2x2', stats.legs)}
+            ${buildPaperSlotHTML('boots', 'sz-2x2', stats.boots)}
           </div>
         </div>
 
-        <div class="tq1-stat-block">
-          <div class="tq1-block-hdr">
-            <span>Atributos</span>
-            ${hasPts ? `<span class="tq1-pts-avail">+${state.attrPoints} disp.</span>` : ''}
-          </div>
-          <div class="tq1-stat-line">
-            <span>Fuerza <small class="c-dim">(+4 ATK)</small></span>
-            <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="str">+</button>' : ''}<strong>${state.attributes.str}</strong></span>
-          </div>
-          <div class="tq1-stat-line">
-            <span>Vitalidad <small class="c-dim">(+18 HP · +2 DEF)</small></span>
-            <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="vit">+</button>' : ''}<strong>${state.attributes.vit}</strong></span>
-          </div>
-          <div class="tq1-stat-line">
-            <span>Comercio / Destr. <small class="c-dim">(+EN · Vel)</small></span>
-            <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="trade">+</button>' : ''}<strong>${state.attributes.trade}</strong></span>
-          </div>
+        <div class="tq1-col-side">
+          ${buildPaperSlotHTML('shield', 'sz-2x3', stats.shield)}
+          ${buildPaperSlotHTML('armor', 'sz-2x3', stats.armor)}
         </div>
+      </div>
+    </section>
 
-        <div class="tq1-resist-strip" title="Resistencias elementales y físicas">
-          <span class="tq1-res" title="Resistencia al Fuego"><i class="r-fire">●</i>Fue ${stats.resistances.fire}%</span>
-          <span class="tq1-res" title="Resistencia al Frío"><i class="r-cold">●</i>Frío ${stats.resistances.cold}%</span>
-          <span class="tq1-res" title="Resistencia al Veneno"><i class="r-pois">●</i>Ven ${stats.resistances.poison}%</span>
-          <span class="tq1-res" title="Resistencia Perforante"><i class="r-pierce">●</i>Perf ${stats.resistances.pierce}%</span>
-        </div>
-      </section>
-    </div>
-
-    <!-- 3. ABAJO (ANCHO COMPLETO): MOCHILA 12×5 + INVENTARIO DE HERRAMIENTAS + INVENTARIO DE EDIFICIOS -->
-    <section class="tq1-bag-panel" aria-label="Inventario">
+    <!-- COLUMNA DERECHA: 3 PESTAÑAS LIMPIAS (INVENTARIO | MATERIALES | ESTADÍSTICAS) -->
+    <section class="tq1-bag-panel tq1-col-right" aria-label="Panel de Inventario">
       <div class="tq1-bag-switchbar">
         <div class="tq1-seg-tabs">
-          <button type="button" class="tq1-seg-btn ${ui.bagView === 'grid' ? 'active' : ''}" data-bag-view="grid">Mochila 12×5</button>
-          <button type="button" class="tq1-seg-btn ${ui.bagView === 'tools' ? 'active' : ''}" data-bag-view="tools">Herramientas${ownedToolsCount > 0 ? ` (${ownedToolsCount})` : ''}</button>
-          <button type="button" class="tq1-seg-btn ${ui.bagView === 'buildings' ? 'active' : ''}" data-bag-view="buildings">Edificios${ownedBldsCount > 0 ? ` (${ownedBldsCount})` : ''}</button>
+          <button type="button" class="tq1-seg-btn ${ui.charRightTab === 'inventory' ? 'active' : ''}" data-right-tab="inventory">Inventario</button>
+          <button type="button" class="tq1-seg-btn ${ui.charRightTab === 'materials' ? 'active' : ''}" data-right-tab="materials">Materiales</button>
+          <button type="button" class="tq1-seg-btn ${ui.charRightTab === 'stats' ? 'active' : ''}" data-right-tab="stats">Estadísticas</button>
         </div>
         <div class="tq1-bag-right">
-          ${ui.bagView === 'grid' ? '<button type="button" class="tq1-sort-btn" id="tq1-btn-sort" title="Auto-ordenar cuadrícula 12×5">⇅</button>' : ''}
-          <div class="tq1-gold-box" title="Oro (no ocupa casillas)">
+          <button type="button" class="tq1-sort-btn ${ui.charRightTab === 'stats' ? 'hidden' : ''}" id="tq1-btn-sort" title="Auto-ordenar">⇅</button>
+          <div class="tq1-gold-box" title="Oro">
             ${iconHTML('gold_coin', 13)}
             <span>${state.gold.toLocaleString('es-AR')}</span>
           </div>
         </div>
       </div>
 
-      <div id="tq1-grid-host" class="${ui.bagView === 'grid' ? '' : 'hidden'}"></div>
-      <div id="tq1-tools-host" class="tq1-craft-inv-grid ${ui.bagView === 'tools' ? '' : 'hidden'}"></div>
-      <div id="tq1-buildings-host" class="tq1-craft-inv-grid ${ui.bagView === 'buildings' ? '' : 'hidden'}"></div>
-
-      <div class="tq1-bag-footer">
-        <div class="tq1-bag-meta">
-          <span class="tq1-cap-txt">Celdas ${usedCells}/${totalCells}</span>
-          ${activeSetPill}
-        </div>
-        <span class="tq1-cap-txt">
-          ${ui.bagView === 'tools'
-            ? 'Herramientas de mano y estaciones portátiles (Mesa, Baúl, Horno)'
-            : ui.bagView === 'buildings'
-              ? 'Edificios crafteables para tu Isla Privada (Casita con Cama: 50 Piedras)'
-              : 'Arrastra ítems al cuerpo o clic derecho para equipar/usar'}
-        </span>
-      </div>
+      <div id="tq1-right-pane" class="tq1-right-pane"></div>
     </section>
   `;
 
   bodyEl.appendChild(wrap);
 
-  // Switcher de Inventario (Mochila 12×5 / Herramientas / Edificios)
-  wrap.querySelectorAll('[data-bag-view]').forEach((btn) => {
-    btn.onclick = () => {
-      ui.bagView = btn.dataset.bagView;
-      hideTQTooltip();
-      ui.renderModal();
-    };
-  });
-
-  // Montar visor 3D en vivo del héroe
+  // Montar visor 3D en vivo del héroe una sola vez (no se desmonta al cambiar pestaña derecha)
   const host3d = wrap.querySelector('#tq-hero-3d-host');
   if (host3d) heroPreview3D.mount(host3d);
   wrap.querySelector('#tq-rot-left')?.addEventListener('click', () => heroPreview3D.rotateBy(-0.55));
   wrap.querySelector('#tq-rot-right')?.addEventListener('click', () => heroPreview3D.rotateBy(0.55));
 
-  // Atributos (+)
-  wrap.querySelectorAll('[data-attr]').forEach((btn) => {
-    btn.onclick = () => {
-      if (allocateAttribute(btn.dataset.attr)) {
-        audio.playUpgrade();
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  });
-
-  // Auto-ordenar
-  wrap.querySelector('#tq1-btn-sort')?.addEventListener('click', () => {
-    hideTQTooltip();
-    if (sortBagGrid()) {
-      audio.playCraft();
-      saveGame();
-      ui.renderModal();
-    }
-  });
-
-  // ---- RENDER INVENTARIO DE HERRAMIENTAS (Herramientas + Estaciones Portátiles) ----
-  if (ui.bagView === 'tools') {
-    const toolsHost = wrap.querySelector('#tq1-tools-host');
-    const activeHand = state.equipment?.activeHand || 'none';
-    const toolDefs = [
-      { key: 'axe', name: 'Hacha de Leñador', iconKey: 'tool_axe', recipeId: 'craft_axe_1', desc: 'Tala árboles más rápido.' },
-      { key: 'pickaxe', name: 'Pico de Minero', iconKey: 'tool_pickaxe', recipeId: 'craft_pick_1', desc: 'Pica piedra y minerales.' },
-      { key: 'hoe', name: 'Azada Agrícola', iconKey: 'tool_hoe', recipeId: 'craft_hoe_1', desc: 'Siembra y cosecha en parcelas.' },
-      { key: 'rod', name: 'Caña de Pescar', iconKey: 'tool_rod', recipeId: 'craft_rod_1', desc: 'Pesca en muelles y costas.' },
-      { key: 'hammer', name: 'Martillo de Obra', iconKey: 'tool_hammer', recipeId: 'craft_hammer_1', desc: 'Construye y mejora estructuras.' }
-    ];
-
-    // 1) Herramientas de mano
-    for (const td of toolDefs) {
-      const lv = state.tools?.[td.key] || 0;
-      const isActive = activeHand === td.key;
-      const rec = GameData.recipes.find((r) => r.id === td.recipeId);
-      const canCraft = rec ? crafting.canCraft(rec.id) : { ok: false, reason: 'No disponible' };
-      const costStr = rec
-        ? rec.inputs.map((inp) => {
-            const it = GameData.itemMap[inp.id];
-            const have = state.inventory[inp.id] || 0;
-            return `<span class="${have >= inp.qty ? 'c-ok' : 'c-miss'}">${it?.name || inp.id} ${have}/${inp.qty}</span>`;
-          }).join(' · ')
-        : '';
-
-      const card = document.createElement('div');
-      card.className = `tq1-ci-card ${isActive ? 'active' : ''}`;
-      card.innerHTML = `
-        <div class="tq1-ci-ico">${iconHTML(td.iconKey, 26)}</div>
-        <div class="tq1-ci-info">
-          <div class="tq1-ci-name">${td.name} ${lv > 0 ? `<small class="c-ok">Nv.${lv}</small>` : ''}</div>
-          <div class="tq1-ci-sub">${lv > 0 ? td.desc : costStr}</div>
-        </div>
-        <div class="tq1-ci-act">
-          ${lv > 0
-            ? `<button type="button" class="tq1-mini-btn ${isActive ? 'active' : ''}" data-equip-tool="${td.key}">${isActive ? 'En mano' : 'Usar'}</button>`
-            : `<button type="button" class="tq1-mini-btn" data-craft-rec="${td.recipeId}" ${canCraft.ok ? '' : 'disabled'}>Craftear</button>`}
-        </div>
-      `;
-      toolsHost.appendChild(card);
-    }
-
-    // 2) Estaciones portátiles (Mesa de Crafteo, Baúl de Madera, Horno, Mesa de Construcción, Parcela)
-    for (const kit of toolKitItems) {
-      const owned = state.inventory[kit.id] || 0;
-      const rec = GameData.recipes.find((r) => r.output?.id === kit.id);
-      const canCraft = rec ? crafting.canCraft(rec.id) : { ok: false };
-      const costStr = rec
-        ? rec.inputs.map((inp) => {
-            const it = GameData.itemMap[inp.id];
-            const have = state.inventory[inp.id] || 0;
-            return `<span class="${have >= inp.qty ? 'c-ok' : 'c-miss'}">${it?.name || inp.id} ${have}/${inp.qty}</span>`;
-          }).join(' · ')
-        : '';
-
-      const card = document.createElement('div');
-      card.className = 'tq1-ci-card';
-      card.innerHTML = `
-        <div class="tq1-ci-ico">${iconHTML(kit.iconKey, 26)}</div>
-        <div class="tq1-ci-info">
-          <div class="tq1-ci-name">${kit.name} ${owned > 0 ? `<small class="c-ok">×${owned}</small>` : ''}</div>
-          <div class="tq1-ci-sub">${costStr || kit.desc}</div>
-        </div>
-        <div class="tq1-ci-act">
-          ${owned > 0 ? `<button type="button" class="tq1-mini-btn active" data-place-kit="${kit.id}">Colocar</button>` : ''}
-          ${rec ? `<button type="button" class="tq1-mini-btn" data-craft-rec="${rec.id}" ${canCraft.ok ? '' : 'disabled'}>Craftear</button>` : ''}
-        </div>
-      `;
-      toolsHost.appendChild(card);
-    }
-
-    toolsHost.querySelectorAll('[data-equip-tool]').forEach((btn) => {
-      btn.onclick = () => {
-        if (crafting.setActiveHand(btn.dataset.equipTool)) {
-          heroPreview3D.syncEquipment();
-          ui.refreshHUD();
-          ui.renderModal();
-        }
-      };
-    });
-    toolsHost.querySelectorAll('[data-craft-rec]').forEach((btn) => {
-      btn.onclick = () => {
-        const res = crafting.craft(btn.dataset.craftRec);
-        ui.toast(res.ok ? res.message : res.reason);
-        ui.refreshHUD();
-        ui.renderModal();
-      };
-    });
-    toolsHost.querySelectorAll('[data-place-kit]').forEach((btn) => {
-      btn.onclick = () => {
-        ui.closeModal();
-        building.startPlacementFromInventory(btn.dataset.placeKit, ui.world);
-      };
-    });
-  }
-
-  // ---- RENDER INVENTARIO DE EDIFICIOS (CRAFTEABLES PARA TU ISLA PRIVADA) ----
-  if (ui.bagView === 'buildings') {
-    const bldHost = wrap.querySelector('#tq1-buildings-host');
-    // Lista ordenada: Casita de Piedra (50 piedras) primero, luego los demás edificios
-    const orderedIds = [
-      'stone_cottage',
-      'refuge_house',
-      'healing_shrine',
-      'alchemy_tower',
-      'private_shipyard',
-      'treasure_vault',
-      'hephaestus_anvil',
-      'bronze_brazier',
-      'market_stall',
-      'stone_warehouse',
-      'artisan_forge',
-      'watchtower'
-    ];
-
-    for (const bId of orderedIds) {
-      const def = GameData.buildingMap[bId];
-      if (!def) continue;
-      const kit = GameData.items.find((i) => i.category === 'building' && i.buildingId === bId);
-      const owned = kit ? (state.inventory[kit.id] || 0) : 0;
-      const alreadyUnique = def.unique && building.hasUniqueBuilt(bId);
-      const canAfford = building.canAfford(bId);
-      const canPlaceHere = building.canBuildHere(bId, state.currentIslandId);
-
-      const matParts = (def.materials || []).map((m) => {
-        const it = GameData.itemMap[m.id];
-        const have = state.inventory[m.id] || 0;
-        return `<span class="${have >= m.qty ? 'c-ok' : 'c-miss'}">${it?.name || m.id} ${have}/${m.qty}</span>`;
-      });
-      if ((def.goldCost || 0) > 0) {
-        matParts.push(`<span class="${state.gold >= def.goldCost ? 'c-ok' : 'c-miss'}">${def.goldCost} Oro</span>`);
-      }
-
-      const card = document.createElement('div');
-      card.className = `tq1-ci-card ${bId === 'stone_cottage' ? 'featured' : ''}`;
-      card.innerHTML = `
-        <div class="tq1-ci-ico">${iconHTML(def.iconKey, 26)}</div>
-        <div class="tq1-ci-info">
-          <div class="tq1-ci-name">
-            ${def.name}
-            ${owned > 0 ? `<small class="c-ok">×${owned}</small>` : ''}
-            ${def.refugeOnly ? '<small class="c-dim">· Isla Privada</small>' : ''}
-          </div>
-          <div class="tq1-ci-sub">${matParts.join(' · ')}</div>
-        </div>
-        <div class="tq1-ci-act">
-          ${owned > 0
-            ? `<button type="button" class="tq1-mini-btn active" data-place-kit="${kit.id}" ${canPlaceHere.ok ? '' : `title="${canPlaceHere.reason}"`}>Colocar</button>`
-            : ''}
-          ${alreadyUnique
-            ? `<span class="c-ok" style="font-size:9px;font-weight:700">Construido</span>`
-            : kit
-              ? `<button type="button" class="tq1-mini-btn" data-craft-bld="${bId}" ${canAfford ? '' : 'disabled'}>Craftear</button>`
-              : `<button type="button" class="tq1-mini-btn" data-direct-bld="${bId}" ${canAfford && canPlaceHere.ok ? '' : 'disabled'}>Construir</button>`}
-        </div>
-      `;
-      bldHost.appendChild(card);
-    }
-
-    bldHost.querySelectorAll('[data-craft-bld]').forEach((btn) => {
-      btn.onclick = () => {
-        const res = building.craftBuildingKit(btn.dataset.craftBld);
-        if (res.ok) {
-          ui.toast(`¡Fabricaste ${res.kitItem.name}! Ahora puedes colocarlo en tu isla.`);
-        } else {
-          ui.toast(res.reason);
-        }
-        ui.refreshHUD();
-        ui.renderModal();
-      };
-    });
-    bldHost.querySelectorAll('[data-place-kit]').forEach((btn) => {
-      btn.onclick = () => {
-        ui.closeModal();
-        building.startPlacementFromInventory(btn.dataset.placeKit, ui.world);
-      };
-    });
-    bldHost.querySelectorAll('[data-direct-bld]').forEach((btn) => {
-      btn.onclick = () => {
-        ui.closeModal();
-        building.startBuildMode(btn.dataset.directBld, ui.world);
-      };
-    });
-  }
-
-  // Render cuadrícula 12×5 con Drag & Drop completo (mouse y touch)
-  const gridHost = wrap.querySelector('#tq1-grid-host');
   const paperSlots = Array.from(wrap.querySelectorAll('[data-eq-slot]'));
+  const rightPane = wrap.querySelector('#tq1-right-pane');
+  const sortBtn = wrap.querySelector('#tq1-btn-sort');
+  let activeGridHost = null;
+  let activeGridKey = 'bagGrid';
   let cellNodes = [];
 
   const clearDragHighlights = () => {
-    for (const c of cellNodes) c.classList.remove('hl-ok', 'hl-swap', 'hl-bad');
+    for (const c of cellNodes) c.classList.remove('hl-ok', 'hl-bad');
     for (const s of paperSlots) s.classList.remove('hl-ok', 'hl-bad');
   };
 
   const getGridCoordsFromPoint = (clientX, clientY, w, h) => {
-    const rect = gridHost.getBoundingClientRect();
+    if (!activeGridHost) return null;
+    const rect = activeGridHost.getBoundingClientRect();
     if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
       return null;
     }
@@ -918,9 +685,9 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         payload.el.classList.add('is-dragging');
         ghostEl = document.createElement('div');
         ghostEl.className = 'tq1-drag-ghost';
-        const cellRect = gridHost.getBoundingClientRect();
-        const cw = Math.max(24, cellRect.width / GRID_COLS);
-        const ch = Math.max(24, cellRect.height / GRID_ROWS);
+        const refRect = activeGridHost ? activeGridHost.getBoundingClientRect() : null;
+        const cw = refRect && refRect.width > 0 ? Math.max(22, refRect.width / GRID_COLS) : 32;
+        const ch = refRect && refRect.height > 0 ? Math.max(22, refRect.height / GRID_ROWS) : 32;
         ghostEl.style.width = `${Math.round(cw * payload.w)}px`;
         ghostEl.style.height = `${Math.round(ch * payload.h)}px`;
         ghostEl.innerHTML = iconHTML(payload.meta.iconKey, 48, 'tq1-art-img');
@@ -934,7 +701,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
       clearDragHighlights();
 
-      // Resaltar ranura de equipo válida mientras se arrastra una pieza
+      // Resaltar ranura de equipo válida si se arrastra equipo
       if (GEAR_SLOT_META[payload.kind]) {
         const matchSlot = paperSlots.find((s) => s.dataset.eqSlot === payload.kind);
         if (matchSlot) matchSlot.classList.add('hl-ok');
@@ -948,9 +715,32 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       }
 
       const gc = getGridCoordsFromPoint(ev.clientX, ev.clientY, payload.w, payload.h);
-      if (gc) {
-        const chk = canPlaceAt(state.bagGrid, gc.gx, gc.gy, payload.w, payload.h, payload.source === 'grid' ? payload.uid : null);
-        const cls = chk.fits ? 'hl-ok' : chk.overlappingUids.length === 1 ? 'hl-swap' : 'hl-bad';
+      if (gc && activeGridHost) {
+        // Equipped gear can only be dropped onto main Inventory grid (bagGrid)
+        if (payload.source === 'equipped' && activeGridKey !== 'bagGrid') {
+          for (let dy = 0; dy < payload.h; dy++) {
+            for (let dx = 0; dx < payload.w; dx++) {
+              const idx = (gc.gy + dy) * GRID_COLS + (gc.gx + dx);
+              if (cellNodes[idx]) cellNodes[idx].classList.add('hl-bad');
+            }
+          }
+          return;
+        }
+
+        const gridArr = state[activeGridKey] || [];
+        const ignoreUid = payload.source === 'grid' ? payload.uid : null;
+        const chk = canPlaceAt(gridArr, gc.gx, gc.gy, payload.w, payload.h, ignoreUid);
+        let allowDrop = chk.fits;
+
+        if (!allowDrop && payload.source === 'grid') {
+          const movingEntry = gridArr.find((it) => it.uid === payload.uid);
+          if (canMergeStackAt(gridArr, GameData, movingEntry, gc.gx, gc.gy)) {
+            allowDrop = true;
+          }
+        }
+
+        // Strict NO-SWAP: only green (hl-ok) when empty or mergeable stack, otherwise red (hl-bad)
+        const cls = allowDrop ? 'hl-ok' : 'hl-bad';
         for (let dy = 0; dy < payload.h; dy++) {
           for (let dx = 0; dx < payload.w; dx++) {
             const idx = (gc.gy + dy) * GRID_COLS + (gc.gx + dx);
@@ -972,7 +762,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       dragState = null;
 
       if (!moved) {
-        // Un toque/clic limpio abre/ancla tooltip compacto con acciones rápidas
         const key = payload.source === 'grid' ? payload.uid : `eq:${payload.slot}`;
         if (pinnedTooltipUid === key) {
           hideTQTooltip();
@@ -983,32 +772,37 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       }
 
       const overSlot = getPaperSlotAtPoint(ev.clientX, ev.clientY);
-      if (overSlot && payload.source === 'grid') {
+      if (overSlot && payload.source === 'grid' && payload.gridKey === 'bagGrid') {
         handleEquipFromGrid(ui, payload.uid, overSlot.dataset.eqSlot);
         return;
       }
 
       const gc = getGridCoordsFromPoint(ev.clientX, ev.clientY, payload.w, payload.h);
-      if (gc) {
+      if (gc && activeGridHost) {
         if (payload.source === 'grid') {
-          const res = moveGridEntry(payload.uid, gc.gx, gc.gy);
+          const res = moveGridEntry(payload.uid, gc.gx, gc.gy, activeGridKey);
           if (res.ok) {
             audio.playPlant();
             saveGame();
-            ui.renderModal();
+            renderRightPane();
           } else {
             audio.playError();
           }
         } else if (payload.source === 'equipped') {
-          handleUnequipSlot(ui, payload.slot, gc.gx, gc.gy);
+          if (activeGridKey === 'bagGrid') {
+            handleUnequipSlot(ui, payload.slot, gc.gx, gc.gy);
+          } else {
+            audio.playError();
+          }
         }
         return;
       }
 
-      // Si se suelta completamente fuera de la ventana modal -> soltar al suelo (worldLoot)
+      // Drop outside modal -> spawn on ground (never drop tools)
       const sheetRect = document.getElementById('modal-sheet')?.getBoundingClientRect();
       if (
         sheetRect &&
+        payload.kind !== 'tool' &&
         (ev.clientX < sheetRect.left - 18 ||
           ev.clientX > sheetRect.right + 18 ||
           ev.clientY < sheetRect.top - 18 ||
@@ -1024,12 +818,88 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     window.addEventListener('pointercancel', finish);
   };
 
-  cellNodes = renderTetrisGrid(gridHost, ui, {
-    allowDrag: true,
-    onDragStartItem: startPointerDrag
+  const renderRightPane = () => {
+    hideTQTooltip();
+    const tab = ui.charRightTab;
+    wrap.querySelectorAll('[data-right-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.rightTab === tab);
+    });
+    if (sortBtn) sortBtn.classList.toggle('hidden', tab === 'stats');
+
+    rightPane.innerHTML = '';
+    activeGridHost = null;
+    cellNodes = [];
+
+    if (tab === 'stats') {
+      rightPane.innerHTML = buildStatsHTML(getPlayerStats());
+      rightPane.querySelectorAll('[data-attr]').forEach((btn) => {
+        btn.onclick = () => {
+          if (allocateAttribute(btn.dataset.attr)) {
+            audio.playUpgrade();
+            ui.refreshHUD();
+            renderRightPane();
+          }
+        };
+      });
+      return;
+    }
+
+    activeGridKey = tab === 'materials' ? 'materialsGrid' : 'bagGrid';
+    const usedCells = getGridUsedCells(activeGridKey);
+    const totalCells = getGridTotalCells();
+
+    const gridWrap = document.createElement('div');
+    gridWrap.className = 'tq1-grid-wrap';
+
+    const gridHost = document.createElement('div');
+    gridHost.id = 'tq1-grid-host';
+    gridWrap.appendChild(gridHost);
+
+    const footer = document.createElement('div');
+    footer.className = 'tq1-bag-footer';
+    footer.innerHTML = `
+      <div class="tq1-bag-meta">
+        <span class="tq1-cap-txt">${tab === 'materials' ? 'Materiales' : 'Celdas'} ${usedCells}/${totalCells}</span>
+        ${tab === 'inventory' ? activeSetPill : ''}
+      </div>
+    `;
+    gridWrap.appendChild(footer);
+    rightPane.appendChild(gridWrap);
+
+    activeGridHost = gridHost;
+    cellNodes = renderTetrisGrid(gridHost, ui, {
+      gridKey: activeGridKey,
+      allowDrag: true,
+      onDragStartItem: startPointerDrag
+    });
+  };
+
+  // Switcher de pestañas derechas (mantiene el visor 3D intacto sin parpadeos)
+  wrap.querySelectorAll('[data-right-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      const next = btn.dataset.rightTab;
+      if (ui.charRightTab === next) return;
+      ui.charRightTab = next;
+      renderRightPane();
+    };
   });
 
-  // Eventos de las 7 ranuras del Paper-Doll (hover, clic derecho, doble clic, arrastrar para quitar)
+  // Auto-ordenar la cuadrícula activa
+  sortBtn?.addEventListener('click', () => {
+    if (ui.charRightTab === 'stats') return;
+    hideTQTooltip();
+    const targetKey = ui.charRightTab === 'materials' ? 'materialsGrid' : 'bagGrid';
+    if (sortBagGrid(targetKey)) {
+      audio.playCraft();
+      saveGame();
+      renderRightPane();
+    }
+  });
+
+  // Render inicial de la pestaña derecha
+  renderRightPane();
+
+  // Eventos de las 7 ranuras del Paper-Doll
   for (const slotEl of paperSlots) {
     const slotKey = slotEl.dataset.eqSlot;
     const eqId = state.equipment[slotKey];

@@ -1,16 +1,31 @@
 // ============================================================================
-// Mercadere — Motor de Inventario Espacial 12×5 estilo Titan Quest 1 (Tetris)
+// Mercadere — Motor de Inventario Espacial 12×5 (Inventario, Materiales, Edificios)
 // ============================================================================
-// - Matriz fija de 12 columnas × 5 filas (60 celdas).
+// - Matrices fijas de 12 columnas × 5 filas (60 celdas).
 // - El oro NUNCA ocupa celdas.
-// - Equipo equipado vive en state.equipment[slot]; equipo sin equipar,
-//   consumibles, semillas, materiales y piezas de forja viven en state.bagGrid.
+// - Equipo equipado vive en state.equipment[slot].
+// - Equipo sin equipar, herramientas, consumibles y semillas viven en state.bagGrid.
+// - Materiales, minerales, maderas, lingotes y recursos viven en state.materialsGrid.
+// - Edificios ya fabricados viven en state.buildingsGrid.
+// - Movimiento estricto SIN intercambio (no-swap): solo permite soltar en celdas
+//   completamente vacías o apilar el mismo ítem apilable si tiene espacio.
 // - Sincroniza automáticamente state.inventory y state.unlocked* para mantener
-//   100% compatibilidad con crafteo, hornos, baúles, granjas y misiones.
+//   100% compatibilidad con crafteo, hornos, herrero, baúles, granjas y misiones.
 // ============================================================================
 
 export const GRID_COLS = 12;
 export const GRID_ROWS = 5;
+
+const MATERIAL_CATEGORIES = new Set([
+  'wood',
+  'ore',
+  'fish',
+  'crop',
+  'monster',
+  'refined',
+  'forge_part',
+  'luxury'
+]);
 
 export const TQ_RARITY = {
   broken: { id: 'broken', label: 'Roto', color: '#8d8d8d', border: '#5c5c5c', bg: 'rgba(62, 62, 62, 0.22)' },
@@ -38,6 +53,29 @@ let uidCounter = 1;
 export function nextGridUid() {
   uidCounter += 1;
   return `bg_${Date.now().toString(36)}_${uidCounter}`;
+}
+
+export function isMaterialItem(GameData, itemId) {
+  const it = GameData.itemMap?.[itemId];
+  return Boolean(it && MATERIAL_CATEGORIES.has(it.category));
+}
+
+export function isBuildingItem(GameData, itemId) {
+  const it = GameData.itemMap?.[itemId];
+  return Boolean(it && it.category === 'building');
+}
+
+export function getGridKeyForItem(GameData, itemId) {
+  if (isBuildingItem(GameData, itemId)) return 'buildingsGrid';
+  if (isMaterialItem(GameData, itemId)) return 'materialsGrid';
+  return 'bagGrid';
+}
+
+function ensureGridArray(targetState, gridKey) {
+  if (!Array.isArray(targetState[gridKey])) {
+    targetState[gridKey] = [];
+  }
+  return targetState[gridKey];
 }
 
 export function getRarityInfo(rarity) {
@@ -111,9 +149,9 @@ export function getEntryMeta(GameData, entry) {
   };
 }
 
-export function buildOccupancyMatrix(bagGrid, ignoreUid = null) {
+export function buildOccupancyMatrix(gridEntries, ignoreUid = null) {
   const matrix = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill(null));
-  for (const entry of bagGrid || []) {
+  for (const entry of gridEntries || []) {
     if (!entry || entry.uid === ignoreUid) continue;
     for (let dy = 0; dy < entry.h; dy++) {
       for (let dx = 0; dx < entry.w; dx++) {
@@ -128,11 +166,11 @@ export function buildOccupancyMatrix(bagGrid, ignoreUid = null) {
   return matrix;
 }
 
-export function canPlaceAt(bagGrid, x, y, w, h, ignoreUid = null) {
+export function canPlaceAt(gridEntries, x, y, w, h, ignoreUid = null) {
   if (x < 0 || y < 0 || x + w > GRID_COLS || y + h > GRID_ROWS) {
     return { inBounds: false, fits: false, overlappingUids: [] };
   }
-  const matrix = buildOccupancyMatrix(bagGrid, ignoreUid);
+  const matrix = buildOccupancyMatrix(gridEntries, ignoreUid);
   const overlaps = new Set();
   for (let dy = 0; dy < h; dy++) {
     for (let dx = 0; dx < w; dx++) {
@@ -144,9 +182,18 @@ export function canPlaceAt(bagGrid, x, y, w, h, ignoreUid = null) {
   return { inBounds: true, fits: overlappingUids.length === 0, overlappingUids };
 }
 
-export function findFreeSlot(bagGrid, w, h, ignoreUid = null) {
-  const matrix = buildOccupancyMatrix(bagGrid, ignoreUid);
-  // Column-first packing (Titan Quest style: fills left-to-right columns cleanly)
+export function canMergeStackAt(gridEntries, GameData, movingEntry, targetX, targetY) {
+  if (!movingEntry || movingEntry.kind !== 'item') return false;
+  const chk = canPlaceAt(gridEntries, targetX, targetY, movingEntry.w, movingEntry.h, movingEntry.uid);
+  if (!chk.inBounds || chk.fits || chk.overlappingUids.length !== 1) return false;
+  const other = (gridEntries || []).find((e) => e.uid === chk.overlappingUids[0]);
+  if (!other || other.kind !== 'item' || other.id !== movingEntry.id) return false;
+  const maxStack = getMaxStack(GameData, 'item', movingEntry.id);
+  return (other.qty || 1) < maxStack;
+}
+
+export function findFreeSlot(gridEntries, w, h, ignoreUid = null) {
+  const matrix = buildOccupancyMatrix(gridEntries, ignoreUid);
   for (let x = 0; x <= GRID_COLS - w; x++) {
     for (let y = 0; y <= GRID_ROWS - h; y++) {
       let ok = true;
@@ -164,22 +211,64 @@ export function findFreeSlot(bagGrid, w, h, ignoreUid = null) {
   return null;
 }
 
-export function getGridCellsUsed(bagGrid) {
+export function getGridCellsUsed(gridEntries) {
   let used = 0;
-  for (const e of bagGrid || []) {
+  for (const e of gridEntries || []) {
     used += (e.w || 1) * (e.h || 1);
   }
   return used;
 }
 
-export function syncLegacyStateFromGrid(targetState, GameData) {
-  if (!Array.isArray(targetState.bagGrid)) targetState.bagGrid = [];
+function syncToolsInBagGrid(targetState, GameData) {
+  const bag = ensureGridArray(targetState, 'bagGrid');
+  const tools = targetState.tools || {};
 
-  // 1. Rebuild state.inventory counts from grid item stacks
+  // Remove tool entries whose level dropped to 0 or invalid
+  targetState.bagGrid = bag.filter((e) => {
+    if (e.kind !== 'tool') return true;
+    return (tools[e.id] || 0) > 0 && Boolean(GameData.tools?.[e.id]);
+  });
+
+  // Update existing tool levels or add missing owned tools
+  for (const [toolKey, lv] of Object.entries(tools)) {
+    if (!lv || lv <= 0 || !GameData.tools?.[toolKey]) continue;
+    const existing = targetState.bagGrid.find((e) => e.kind === 'tool' && e.id === toolKey);
+    if (existing) {
+      existing.level = lv;
+    } else {
+      const [w, h] = getEntrySize(GameData, 'tool', toolKey);
+      const spot = findFreeSlot(targetState.bagGrid, w, h);
+      if (spot) {
+        targetState.bagGrid.push({
+          uid: nextGridUid(),
+          kind: 'tool',
+          id: toolKey,
+          level: lv,
+          x: spot.x,
+          y: spot.y,
+          w,
+          h,
+          qty: 1
+        });
+      }
+    }
+  }
+}
+
+export function syncLegacyStateFromGrid(targetState, GameData) {
+  ensureGridArray(targetState, 'bagGrid');
+  ensureGridArray(targetState, 'materialsGrid');
+  ensureGridArray(targetState, 'buildingsGrid');
+
+  syncToolsInBagGrid(targetState, GameData);
+
+  // 1. Rebuild state.inventory counts from ALL 3 grids so craft/furnace/blacksmith/building never break
   const inv = {};
-  for (const e of targetState.bagGrid) {
-    if (e.kind === 'item' && e.qty > 0 && GameData.itemMap?.[e.id]) {
-      inv[e.id] = (inv[e.id] || 0) + e.qty;
+  for (const gridKey of ['bagGrid', 'materialsGrid', 'buildingsGrid']) {
+    for (const e of targetState[gridKey]) {
+      if (e.kind === 'item' && e.qty > 0 && GameData.itemMap?.[e.id]) {
+        inv[e.id] = (inv[e.id] || 0) + e.qty;
+      }
     }
   }
   targetState.inventory = inv;
@@ -200,18 +289,35 @@ export function syncLegacyStateFromGrid(targetState, GameData) {
   }
 }
 
-export function hydrateGridFromLegacy(targetState, GameData) {
-  if (!Array.isArray(targetState.bagGrid)) {
-    targetState.bagGrid = [];
-  }
-
-  // Clean out invalid entries & ensure valid coords
+function normalizeGridEntries(rawList, GameData, expectedGridKey, overflowByGrid) {
   const validEntries = [];
   const tempGrid = [];
-  for (const raw of targetState.bagGrid) {
+
+  for (const raw of rawList || []) {
     if (!raw || !raw.kind || !raw.id) continue;
-    if (raw.kind === 'item' && (!GameData.itemMap?.[raw.id] || (raw.qty || 0) <= 0)) continue;
-    if (GEAR_SLOT_META[raw.kind] && !getGearDef(GameData, raw.kind, raw.id)) continue;
+    if (raw.kind === 'item') {
+      if (!GameData.itemMap?.[raw.id] || (raw.qty || 0) <= 0) continue;
+      const targetKey = getGridKeyForItem(GameData, raw.id);
+      if (targetKey !== expectedGridKey) {
+        overflowByGrid[targetKey].push({ ...raw });
+        continue;
+      }
+    } else if (raw.kind === 'tool') {
+      if (!GameData.tools?.[raw.id]) continue;
+      if (expectedGridKey !== 'bagGrid') {
+        overflowByGrid.bagGrid.push({ ...raw });
+        continue;
+      }
+    } else if (GEAR_SLOT_META[raw.kind]) {
+      if (!getGearDef(GameData, raw.kind, raw.id)) continue;
+      if (expectedGridKey !== 'bagGrid') {
+        overflowByGrid.bagGrid.push({ ...raw });
+        continue;
+      }
+    } else {
+      continue;
+    }
+
     const [w, h] = getEntrySize(GameData, raw.kind, raw.id);
     const entry = {
       uid: raw.uid || nextGridUid(),
@@ -223,6 +329,8 @@ export function hydrateGridFromLegacy(targetState, GameData) {
       h,
       qty: raw.kind === 'item' ? Math.max(1, raw.qty | 0) : 1
     };
+    if (raw.kind === 'tool') entry.level = raw.level || 1;
+
     const check = canPlaceAt(tempGrid, entry.x, entry.y, w, h);
     if (check.fits) {
       tempGrid.push(entry);
@@ -237,10 +345,43 @@ export function hydrateGridFromLegacy(targetState, GameData) {
       }
     }
   }
-  targetState.bagGrid = validEntries;
 
-  // If migrating an old save with empty bagGrid, populate from legacy inventory & unequipped unlocked gear
-  if (targetState.bagGrid.length === 0) {
+  return validEntries;
+}
+
+export function hydrateGridFromLegacy(targetState, GameData) {
+  ensureGridArray(targetState, 'bagGrid');
+  ensureGridArray(targetState, 'materialsGrid');
+  ensureGridArray(targetState, 'buildingsGrid');
+
+  const hadAnyGridEntry =
+    targetState.bagGrid.length > 0 ||
+    targetState.materialsGrid.length > 0 ||
+    targetState.buildingsGrid.length > 0;
+
+  const overflow = { bagGrid: [], materialsGrid: [], buildingsGrid: [] };
+
+  const cleanBag = normalizeGridEntries(targetState.bagGrid, GameData, 'bagGrid', overflow);
+  const cleanMats = normalizeGridEntries(targetState.materialsGrid, GameData, 'materialsGrid', overflow);
+  const cleanBlds = normalizeGridEntries(targetState.buildingsGrid, GameData, 'buildingsGrid', overflow);
+
+  targetState.bagGrid = cleanBag;
+  targetState.materialsGrid = cleanMats;
+  targetState.buildingsGrid = cleanBlds;
+
+  // Place any migrated entries into their proper grid
+  for (const gridKey of ['bagGrid', 'materialsGrid', 'buildingsGrid']) {
+    for (const raw of overflow[gridKey]) {
+      if (raw.kind === 'item') {
+        addItemToGrid(targetState, GameData, raw.id, raw.qty || 1);
+      } else if (GEAR_SLOT_META[raw.kind]) {
+        addGearToGrid(targetState, GameData, raw.kind, raw.id);
+      }
+    }
+  }
+
+  // If migrating an old save with completely empty grids, populate from legacy inventory & unequipped gear
+  if (!hadAnyGridEntry) {
     for (const [itemId, qty] of Object.entries(targetState.inventory || {})) {
       if (!GameData.itemMap?.[itemId] || qty <= 0) continue;
       addItemToGrid(targetState, GameData, itemId, qty);
@@ -259,14 +400,15 @@ export function hydrateGridFromLegacy(targetState, GameData) {
 
 export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
   if (!GameData.itemMap?.[itemId] || qty <= 0) return 0;
-  if (!Array.isArray(targetState.bagGrid)) targetState.bagGrid = [];
+  const gridKey = getGridKeyForItem(GameData, itemId);
+  const grid = ensureGridArray(targetState, gridKey);
 
   const maxStack = getMaxStack(GameData, 'item', itemId);
   let remaining = qty | 0;
   let added = 0;
 
   // 1. Fill existing stacks first
-  for (const e of targetState.bagGrid) {
+  for (const e of grid) {
     if (remaining <= 0) break;
     if (e.kind === 'item' && e.id === itemId && e.qty < maxStack) {
       const canAdd = Math.min(remaining, maxStack - e.qty);
@@ -278,10 +420,10 @@ export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
 
   // 2. Place new 1×1 stacks into free slots
   while (remaining > 0) {
-    const spot = findFreeSlot(targetState.bagGrid, 1, 1);
+    const spot = findFreeSlot(grid, 1, 1);
     if (!spot) break;
     const chunk = Math.min(remaining, maxStack);
-    targetState.bagGrid.push({
+    grid.push({
       uid: nextGridUid(),
       kind: 'item',
       id: itemId,
@@ -301,16 +443,16 @@ export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
 
 export function removeItemFromGrid(targetState, GameData, itemId, qty = 1) {
   if (qty <= 0) return true;
-  if (!Array.isArray(targetState.bagGrid)) return false;
+  const gridKey = getGridKeyForItem(GameData, itemId);
+  const grid = ensureGridArray(targetState, gridKey);
 
-  const totalHave = targetState.bagGrid
+  const totalHave = grid
     .filter((e) => e.kind === 'item' && e.id === itemId)
     .reduce((s, e) => s + e.qty, 0);
   if (totalHave < qty) return false;
 
   let remaining = qty;
-  // Remove from smallest/rightmost stacks first
-  const stacks = targetState.bagGrid
+  const stacks = grid
     .filter((e) => e.kind === 'item' && e.id === itemId)
     .sort((a, b) => a.qty - b.qty);
 
@@ -321,7 +463,7 @@ export function removeItemFromGrid(targetState, GameData, itemId, qty = 1) {
     remaining -= take;
   }
 
-  targetState.bagGrid = targetState.bagGrid.filter((e) => !(e.kind === 'item' && e.qty <= 0));
+  targetState[gridKey] = grid.filter((e) => !(e.kind === 'item' && e.qty <= 0));
   syncLegacyStateFromGrid(targetState, GameData);
   return true;
 }
@@ -330,15 +472,15 @@ export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos 
   const meta = GEAR_SLOT_META[slot];
   if (!meta || !gearId || gearId === 'none') return null;
   if (!getGearDef(GameData, slot, gearId)) return null;
-  if (!Array.isArray(targetState.bagGrid)) targetState.bagGrid = [];
+  const grid = ensureGridArray(targetState, 'bagGrid');
 
   const [w, h] = getEntrySize(GameData, slot, gearId);
   let pos = null;
   if (preferredPos) {
-    const chk = canPlaceAt(targetState.bagGrid, preferredPos.x, preferredPos.y, w, h);
+    const chk = canPlaceAt(grid, preferredPos.x, preferredPos.y, w, h);
     if (chk.fits) pos = preferredPos;
   }
-  if (!pos) pos = findFreeSlot(targetState.bagGrid, w, h);
+  if (!pos) pos = findFreeSlot(grid, w, h);
   if (!pos) return null;
 
   const entry = {
@@ -351,7 +493,7 @@ export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos 
     h,
     qty: 1
   };
-  targetState.bagGrid.push(entry);
+  grid.push(entry);
   if (slot === 'weapon' && !targetState.gearLevels.weapon[gearId]) targetState.gearLevels.weapon[gearId] = 1;
   if (slot === 'armor' && !targetState.gearLevels.armor[gearId]) targetState.gearLevels.armor[gearId] = 1;
   syncLegacyStateFromGrid(targetState, GameData);
@@ -359,26 +501,31 @@ export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos 
 }
 
 export function removeGridEntryByUid(targetState, GameData, uid) {
-  if (!Array.isArray(targetState.bagGrid)) return null;
-  const idx = targetState.bagGrid.findIndex((e) => e.uid === uid);
-  if (idx === -1) return null;
-  const [removed] = targetState.bagGrid.splice(idx, 1);
-  syncLegacyStateFromGrid(targetState, GameData);
-  return removed;
+  for (const gridKey of ['bagGrid', 'materialsGrid', 'buildingsGrid']) {
+    const grid = ensureGridArray(targetState, gridKey);
+    const idx = grid.findIndex((e) => e.uid === uid);
+    if (idx !== -1) {
+      if (grid[idx].kind === 'tool') return null;
+      const [removed] = grid.splice(idx, 1);
+      syncLegacyStateFromGrid(targetState, GameData);
+      return removed;
+    }
+  }
+  return null;
 }
 
 /**
- * Move an entry inside the 12x5 grid.
- * - If destination is empty: places directly.
- * - If destination has 1 overlapping item:
- *   * If same stackable item with room: merges stack.
- *   * Otherwise: automatic Titan Quest swap!
+ * Move an entry inside a 12×5 grid (STRICT NO-SWAP).
+ * - If destination is completely empty: places directly.
+ * - If destination has 1 overlapping identical stackable item with room: merges stack.
+ * - Otherwise (any cell occupied by another item): BLOCKS movement and leaves item intact.
  */
-export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY) {
-  const entry = targetState.bagGrid.find((e) => e.uid === uid);
+export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, gridKey = 'bagGrid') {
+  const grid = ensureGridArray(targetState, gridKey);
+  const entry = grid.find((e) => e.uid === uid);
   if (!entry) return { ok: false, reason: 'Ítem no encontrado' };
 
-  const check = canPlaceAt(targetState.bagGrid, targetX, targetY, entry.w, entry.h, entry.uid);
+  const check = canPlaceAt(grid, targetX, targetY, entry.w, entry.h, entry.uid);
   if (!check.inBounds) return { ok: false, reason: 'Fuera de la cuadrícula' };
 
   if (check.fits) {
@@ -387,13 +534,10 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY) {
     return { ok: true, action: 'move' };
   }
 
+  // Only allow merging identical stackable items; NEVER swap with another item
   if (check.overlappingUids.length === 1) {
-    const otherUid = check.overlappingUids[0];
-    const other = targetState.bagGrid.find((e) => e.uid === otherUid);
-    if (!other) return { ok: false, reason: 'Espacio ocupado' };
-
-    // Merge identical stackable items
-    if (entry.kind === 'item' && other.kind === 'item' && entry.id === other.id) {
+    const other = grid.find((e) => e.uid === check.overlappingUids[0]);
+    if (other && entry.kind === 'item' && other.kind === 'item' && entry.id === other.id) {
       const maxStack = getMaxStack(GameData, 'item', entry.id);
       const space = maxStack - other.qty;
       if (space > 0) {
@@ -401,47 +545,23 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY) {
         other.qty += moveQty;
         entry.qty -= moveQty;
         if (entry.qty <= 0) {
-          targetState.bagGrid = targetState.bagGrid.filter((e) => e.uid !== entry.uid);
+          targetState[gridKey] = grid.filter((e) => e.uid !== entry.uid);
         }
         syncLegacyStateFromGrid(targetState, GameData);
         return { ok: true, action: 'merge' };
       }
     }
-
-    // Automatic single-item swap: try placing `other` at `entry`'s old position, else any free cell
-    const oldX = entry.x;
-    const oldY = entry.y;
-    const tempWithoutBoth = targetState.bagGrid.filter((e) => e.uid !== entry.uid && e.uid !== other.uid);
-    const placedEntry = { ...entry, x: targetX, y: targetY };
-    const withEntry = [...tempWithoutBoth, placedEntry];
-
-    const oldSpotCheck = canPlaceAt(withEntry, oldX, oldY, other.w, other.h);
-    if (oldSpotCheck.fits) {
-      entry.x = targetX;
-      entry.y = targetY;
-      other.x = oldX;
-      other.y = oldY;
-      return { ok: true, action: 'swap', swappedUid: other.uid };
-    }
-
-    const fallbackSpot = findFreeSlot(withEntry, other.w, other.h);
-    if (fallbackSpot) {
-      entry.x = targetX;
-      entry.y = targetY;
-      other.x = fallbackSpot.x;
-      other.y = fallbackSpot.y;
-      return { ok: true, action: 'swap', swappedUid: other.uid };
-    }
   }
 
-  return { ok: false, reason: 'Sin espacio suficiente en esa zona' };
+  return { ok: false, reason: 'Espacio ocupado' };
 }
 
 /**
- * Equip a gear entry from the 12x5 grid into its paper-doll slot (or swap with currently equipped piece).
+ * Equip a gear entry from bagGrid into its paper-doll slot.
  */
 export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
-  const entry = targetState.bagGrid.find((e) => e.uid === uid);
+  const bag = ensureGridArray(targetState, 'bagGrid');
+  const entry = bag.find((e) => e.uid === uid);
   if (!entry) return { ok: false, reason: 'Objeto no encontrado' };
   const slot = entry.kind;
   const meta = GEAR_SLOT_META[slot];
@@ -453,9 +573,8 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
   const prevId = targetState.equipment[slot];
   const hasPrev = Boolean(prevId && prevId !== 'none');
 
-  // Remove new piece from grid temporarily
   const oldPos = { x: entry.x, y: entry.y };
-  const withoutNew = targetState.bagGrid.filter((e) => e.uid !== uid);
+  const withoutNew = bag.filter((e) => e.uid !== uid);
 
   if (hasPrev) {
     const [pw, ph] = getEntrySize(GameData, slot, prevId);
@@ -466,7 +585,7 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
       dest = findFreeSlot(withoutNew, pw, ph);
     }
     if (!dest) {
-      return { ok: false, reason: 'Sin espacio en la grilla 12×5 para intercambiar' };
+      return { ok: false, reason: 'Sin espacio en el inventario' };
     }
     withoutNew.push({
       uid: nextGridUid(),
@@ -495,7 +614,7 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
 }
 
 /**
- * Unequip an item from one of the 7 paper-doll slots into the 12x5 grid.
+ * Unequip an item from one of the 7 paper-doll slots into bagGrid (NO-SWAP when dropped on occupied cells).
  */
 export function unequipToGrid(targetState, GameData, slot, targetX = null, targetY = null) {
   const meta = GEAR_SLOT_META[slot];
@@ -503,27 +622,24 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
   const curId = targetState.equipment[slot];
   if (!curId || curId === 'none') return { ok: false, reason: 'Ranura vacía' };
 
+  const bag = ensureGridArray(targetState, 'bagGrid');
   const [w, h] = getEntrySize(GameData, slot, curId);
   let pos = null;
 
-  // If dropped directly onto a specific cell in the grid:
+  // If dropped directly onto a specific cell in the grid, strictly require empty cells (no swap)
   if (targetX !== null && targetY !== null) {
-    const chk = canPlaceAt(targetState.bagGrid, targetX, targetY, w, h);
-    if (chk.fits) {
-      pos = { x: targetX, y: targetY };
-    } else if (chk.overlappingUids.length === 1) {
-      // If dropped onto a matching gear piece in the grid, swap directly!
-      const under = targetState.bagGrid.find((e) => e.uid === chk.overlappingUids[0]);
-      if (under && under.kind === slot) {
-        return equipFromGrid(targetState, GameData, under.uid, slot);
-      }
+    const chk = canPlaceAt(bag, targetX, targetY, w, h);
+    if (!chk.fits) {
+      return { ok: false, reason: 'Espacio ocupado' };
     }
+    pos = { x: targetX, y: targetY };
+  } else {
+    pos = findFreeSlot(bag, w, h);
   }
 
-  if (!pos) pos = findFreeSlot(targetState.bagGrid, w, h);
-  if (!pos) return { ok: false, reason: 'Inventario 12×5 lleno' };
+  if (!pos) return { ok: false, reason: 'Inventario lleno' };
 
-  targetState.bagGrid.push({
+  bag.push({
     uid: nextGridUid(),
     kind: slot,
     id: curId,
@@ -542,15 +658,14 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
 }
 
 /**
- * Auto-sort the 12×5 grid: merges stacks, sorts largest-first & by category/rarity, packs cleanly.
+ * Auto-sort a 12×5 grid: merges stacks, sorts largest-first & by category/rarity, packs cleanly.
  */
-export function autoSortGrid(targetState, GameData) {
-  if (!Array.isArray(targetState.bagGrid)) return false;
+export function autoSortGrid(targetState, GameData, gridKey = 'bagGrid') {
+  const grid = ensureGridArray(targetState, gridKey);
 
-  // 1. Consolidate stacks for items
   const itemTotals = new Map();
   const nonItems = [];
-  for (const e of targetState.bagGrid) {
+  for (const e of grid) {
     if (e.kind === 'item') {
       itemTotals.set(e.id, (itemTotals.get(e.id) || 0) + (e.qty || 1));
     } else {
@@ -596,9 +711,8 @@ export function autoSortGrid(targetState, GameData) {
     }
   }
 
-  // Only replace if everything fit (safety guarantee)
   if (leftovers.length === 0) {
-    targetState.bagGrid = packed;
+    targetState[gridKey] = packed;
     syncLegacyStateFromGrid(targetState, GameData);
     return true;
   }

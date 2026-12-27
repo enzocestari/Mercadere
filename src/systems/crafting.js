@@ -172,15 +172,16 @@ export class CraftingSystem {
           ? `⚗️ ¡Torre Alquímica! Obtuviste ×${added} ${item.name} (+1 gratis)`
           : `✨ ¡Obra Maestra! Creaste ×${added} ${item.name}`)
         : item?.category === 'building'
-          ? `Creaste ${item.name} (guardado en Inventario > Edificios)`
+          ? `Creaste ${item.name} (guardado en Edificios)`
           : `Creaste ×${added} ${item.name}`;
     } else if (r.output.type === 'tool') {
       const toolKey = r.output.id;
       const targetLv = r.output.level || 1;
       state.tools[toolKey] = Math.max(state.tools[toolKey] || 0, targetLv);
+      syncGridState();
       const tDef = GameData.tools[toolKey];
       const tierObj = tDef?.tiers?.[state.tools[toolKey] - 1];
-      message = `¡Fabricaste ${tierObj?.title || r.name}! (En Inventario > Herramientas)`;
+      message = `¡Fabricaste ${tierObj?.title || r.name}!`;
     } else if (['weapon', 'armor', 'helmet', 'gauntlets', 'legs', 'boots', 'shield'].includes(r.output.type)) {
       const slot = r.output.type;
       const pieceId = r.output.id;

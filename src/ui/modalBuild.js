@@ -59,17 +59,14 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
   banner.className = 'card highlight-card';
   banner.innerHTML = `
     <div>
-      <div class="card-title">${isUniqueTab ? 'Edificios Únicos del Refugio (Máx. 1 c/u)' : isStationTab ? 'Estaciones de Isla Refugio' : 'Obras Generales'}</div>
-      <div class="card-sub">Los edificios fabricados aquí se guardan en <strong>Inventario → Edificios</strong> para plantarlos físicamente en tu Isla Refugio. Para mejorar un edificio ya colocado, acércate a él en el mapa.</div>
+      <div class="card-title">${isUniqueTab ? 'Edificios Únicos (Máx. 1)' : isStationTab ? 'Estaciones de Isla Privada' : 'Obras Generales'}</div>
     </div>
-    <button class="btn btn-primary btn-sm" id="bld-open-inv">Ver Inventario → Edificios</button>
+    <button class="btn btn-primary btn-sm" id="bld-open-inv">Ver Edificios</button>
   `;
   bodyEl.appendChild(banner);
 
   banner.querySelector('#bld-open-inv').onclick = () => {
-    ui.charTab = 'hero';
-    ui.bagFilter = 'building';
-    ui.openModal('character');
+    ui.openModal('buildings');
   };
 
   const list = GameData.buildings.filter((bDef) => {
