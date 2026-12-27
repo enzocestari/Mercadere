@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { state, getPlayerStats } from '../core/state.js';
 import { modelLoader, syncHeroVisualEquipment } from './modelLoader.js';
-import { createHeldItemMesh3D } from './meshes3d.js';
+import { createHeldItemMesh3D, createProceduralArmorPiece3D } from './meshes3d.js';
 
 /**
  * Visor 3D interactivo en vivo del héroe para el modal de Personaje.
@@ -111,7 +111,7 @@ class HeroPreview3D {
   syncEquipment() {
     if (!this.heroRig) return;
     const stats = getPlayerStats();
-    syncHeroVisualEquipment(this.heroRig, state, stats, createHeldItemMesh3D, false);
+    syncHeroVisualEquipment(this.heroRig, state, stats, createHeldItemMesh3D, false, createProceduralArmorPiece3D);
   }
 
   rotateBy(deltaRad) {

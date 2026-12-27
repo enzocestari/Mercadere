@@ -5,6 +5,9 @@ import {
   getRefugeBonuses,
   addItem,
   removeItem,
+  addGearToBag,
+  removeGridEntry,
+  syncGridState,
   addXP,
   saveGame
 } from '../core/state.js';
@@ -298,7 +301,7 @@ class RefugeSystem {
   }
 
   depositGearToChest(uid, construction, kind, id) {
-    if (!id || id === 'none' || id === 'tunica_viajero') {
+    if (!id || id === 'none') {
       return { ok: false, reason: 'Esta prenda base no se puede guardar' };
     }
     const meta = this.getGearSlotMeta(kind);
@@ -311,20 +314,19 @@ class RefugeSystem {
       return { ok: false, reason: `Baúl lleno (${cap}/${cap} casillas)` };
     }
 
-    if (state.equipment[kind] === id) {
-      state.equipment[kind] = meta.fallback;
+    const bagEntry = (state.bagGrid || []).find((e) => e.kind === kind && e.id === id);
+    if (bagEntry) {
+      removeGridEntry(bagEntry.uid);
+    } else if (state.equipment[kind] === id) {
+      state.equipment[kind] = meta.fallback === 'tunica_viajero' ? 'none' : meta.fallback;
       if (kind === 'weapon' && state.equipment.activeHand === 'weapon') {
         state.equipment.activeHand = 'none';
       }
     }
-    if (Array.isArray(state[meta.unlock])) {
-      state[meta.unlock] = state[meta.unlock].filter((x) => x !== id);
-    }
+    syncGridState();
 
     const gearList = this.getChestGear(uid);
-    if (!gearList.some((g) => g.kind === kind && g.id === id)) {
-      gearList.push({ kind, id });
-    }
+    gearList.push({ kind, id });
 
     audio.playPlant();
     saveGame();
@@ -340,12 +342,13 @@ class RefugeSystem {
     const gearList = this.getChestGear(uid);
     const idx = gearList.findIndex((g) => g.kind === kind && g.id === id);
     if (idx === -1) return { ok: false, reason: 'No está en el baúl' };
-    gearList.splice(idx, 1);
 
-    if (!Array.isArray(state[meta.unlock])) state[meta.unlock] = [];
-    if (!state[meta.unlock].includes(id)) state[meta.unlock].push(id);
-    if (kind === 'weapon' && !state.gearLevels.weapon[id]) state.gearLevels.weapon[id] = 1;
-    if (kind === 'armor' && !state.gearLevels.armor[id]) state.gearLevels.armor[id] = 1;
+    const added = addGearToBag(kind, id);
+    if (!added) {
+      audio.playError();
+      return { ok: false, reason: 'Sin espacio en tu cuadrícula 12×5' };
+    }
+    gearList.splice(idx, 1);
 
     audio.playCoin();
     saveGame();

@@ -542,7 +542,92 @@ const ICONS = {
   hand_craft: `
     <path d="M14 26 V16 C14 14 17 14 17 16 V22 M17 22 V12 C17 10 21 10 21 12 V22 M21 22 V11 C21 9 25 9 25 11 V22 M25 22 V13 C25 11 29 11 29 13 V24 C32 22 35 24 33 28 L29 36 C27 39 24 40 20 40 C16 40 13 37 13 33 V26 Z" fill="#f0c59b" stroke="#2b190d" stroke-width="1.8" stroke-linejoin="round"/>
     <path d="M18 27 H26" stroke="#c49468" stroke-width="1.5" stroke-linecap="round"/>
-  `
+  `,
+  // Piezas especiales de forja de armas (drop de enemigos)
+  pieza_filo_bronce: `
+    <path d="M12 34 L27 14 L36 12 L34 22 L20 38 Z" fill="url(#ig-bronze)" stroke="#23150a" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M24 22 L29 25 L26 28" fill="none" stroke="#1c1108" stroke-width="1.6"/>
+    <path d="M18 32 L32 16" stroke="rgba(255,240,200,0.5)" stroke-width="1.2"/>
+  `,
+  pieza_asta_hierro: `
+    <path d="M10 38 L32 16" stroke="url(#ig-wood)" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M27 21 L39 9 L36 22 Z" fill="url(#ig-iron)" stroke="#18202c" stroke-width="1.5"/>
+    <circle cx="26" cy="22" r="2.2" fill="url(#ig-bronze)"/>
+  `,
+  pieza_empunadura_espartana: `
+    <path d="M13 24 L25 36" stroke="url(#ig-gold)" stroke-width="4.8" stroke-linecap="round"/>
+    <path d="M18 31 L10 39" stroke="url(#ig-leather)" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="9" cy="40" r="3.4" fill="url(#ig-bronze)" stroke="#241508" stroke-width="1.3"/>
+    <path d="M21 26 L34 13 L37 16 L24 29 Z" fill="url(#ig-steel)" stroke="#1b2430" stroke-width="1.4"/>
+  `,
+  pieza_nucleo_forja: `
+    <polygon points="24,6 37,16 33,36 15,36 11,16" fill="url(#ig-mithril)" stroke="#0f2537" stroke-width="1.8"/>
+    <polygon points="24,13 31,20 28,31 20,31 17,20" fill="url(#ig-gold)" stroke="#4a2e08" stroke-width="1.2"/>
+    <circle cx="24" cy="22" r="3" fill="#fff7cc"/>
+  `,
+  // Armaduras clásicas mitológicas (coherencia 1:1 WYSIWYG)
+  yelmo_cuero: `
+    <path d="M12 28 C12 14 18 9 24 9 C30 9 36 14 36 28 L34 37 L28 33 H20 L14 37 Z" fill="url(#ig-leather)" stroke="#241409" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M16 25 H32" stroke="#c89a5b" stroke-width="2"/>
+    <path d="M24 10 V24" stroke="#472710" stroke-width="1.5"/>
+  `,
+  yelmo_bronce: `
+    <path d="M19 6 C25 4 33 7 37 15 L33 17 C29 12 24 10 19 11 Z" fill="url(#ig-crimson)" stroke="#4a0e0e" stroke-width="1.4"/>
+    <path d="M12 27 C12 14 17 10 24 10 C31 10 36 14 36 27 L34 39 L27 36 V26 H21 V36 L14 39 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M16 21 H32" stroke="#1e1207" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M24 19 V27" stroke="#5e3711" stroke-width="2"/>
+  `,
+  brazales_cuero: `
+    <rect x="9" y="13" width="12" height="23" rx="3" fill="url(#ig-leather)" stroke="#261408" stroke-width="1.7"/>
+    <rect x="27" y="13" width="12" height="23" rx="3" fill="url(#ig-leather)" stroke="#261408" stroke-width="1.7"/>
+    <path d="M9 19 H21 M9 28 H21 M27 19 H39 M27 28 H39" stroke="#b88442" stroke-width="2"/>
+  `,
+  brazales_bronce: `
+    <path d="M10 13 H21 L22 36 H9 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M27 13 H38 L39 36 H26 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M10 20 H21 M27 20 H38" stroke="#f5d58c" stroke-width="1.6"/>
+    <circle cx="15.5" cy="29" r="1.8" fill="#5e3711"/><circle cx="32.5" cy="29" r="1.8" fill="#5e3711"/>
+  `,
+  grebas_cuero: `
+    <path d="M11 10 H37 L35 38 H26 L24 24 L22 38 H13 Z" fill="url(#ig-leather)" stroke="#241408" stroke-width="1.8" stroke-linejoin="round"/>
+    <rect x="11" y="10" width="26" height="5" fill="#4a2912" stroke="#241408" stroke-width="1.2"/>
+    <rect x="21" y="10" width="6" height="5" fill="url(#ig-bronze)"/>
+  `,
+  grebas_bronce: `
+    <path d="M11 10 H37 L36 38 H26 L24 23 L22 38 H12 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M12 16 H36" stroke="#4f2f0d" stroke-width="2.2"/>
+    <circle cx="17" cy="28" r="3" fill="url(#ig-gold)" stroke="#3d2409" stroke-width="1.1"/>
+    <circle cx="31" cy="28" r="3" fill="url(#ig-gold)" stroke="#3d2409" stroke-width="1.1"/>
+  `,
+  botas_cuero: `
+    <path d="M9 12 H19 V31 L22 36 H8 V32 L9 12 Z" fill="url(#ig-leather)" stroke="#241408" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M27 12 H37 V31 L40 36 H26 V32 L27 12 Z" fill="url(#ig-leather)" stroke="#241408" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M9 20 H19 M27 20 H37" stroke="#b88442" stroke-width="1.8"/>
+  `,
+  botas_bronce: `
+    <path d="M9 11 H19 V30 L23 36 H8 V31 L9 11 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M27 11 H37 V30 L41 36 H26 V31 L27 11 Z" fill="url(#ig-bronze)" stroke="#2b1908" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M14 14 V28 M32 14 V28" stroke="#f5d58c" stroke-width="1.5"/>
+  `,
+  escudo_madera: `
+    <circle cx="24" cy="24" r="16" fill="url(#ig-wood)" stroke="url(#ig-iron)" stroke-width="3.2"/>
+    <path d="M13 18 H35 M13 30 H35" stroke="#3b200c" stroke-width="1.4"/>
+    <circle cx="24" cy="24" r="4.8" fill="url(#ig-iron)" stroke="#1e242e" stroke-width="1.4"/>
+  `,
+  escudo_bronce: `
+    <circle cx="24" cy="24" r="16.5" fill="url(#ig-bronze)" stroke="#5c3610" stroke-width="2.4"/>
+    <circle cx="24" cy="24" r="12.5" fill="none" stroke="#f5d58c" stroke-width="1.5" stroke-dasharray="4 2"/>
+    <path d="M24 12 L28 24 L24 36 L20 24 Z" fill="url(#ig-gold)" stroke="#4a2e09" stroke-width="1.2"/>
+    <circle cx="24" cy="24" r="3.6" fill="#fff2bd" stroke="#5c3610" stroke-width="1.2"/>
+  `,
+  // Siluetas tenues para slots vacíos del Paper-Doll
+  slot_helmet: `<path d="M15 28 C15 16 19 12 24 12 C29 12 33 16 33 28 L31 36 L26 33 V26 H22 V33 L17 36 Z" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/>`,
+  slot_armor: `<path d="M14 12 L19 10 H29 L34 12 L38 19 L33 23 V37 H15 V23 L10 19 Z" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/>`,
+  slot_gauntlets: `<rect x="11" y="15" width="10" height="19" rx="2" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/><rect x="27" y="15" width="10" height="19" rx="2" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/>`,
+  slot_legs: `<path d="M13 11 H35 L33 37 H26 L24 23 L22 37 H15 Z" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/>`,
+  slot_boots: `<path d="M11 13 H19 V30 L22 35 H10 Z M28 13 H36 V30 L39 35 H27 Z" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/>`,
+  slot_weapon: `<path d="M16 33 L33 12 M13 27 L21 35 M15 34 L10 39" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2.2" stroke-linecap="round"/>`,
+  slot_shield: `<circle cx="24" cy="24" r="13" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/><circle cx="24" cy="24" r="3" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="1.6"/>`
 };
 
 let defsMounted = false;

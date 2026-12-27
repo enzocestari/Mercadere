@@ -165,10 +165,20 @@ export const ISLANDS_DATA = [
       fish: [{ pool: ['sardina', 'atun'], x: 1150, y: 945 }]
     },
     enemySpawns: [
+      // Escuadrón Sátiro (Tanque + Arquero + Chamán)
       { type: 'satyr_raider', x: 380, y: 690 },
-      { type: 'skeleton_hoplite', x: 400, y: 420 },
-      { type: 'skeleton_hoplite', x: 1190, y: 430 },
-      { type: 'skeleton_hoplite', x: 1180, y: 720 },
+      { type: 'satyr_peltast', x: 335, y: 725 },
+      { type: 'satyr_shaman', x: 345, y: 650 },
+      // Escuadrón No-muerto Oeste (Hoplita + Arquero + Héroe Élite)
+      { type: 'skeleton_hoplite', x: 405, y: 420 },
+      { type: 'skeleton_archer', x: 360, y: 390 },
+      { type: 'skeleton_hoplite', x: 440, y: 385, isHeroElite: true, eliteName: 'Nikandro el Inmortal' },
+      // Escuadrón No-muerto Este (Hoplita + Místico + Arquero)
+      { type: 'skeleton_hoplite', x: 1185, y: 435 },
+      { type: 'skeleton_necromancer', x: 1230, y: 405 },
+      { type: 'skeleton_archer', x: 1180, y: 710 },
+      { type: 'skeleton_hoplite', x: 1145, y: 740 },
+      // Jefe Coloso del Volcán
       { type: 'obsidian_golem', x: 1160, y: 315 }
     ],
     marketModifiers: { ore: 0.72, wood: 1.32, crop: 1.36, fish: 1.34, seed: 1.24, monster: 1.15, refined: 0.92, luxury: 1.24, consumable: 1.18 },
@@ -229,10 +239,19 @@ export const ISLANDS_DATA = [
       ]
     },
     enemySpawns: [
+      // Manada de bestias
       { type: 'wild_boar', x: 380, y: 450 },
-      { type: 'satyr_raider', x: 390, y: 710 },
+      { type: 'wild_boar', x: 425, y: 425 },
+      // Campamento Sátiro Sur (Héroe Élite + Arquero + Chamán)
+      { type: 'satyr_raider', x: 390, y: 710, isHeroElite: true, eliteName: 'Kratos el Astado' },
+      { type: 'satyr_peltast', x: 345, y: 745 },
+      { type: 'satyr_shaman', x: 350, y: 670 },
+      // Campamento Sátiro Noreste
       { type: 'satyr_raider', x: 1190, y: 410 },
-      { type: 'skeleton_hoplite', x: 1190, y: 740 }
+      { type: 'satyr_peltast', x: 1235, y: 390 },
+      // Patrulla Hoplita Sureste
+      { type: 'skeleton_hoplite', x: 1190, y: 740 },
+      { type: 'skeleton_archer', x: 1235, y: 720 }
     ],
     marketModifiers: { fish: 0.74, wood: 0.86, ore: 1.38, crop: 1.08, seed: 0.85, monster: 1.18, refined: 1.16, luxury: 1.18, consumable: 1.05 },
     specialty: 'Langostas, Perlas, Cedro y Semillas',
@@ -290,8 +309,15 @@ export const ISLANDS_DATA = [
       fish: [{ pool: ['atun', 'langosta', 'perla'], x: 420, y: 950 }]
     },
     enemySpawns: [
-      { type: 'skeleton_hoplite', x: 310, y: 380 },
-      { type: 'skeleton_hoplite', x: 1280, y: 420 },
+      // Falange Noroeste (Héroe Élite + Arquero + Místico)
+      { type: 'skeleton_hoplite', x: 310, y: 380, isHeroElite: true, eliteName: 'Leónidas Espectral' },
+      { type: 'skeleton_archer', x: 270, y: 410 },
+      { type: 'skeleton_necromancer', x: 280, y: 345 },
+      // Falange Noreste
+      { type: 'skeleton_hoplite', x: 1275, y: 420 },
+      { type: 'skeleton_archer', x: 1315, y: 390 },
+      { type: 'skeleton_necromancer', x: 1255, y: 375 },
+      // Guardianes Colosos
       { type: 'obsidian_golem', x: 330, y: 740 },
       { type: 'obsidian_golem', x: 1270, y: 740 }
     ],

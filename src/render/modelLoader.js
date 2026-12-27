@@ -251,7 +251,14 @@ export const HERO_ANIM_CONFIG = {
  * Sincroniza arma/herramienta en mano derecha y piezas de armadura 3D usando la misma lógica
  * tanto en el mundo 3D como en el visor 3D del inventario.
  */
-export function syncHeroVisualEquipment(heroRig, stateObj, stats, createHeldItemMesh3D, isBuildMode = false) {
+export function syncHeroVisualEquipment(
+  heroRig,
+  stateObj,
+  stats,
+  createHeldItemMesh3D,
+  isBuildMode = false,
+  createProceduralArmorPiece3D = null
+) {
   if (!heroRig) return;
 
   if (heroRig.setHeldItem) {
@@ -284,14 +291,17 @@ export function syncHeroVisualEquipment(heroRig, stateObj, stats, createHeldItem
   }
 
   if (heroRig.setArmorPieces) {
-    heroRig.setArmorPieces({
-      helmet: stats.helmet?.modelKey || null,
-      chest: stats.armor?.modelKey || null,
-      gauntlets: stats.gauntlets?.modelKey || null,
-      legs: stats.legs?.modelKey || null,
-      boots: stats.boots?.modelKey || null,
-      shield: stats.shield?.modelKey || null
-    });
+    heroRig.setArmorPieces(
+      {
+        helmet: stats.helmet && stats.helmet.id !== 'none' ? stats.helmet : null,
+        chest: stats.armor && stats.armor.id !== 'none' ? stats.armor : null,
+        gauntlets: stats.gauntlets && stats.gauntlets.id !== 'none' ? stats.gauntlets : null,
+        legs: stats.legs && stats.legs.id !== 'none' ? stats.legs : null,
+        boots: stats.boots && stats.boots.id !== 'none' ? stats.boots : null,
+        shield: stats.shield && stats.shield.id !== 'none' ? stats.shield : null
+      },
+      createProceduralArmorPiece3D
+    );
   }
 }
 
@@ -507,15 +517,21 @@ class ModelLoaderManager {
     };
 
     const armorSlotsMounted = new Map(); // slot -> { sig, nodes: [] }
-    const setArmorPieces = (pieceMap = {}) => {
+    const setArmorPieces = (pieceMap = {}, proceduralBuilder = null) => {
       for (const [slot, specs] of Object.entries(HERO_SOCKET_CONFIG.armor)) {
-        const modelKey = pieceMap[slot] || null;
+        const raw = pieceMap[slot] || null;
+        const pieceDef = raw && typeof raw === 'object' ? raw : null;
+        const modelKey = typeof raw === 'string' ? raw : (pieceDef?.modelKey || null);
+
         if (modelKey && !this.cache.has(modelKey)) {
           this.load(modelKey);
         }
         const readyKey = modelKey && this.cache.has(modelKey) ? modelKey : '';
+        const procSig = !readyKey && pieceDef?.visualMat ? `proc:${pieceDef.id}` : '';
+        const sig = readyKey || procSig;
+
         const prev = armorSlotsMounted.get(slot);
-        if (prev && prev.sig === readyKey) continue;
+        if (prev && prev.sig === sig) continue;
 
         if (prev) {
           for (const n of prev.nodes) {
@@ -547,8 +563,20 @@ class ModelLoaderManager {
             bone.add(piece);
             mountedNodes.push(piece);
           }
+        } else if (procSig && typeof proceduralBuilder === 'function') {
+          for (const sp of specs) {
+            const bone = findBone(sp.bone);
+            if (!bone) continue;
+            const piece = proceduralBuilder(slot, pieceDef);
+            if (!piece) continue;
+            piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+            piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
+            piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
+            bone.add(piece);
+            mountedNodes.push(piece);
+          }
         }
-        armorSlotsMounted.set(slot, { sig: readyKey, nodes: mountedNodes });
+        armorSlotsMounted.set(slot, { sig, nodes: mountedNodes });
       }
     };
 

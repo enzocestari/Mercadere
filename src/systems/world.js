@@ -15,6 +15,7 @@ import { bus } from '../core/eventBus.js';
 import { combat } from './combat.js';
 import { building } from './building.js';
 import { refuge } from './refuge.js';
+import { worldLoot } from './loot.js';
 import { isPointInsideIsland } from '../render/textures.js';
 
 const MAX_PARTICLES = 150;
@@ -86,6 +87,7 @@ export class WorldSystem {
     this.particles.length = 0;
     this.floatingTexts.length = 0;
     this.slashEffects.length = 0;
+    worldLoot.clear();
     this.generateNodes(isl);
     this.generateAmbientMotes(isl);
     combat.spawnIslandEnemies(isl);
@@ -170,10 +172,38 @@ export class WorldSystem {
     return false;
   }
 
+  setLootTarget(lootEnt) {
+    if (!lootEnt) return;
+    const dist = Math.hypot(lootEnt.x - this.player.x, lootEnt.y - this.player.y);
+    if (dist <= 68) {
+      worldLoot.pickupByUid(lootEnt.uid, this);
+      this.clearMoveTarget();
+      return;
+    }
+    this.moveTarget = {
+      x: lootEnt.x,
+      y: lootEnt.y,
+      ripple: 0.85,
+      enemyRef: null,
+      npcRef: null,
+      constructionRef: null,
+      lootRef: lootEnt
+    };
+  }
+
   setMoveTarget(worldX, worldY) {
     if (!this.island) return;
+
+    // Prioridad 1: Tocar un botín en el piso
+    const tappedLoot = worldLoot.findNearestLoot(worldX, worldY, 64);
+    if (tappedLoot) {
+      this.setLootTarget(tappedLoot);
+      return;
+    }
+
     const tappedEnemy = combat.findNearestEnemy(worldX, worldY, 44);
     if (tappedEnemy) {
+      combat.setActiveTarget(tappedEnemy);
       const dist = Math.hypot(tappedEnemy.x - this.player.x, tappedEnemy.y - this.player.y);
       if (dist <= CONFIG.PLAYER.MELEE_RANGE + tappedEnemy.radius) {
         combat.performMeleeAttack(this, tappedEnemy);
@@ -220,7 +250,8 @@ export class WorldSystem {
       ripple: 1.0,
       enemyRef: null,
       npcRef: null,
-      constructionRef: null
+      constructionRef: null,
+      lootRef: null
     };
   }
 
@@ -327,6 +358,14 @@ export class WorldSystem {
             this.moveTarget.x = this.moveTarget.enemyRef.x;
             this.moveTarget.y = this.moveTarget.enemyRef.y;
           }
+        } else if (this.moveTarget.lootRef) {
+          const liveLoot = worldLoot.items.find((l) => l.uid === this.moveTarget.lootRef.uid);
+          if (!liveLoot) {
+            this.clearMoveTarget();
+          } else {
+            this.moveTarget.x = liveLoot.x;
+            this.moveTarget.y = liveLoot.y;
+          }
         }
         if (this.moveTarget) {
           const dx = this.moveTarget.x - p.x;
@@ -335,6 +374,8 @@ export class WorldSystem {
           let stopDist = 12;
           if (this.moveTarget.enemyRef) {
             stopDist = CONFIG.PLAYER.MELEE_RANGE - 10;
+          } else if (this.moveTarget.lootRef) {
+            stopDist = 64;
           } else if (this.moveTarget.npcRef) {
             stopDist = 68;
           } else if (this.moveTarget.constructionRef) {
@@ -345,6 +386,8 @@ export class WorldSystem {
           if (dist <= stopDist) {
             if (this.moveTarget.enemyRef) {
               combat.performMeleeAttack(this, this.moveTarget.enemyRef);
+            } else if (this.moveTarget.lootRef) {
+              worldLoot.pickupByUid(this.moveTarget.lootRef.uid, this);
             } else if (this.moveTarget.npcRef) {
               this.interactWithNpc(this.moveTarget.npcRef);
             } else if (this.moveTarget.constructionRef) {
@@ -478,6 +521,7 @@ export class WorldSystem {
     }
 
     combat.update(dt, this, paused);
+    worldLoot.update(dt, this, paused);
     refuge.updateFurnaces(dt);
 
     // Actualizar nodos
@@ -659,6 +703,20 @@ export class WorldSystem {
         y: nearEnemy.y,
         iconKey: 'espada_bronce',
         label: 'Atacar'
+      });
+    }
+
+    const nearLoot = worldLoot.findNearestLoot(p.x, p.y, 64);
+    if (nearLoot && nearLoot.settled) {
+      candidates.push({
+        priority: 1.25,
+        d: Math.hypot(nearLoot.x - p.x, nearLoot.y - p.y),
+        kind: 'loot',
+        ref: nearLoot,
+        x: nearLoot.x,
+        y: nearLoot.y,
+        iconKey: nearLoot.kind === 'gold' ? 'gold_coin' : 'bag_cargo',
+        label: `Recoger`
       });
     }
 
@@ -861,6 +919,11 @@ export class WorldSystem {
 
     if (t.kind === 'enemy') {
       combat.performMeleeAttack(this, t.ref);
+      return;
+    }
+
+    if (t.kind === 'loot') {
+      worldLoot.pickupByUid(t.ref.uid, this);
       return;
     }
 
@@ -1095,31 +1158,12 @@ export class WorldSystem {
       this.addSlashEffect(en.x, en.y, 0, 62, '#f97316', 'shockwave');
       this.spawnParticles(en.x, en.y - 22, '#242029', 14, 'shard', en.y + 4);
       this.spawnParticles(en.x, en.y - 22, '#f97316', 12, 'circle');
-    } else if (en.type === 'skeleton_hoplite') {
+    } else if (en.type && en.type.startsWith('skeleton')) {
       this.spawnParticles(en.x, en.y - 18, '#eae2ce', 12, 'shard', en.y + 4);
       this.spawnParticles(en.x, en.y - 22, '#38bdf8', 9, 'circle');
     } else {
       this.spawnParticles(en.x, en.y - 14, '#d6c3a5', 10, 'circle');
       this.spawnParticles(en.x, en.y - 16, '#9e2a2b', 6, 'shard', en.y + 4);
-    }
-
-    // Monedas doradas saltando y rebotando en el piso
-    const coins = en.type === 'obsidian_golem' ? 10 : 6;
-    for (let i = 0; i < coins; i++) {
-      if (this.particles.length >= MAX_PARTICLES) break;
-      this.particles.push({
-        x: en.x + (Math.random() - 0.5) * 14,
-        y: en.y - 16,
-        vx: (Math.random() - 0.5) * 150,
-        vy: -95 - Math.random() * 90,
-        size: 4.8,
-        color: '#facc15',
-        shape: 'coin',
-        floorY: en.y + 4 + (Math.random() - 0.5) * 10,
-        life: 1.15,
-        decay: 1.05,
-        gravity: 340
-      });
     }
   }
 

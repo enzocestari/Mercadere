@@ -49,16 +49,41 @@ function boot() {
       ui.refreshHUD();
     },
     onOpenModal: (type) => {
+      if (type === 'character' && ui.currentModal === 'character') {
+        ui.closeModal();
+        return;
+      }
+      if (ui.isBlockingOverlay() && ui.currentModal !== 'character') return;
       building.cancelBuildMode();
       ui.openModal(type);
     },
     onCanvasHover: (sx, sy) => {
+      const pt = renderer.screenToWorld(sx, sy);
       if (building.isBuildMode()) {
-        const pt = renderer.screenToWorld(sx, sy);
         building.updateGhost(world, pt.x, pt.y);
+        return;
+      }
+      const hoveredLoot = renderer.hitTestLootLabel?.(sx, sy);
+      if (hoveredLoot) {
+        canvas.style.cursor = 'pointer';
+        return;
+      }
+      const hoveredEnemy = combat.findNearestEnemy(pt.x, pt.y, 44);
+      if (hoveredEnemy) {
+        combat.setActiveTarget(hoveredEnemy);
+        canvas.style.cursor = 'crosshair';
+      } else {
+        canvas.style.cursor = 'default';
       }
     },
     onCanvasTap: (sx, sy) => {
+      if (!building.isBuildMode()) {
+        const labelLoot = renderer.hitTestLootLabel?.(sx, sy);
+        if (labelLoot) {
+          world.setLootTarget(labelLoot);
+          return;
+        }
+      }
       const pt = renderer.screenToWorld(sx, sy);
       if (building.isBuildMode()) {
         building.updateGhost(world, pt.x, pt.y);

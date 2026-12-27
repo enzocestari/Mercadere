@@ -5,6 +5,10 @@ import {
   consumeMaterials,
   addItem,
   removeItem,
+  addGearToBag,
+  equipGridEntry,
+  unequipSlotToGrid,
+  syncGridState,
   getCargoUsed,
   getMaxCargo,
   getPlayerStats,
@@ -177,38 +181,42 @@ export class CraftingSystem {
       const tDef = GameData.tools[toolKey];
       const tierObj = tDef?.tiers?.[state.tools[toolKey] - 1];
       message = `¡Fabricaste ${tierObj?.title || r.name}! (En Inventario > Herramientas)`;
-    } else if (r.output.type === 'weapon') {
-      if (!state.unlockedWeapons) state.unlockedWeapons = [];
-      if (!state.unlockedWeapons.includes(r.output.id)) state.unlockedWeapons.push(r.output.id);
-      if (!state.gearLevels.weapon[r.output.id]) state.gearLevels.weapon[r.output.id] = 1;
-      state.equipment.weapon = r.output.id;
-      state.equipment.activeHand = 'weapon';
-      const w = GameData.weapons[r.output.id];
-      message = `¡Forjaste y equipaste ${w.name}!`;
-    } else if (r.output.type === 'armor') {
-      if (!state.unlockedArmors) state.unlockedArmors = [];
-      if (!state.unlockedArmors.includes(r.output.id)) state.unlockedArmors.push(r.output.id);
-      if (!state.gearLevels.armor[r.output.id]) state.gearLevels.armor[r.output.id] = 1;
-      state.equipment.armor = r.output.id;
-      const a = GameData.armors[r.output.id];
-      const stats = getPlayerStats();
-      state.hp = Math.min(stats.maxHp, state.hp + (a.bonusHp || 0));
-      message = `¡Forjaste y equipaste ${a.name}!`;
-    } else if (['helmet', 'gauntlets', 'legs', 'boots', 'shield'].includes(r.output.type)) {
-      const slotMap = {
-        helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets },
-        gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets },
-        legs: { unlock: 'unlockedLegs', dict: GameData.legs },
-        boots: { unlock: 'unlockedBoots', dict: GameData.boots },
-        shield: { unlock: 'unlockedShields', dict: GameData.shields }
-      }[r.output.type];
-      if (!state[slotMap.unlock]) state[slotMap.unlock] = [];
-      if (!state[slotMap.unlock].includes(r.output.id)) state[slotMap.unlock].push(r.output.id);
-      state.equipment[r.output.type] = r.output.id;
-      const piece = slotMap.dict[r.output.id];
-      const stats = getPlayerStats();
-      state.hp = Math.min(stats.maxHp, state.hp + (piece?.bonusHp || 0));
-      message = `¡Forjaste y equipaste ${piece?.name || r.name}!`;
+    } else if (['weapon', 'armor', 'helmet', 'gauntlets', 'legs', 'boots', 'shield'].includes(r.output.type)) {
+      const slot = r.output.type;
+      const pieceId = r.output.id;
+      const dict = {
+        weapon: GameData.weapons,
+        armor: GameData.armors,
+        helmet: GameData.helmets,
+        gauntlets: GameData.gauntlets,
+        legs: GameData.legs,
+        boots: GameData.boots,
+        shield: GameData.shields
+      }[slot];
+      const piece = dict?.[pieceId];
+      if (slot === 'weapon' && !state.gearLevels.weapon[pieceId]) state.gearLevels.weapon[pieceId] = 1;
+      if (slot === 'armor' && !state.gearLevels.armor[pieceId]) state.gearLevels.armor[pieceId] = 1;
+
+      const curEq = state.equipment[slot];
+      if (!curEq || curEq === 'none') {
+        state.equipment[slot] = pieceId;
+        if (slot === 'weapon') state.equipment.activeHand = 'weapon';
+        syncGridState();
+        const stats = getPlayerStats();
+        state.hp = Math.min(stats.maxHp, state.hp + (piece?.bonusHp || 0));
+        message = `¡Forjaste y equipaste ${piece?.name || r.name}!`;
+      } else {
+        const added = addGearToBag(slot, pieceId);
+        if (added) {
+          message = `¡Forjaste ${piece?.name || r.name}! Guardado en tu cuadrícula 12×5.`;
+        } else {
+          // If grid is full, swap with equipped or force equip
+          state.equipment[slot] = pieceId;
+          if (slot === 'weapon') state.equipment.activeHand = 'weapon';
+          syncGridState();
+          message = `¡Forjaste y equipaste ${piece?.name || r.name}!`;
+        }
+      }
     } else if (r.output.type === 'amulet') {
       if (!state.unlockedAmulets) state.unlockedAmulets = [];
       if (!state.unlockedAmulets.includes(r.output.id)) state.unlockedAmulets.push(r.output.id);
@@ -332,16 +340,29 @@ export class CraftingSystem {
 
   equipWeapon(weaponId) {
     if (weaponId === 'none') {
-      state.equipment.weapon = 'none';
-      if (state.equipment.activeHand === 'weapon') state.equipment.activeHand = 'none';
+      const res = unequipSlotToGrid('weapon');
+      if (!res.ok) {
+        state.equipment.weapon = 'none';
+        if (state.equipment.activeHand === 'weapon') state.equipment.activeHand = 'none';
+        syncGridState();
+      }
       audio.playCraft();
       saveGame();
       bus.emit('state_changed');
       return true;
     }
-    if (!(state.unlockedWeapons || []).includes(weaponId)) return false;
-    state.equipment.weapon = weaponId;
-    state.equipment.activeHand = 'weapon';
+    const bagEntry = (state.bagGrid || []).find((e) => e.kind === 'weapon' && e.id === weaponId);
+    if (bagEntry) {
+      const res = equipGridEntry(bagEntry.uid, 'weapon');
+      if (!res.ok) {
+        audio.playError();
+        return false;
+      }
+    } else if (state.equipment.weapon === weaponId) {
+      state.equipment.activeHand = 'weapon';
+    } else {
+      return false;
+    }
     audio.playCraft();
     saveGame();
     bus.emit('state_changed');
@@ -394,14 +415,7 @@ export class CraftingSystem {
   }
 
   equipArmor(armorId) {
-    if (!(state.unlockedArmors || []).includes(armorId)) return false;
-    state.equipment.armor = armorId;
-    const stats = getPlayerStats();
-    state.hp = Math.min(stats.maxHp, state.hp);
-    audio.playCraft();
-    saveGame();
-    bus.emit('state_changed');
-    return true;
+    return this.equipSlot('armor', armorId);
   }
 
   equipAmulet(amuletId) {
@@ -416,18 +430,21 @@ export class CraftingSystem {
   }
 
   equipSlot(slot, pieceId) {
-    const cfg = {
-      helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets },
-      gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets },
-      legs: { unlock: 'unlockedLegs', dict: GameData.legs },
-      boots: { unlock: 'unlockedBoots', dict: GameData.boots },
-      shield: { unlock: 'unlockedShields', dict: GameData.shields }
-    }[slot];
-    if (!cfg) return false;
-    if (pieceId !== 'none' && !(state[cfg.unlock] || []).includes(pieceId)) return false;
-    state.equipment[slot] = pieceId;
-    const stats = getPlayerStats();
-    state.hp = Math.min(stats.maxHp, state.hp);
+    if (pieceId === 'none') {
+      const res = unequipSlotToGrid(slot);
+      if (!res.ok) {
+        audio.playError();
+        return false;
+      }
+    } else {
+      const bagEntry = (state.bagGrid || []).find((e) => e.kind === slot && e.id === pieceId);
+      if (!bagEntry) return false;
+      const res = equipGridEntry(bagEntry.uid, slot);
+      if (!res.ok) {
+        audio.playError();
+        return false;
+      }
+    }
     audio.playCraft();
     saveGame();
     bus.emit('state_changed');

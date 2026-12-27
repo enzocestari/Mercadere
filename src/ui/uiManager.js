@@ -18,7 +18,7 @@ import { refreshHUD as renderHUD } from './hudView.js';
 import { renderMarketModal } from './modalMarket.js';
 import { renderCraftModal, renderAlchemyModal } from './modalCraft.js';
 import { renderBuildModal } from './modalBuild.js';
-import { renderCharacterModal } from './modalCharacter.js';
+import { renderCharacterModal, hideTQTooltip } from './modalCharacter.js';
 import { heroPreview3D } from '../render/heroPreview3d.js';
 import { renderMapModal } from './modalMap.js';
 import { renderQuestsModal, renderNewsModal, renderDiaryModal } from './modalQuests.js';
@@ -50,11 +50,10 @@ export class UIController {
     this.modalContext = null;
     this.lastRenderKey = '';
     this.marketFilter = 'all';
+    this.marketTab = 'shop';
+    this.marketShopGroup = 'all';
     this.craftTab = 'workbench';
     this.buildTab = 'station';
-    this.charTab = 'hero';
-    this.bagFilter = 'gear';
-    this.activeEquipSlot = null;
     this.fishingAnim = null;
     this.isSailing = false;
 
@@ -67,40 +66,31 @@ export class UIController {
   }
 
   bindDOM() {
-    document.querySelectorAll('.dock-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!this.isSailing) {
-          audio.unlock();
-          building.cancelBuildMode();
-          this.openModal(btn.dataset.open);
-        }
-      });
-    });
-
-    document.getElementById('btn-hero-plate').addEventListener('click', () => {
+    document.getElementById('btn-hero-plate')?.addEventListener('click', () => {
       if (!this.isSailing) {
         audio.unlock();
         building.cancelBuildMode();
-        this.openModal('character');
+        if (this.currentModal === 'character') this.closeModal();
+        else this.openModal('character');
       }
     });
 
-    document.getElementById('modal-close').addEventListener('click', () => this.closeModal());
-    document.getElementById('game-modal').addEventListener('click', (e) => {
+    document.getElementById('modal-close')?.addEventListener('click', () => this.closeModal());
+    document.getElementById('game-modal')?.addEventListener('click', (e) => {
       if (e.target.id === 'game-modal') this.closeModal();
     });
 
-    document.getElementById('btn-news').addEventListener('click', () => {
+    document.getElementById('btn-news')?.addEventListener('click', () => {
       if (!this.isSailing) this.openModal('news');
     });
 
-    document.getElementById('btn-sound').addEventListener('click', () => {
+    document.getElementById('btn-sound')?.addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
       saveGame();
       this.refreshHUD();
     });
 
-    document.getElementById('btn-sleep').addEventListener('click', () => {
+    document.getElementById('btn-sleep')?.addEventListener('click', () => {
       if (!this.isBlockingOverlay()) this.advanceDay();
     });
 
@@ -233,17 +223,10 @@ export class UIController {
       this.modalContext = payload;
       if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
       if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
-      if (payload.type === 'character' && (payload.tab === 'hero' || payload.tab === 'stats')) {
-        this.charTab = payload.tab;
-      }
     } else {
-      if (payload === 'character' && this.charTab !== 'hero' && this.charTab !== 'stats') {
-        this.charTab = 'hero';
-      }
       this.currentModal = payload;
       this.modalContext = null;
     }
-    this.activeEquipSlot = null;
     document.getElementById('game-modal').classList.remove('hidden');
     this.renderModal();
   }
@@ -251,17 +234,17 @@ export class UIController {
   closeModal() {
     this.currentModal = null;
     this.modalContext = null;
-    this.activeEquipSlot = null;
     this.lastRenderKey = '';
+    hideTQTooltip();
     heroPreview3D.pause();
     document.getElementById('game-modal').classList.add('hidden');
   }
 
   getActiveSubTabKey() {
-    if (this.currentModal === 'market') return this.marketFilter;
+    if (this.currentModal === 'market') return `${this.marketTab}:${this.marketShopGroup}`;
     if (this.currentModal === 'craft') return this.craftTab;
     if (this.currentModal === 'build') return this.buildTab;
-    if (this.currentModal === 'character') return this.charTab;
+    if (this.currentModal === 'character') return 'unified';
     if (this.currentModal === 'diary') return this.diaryTab || 'quests';
     if (this.currentModal === 'blacksmith') return this.blacksmithTab || 'chaos';
     if (this.currentModal === 'furnace' || this.currentModal === 'chest' || this.currentModal === 'station') {
@@ -271,14 +254,22 @@ export class UIController {
   }
 
   renderModal() {
+    const sheetEl = document.getElementById('modal-sheet');
     const titleEl = document.getElementById('modal-title');
     const titleIconEl = document.getElementById('modal-title-icon');
     const goldBadgeEl = document.getElementById('modal-gold-display');
     const tabsEl = document.getElementById('modal-tabs');
     const bodyEl = document.getElementById('modal-body');
 
-    if (this.currentModal !== 'character' || this.charTab !== 'hero') {
+    hideTQTooltip();
+
+    if (this.currentModal !== 'character') {
       heroPreview3D.pause();
+    }
+
+    if (sheetEl) {
+      sheetEl.classList.toggle('tq1-sheet', this.currentModal === 'character');
+      sheetEl.classList.toggle('tq1-market-sheet', this.currentModal === 'market');
     }
 
     const renderKey = `${this.currentModal}:${this.getActiveSubTabKey()}`;
@@ -290,8 +281,16 @@ export class UIController {
     bodyEl.innerHTML = '';
 
     const hdrIconKey = MODAL_HEADER_ICONS[this.currentModal] || 'gold_coin';
-    if (titleIconEl) titleIconEl.innerHTML = iconHTML(hdrIconKey, 24);
-    if (goldBadgeEl) goldBadgeEl.innerHTML = `${iconHTML('gold_coin', 16)} <span>${state.gold}</span>`;
+    if (titleIconEl) titleIconEl.innerHTML = iconHTML(hdrIconKey, 18);
+    if (goldBadgeEl) {
+      // En Héroe y Mercader el oro se muestra en la esquina inferior de la cuadrícula 12×5
+      if (this.currentModal === 'character' || this.currentModal === 'market') {
+        goldBadgeEl.classList.add('hidden');
+      } else {
+        goldBadgeEl.classList.remove('hidden');
+        goldBadgeEl.innerHTML = `${iconHTML('gold_coin', 14)} <span>${state.gold}</span>`;
+      }
+    }
 
     if (this.currentModal === 'market') renderMarketModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'craft') renderCraftModal(this, titleEl, tabsEl, bodyEl);
@@ -306,6 +305,9 @@ export class UIController {
     else if (this.currentModal === 'furnace') renderFurnaceModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'chest') renderChestModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'station') renderStationModal(this, titleEl, tabsEl, bodyEl);
+
+    // Ocultar por completo la barra .modal-tabs si no hay pestañas (CERO pestañas en Héroe/Inventario)
+    tabsEl.classList.toggle('hidden', tabsEl.children.length === 0);
 
     bodyEl.scrollTop = keepScroll ? prevScrollTop : 0;
   }

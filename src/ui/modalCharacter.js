@@ -1,597 +1,640 @@
+// ============================================================================
+// Mercadere — Ventana Única de Personaje e Inventario estilo Titan Quest 1
+// 3 ZONAS SIEMPRE VISIBLES AL MISMO TIEMPO, CERO PESTAÑAS, CERO FILTROS:
+//   1. Arriba-Izquierda: Figura 3D del héroe + 7 slots proporcionales
+//   2. Arriba-Derecha: Estadísticas compactas, armadura por zona, atributos, res.
+//   3. Abajo (ancho completo): Cuadrícula real 12×5 estilo Tetris + Auto-ordenar + Oro
+// ============================================================================
+
 import {
   GameData,
   state,
   getPlayerStats,
   getGearUpgradeLevel,
-  getCargoUsed,
-  getMaxCargo,
+  getGridUsedCells,
+  getGridTotalCells,
   getRankTitle,
   allocateAttribute,
-  useConsumable
+  useConsumable,
+  moveGridEntry,
+  equipGridEntry,
+  unequipSlotToGrid,
+  removeGridEntry,
+  sortBagGrid,
+  saveGame
 } from '../core/state.js';
+import {
+  GRID_COLS,
+  GRID_ROWS,
+  GEAR_SLOT_META,
+  getRarityInfo,
+  getEntryMeta,
+  getGearDef,
+  canPlaceAt
+} from '../systems/inventoryGrid.js';
+import { worldLoot } from '../systems/loot.js';
 import { crafting } from '../systems/crafting.js';
 import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
+import { bus } from '../core/eventBus.js';
 import { iconHTML } from './icons.js';
 import { heroPreview3D } from '../render/heroPreview3d.js';
 
-const RARITY_LABELS = {
-  common: 'Común',
-  uncommon: 'Poco Común',
-  rare: 'Raro',
-  epic: 'Épico',
-  mythic: 'Mítico'
-};
+let pinnedTooltipUid = null;
+let dragState = null;
 
-const SLOT_LABELS = {
-  weapon: 'Arma',
-  helmet: 'Casco',
-  armor: 'Coraza',
-  gauntlets: 'Guantes',
-  legs: 'Piernas',
-  boots: 'Botas',
-  shield: 'Escudo',
-  tool: 'Herramienta'
-};
-
-function getAllOwnedGearEntries() {
-  const out = [];
-  const pushList = (kind, list, dict) => {
-    for (const id of list || []) {
-      if (!id || id === 'none' || !dict[id]) continue;
-      out.push({ kind, id, item: dict[id] });
-    }
-  };
-  pushList('weapon', state.unlockedWeapons, GameData.weapons);
-  pushList('helmet', state.unlockedHelmets, GameData.helmets);
-  pushList('armor', state.unlockedArmors, GameData.armors);
-  pushList('gauntlets', state.unlockedGauntlets, GameData.gauntlets);
-  pushList('legs', state.unlockedLegs, GameData.legs);
-  pushList('boots', state.unlockedBoots, GameData.boots);
-  pushList('shield', state.unlockedShields, GameData.shields);
-  return out;
+export function hideTQTooltip() {
+  const el = document.getElementById('tq-tooltip');
+  if (el) {
+    el.classList.add('hidden');
+    el.classList.remove('pinned');
+    el.innerHTML = '';
+  }
+  pinnedTooltipUid = null;
 }
 
-function isGearEquipped(kind, id) {
-  if (kind === 'weapon') return state.equipment.weapon === id && state.equipment.activeHand === 'weapon';
-  return state.equipment[kind] === id;
+function positionTooltip(el, clientX, clientY) {
+  const pad = 10;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const rect = el.getBoundingClientRect();
+  let left = clientX + 14;
+  let top = clientY + 12;
+  if (left + rect.width + pad > vw) left = Math.max(pad, clientX - rect.width - 14);
+  if (top + rect.height + pad > vh) top = Math.max(pad, vh - rect.height - pad);
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+function buildComparisonHTML(slot, itemDef) {
+  if (!slot || !itemDef || !GEAR_SLOT_META[slot]) return '';
+  const eqId = state.equipment[slot];
+  if (!eqId || eqId === 'none' || eqId === itemDef.id) return '';
+  const eqDef = getGearDef(GameData, slot, eqId);
+  if (!eqDef) return '';
+
+  const diffs = [];
+  const pushDiff = (label, a, b, suffix = '') => {
+    const d = (a || 0) - (b || 0);
+    if (d === 0) return;
+    const cls = d > 0 ? 'tq-cmp-up' : 'tq-cmp-dn';
+    diffs.push(`<span class="${cls}">${label} ${d > 0 ? `+${d}` : d}${suffix} ${d > 0 ? '▲' : '▼'}</span>`);
+  };
+  pushDiff('ATK', itemDef.atk, eqDef.atk);
+  pushDiff('DEF', itemDef.def, eqDef.def);
+  pushDiff('HP', itemDef.bonusHp, eqDef.bonusHp);
+  pushDiff('Bloq', itemDef.blockPct, eqDef.blockPct, '%');
+  if (diffs.length === 0) return '';
+  return `<div class="tq-tt-cmp"><span class="tq-tt-muted">vs ${eqDef.name}:</span> ${diffs.join(' · ')}</div>`;
+}
+
+export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
+  const el = document.getElementById('tq-tooltip');
+  if (!el || !opts) return;
+
+  const { source, slot, entry, itemDef, rarity, name, desc, sellPrice, w, h, qty } = opts;
+  const rar = getRarityInfo(rarity);
+  const lines = [];
+
+  if (itemDef?.atk) lines.push(`<span>Daño</span><strong>+${itemDef.atk} ATK</strong>`);
+  if (itemDef?.attackSpeed) lines.push(`<span>Vel. Ataque</span><strong>${itemDef.attackSpeed}/s</strong>`);
+  if (itemDef?.crit) lines.push(`<span>Crítico</span><strong>+${Math.round(itemDef.crit * 100)}%</strong>`);
+  if (itemDef?.def) lines.push(`<span>Armadura (${GEAR_SLOT_META[slot]?.zone || 'Zona'})</span><strong>+${itemDef.def} DEF</strong>`);
+  if (itemDef?.bonusHp) lines.push(`<span>Salud</span><strong>+${itemDef.bonusHp} HP</strong>`);
+  if (itemDef?.blockPct) lines.push(`<span>Bloqueo</span><strong>+${itemDef.blockPct}%</strong>`);
+  if (itemDef?.healHp) lines.push(`<span>Curación</span><strong>+${itemDef.healHp} HP</strong>`);
+  if (itemDef?.healEnergy) lines.push(`<span>Energía</span><strong>+${itemDef.healEnergy} EN</strong>`);
+  if (itemDef?.resist) {
+    const resStr = Object.entries(itemDef.resist)
+      .filter(([, v]) => v > 0)
+      .map(([k, v]) => `${k === 'fire' ? 'Fuego' : k === 'cold' ? 'Frío' : k === 'poison' ? 'Veneno' : 'Perf.'} +${v}%`)
+      .join(' · ');
+    if (resStr) lines.push(`<span>Resistencias</span><strong style="color:#86efac">${resStr}</strong>`);
+  }
+
+  const slotLabel = slot && GEAR_SLOT_META[slot]
+    ? `${GEAR_SLOT_META[slot].label}${w && h ? ` · ${w}×${h}` : ''}`
+    : itemDef?.category === 'consumable'
+      ? 'Consumible · 1×1'
+      : itemDef?.category === 'forge_part'
+        ? 'Pieza Especial de Forja · 1×1'
+        : itemDef?.category === 'seed'
+          ? 'Semilla · 1×1'
+          : itemDef?.category === 'building'
+            ? 'Plano de Obra · 1×1'
+            : 'Objeto · 1×1';
+
+  const compareHtml = (source === 'grid' || source === 'shop' || source === 'buyback') && slot ? buildComparisonHTML(slot, itemDef) : '';
+
+  let actionsHtml = '';
+  if (pin) {
+    const btns = [];
+    if (source === 'grid' && entry) {
+      if (GEAR_SLOT_META[entry.kind]) {
+        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip">Equipar</button>`);
+      } else if (itemDef?.category === 'consumable') {
+        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="use">Usar</button>`);
+      } else if (itemDef?.category === 'seed') {
+        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="seed">Sembrar</button>`);
+      } else if (itemDef?.category === 'building') {
+        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="place">Colocar</button>`);
+      }
+      btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
+    } else if (source === 'equipped' && slot) {
+      btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="unequip">Desequipar</button>`);
+      btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop_eq">Soltar</button>`);
+    }
+    if (btns.length > 0) {
+      actionsHtml = `<div class="tq-tt-actions">${btns.join('')}</div>`;
+    }
+  } else {
+    const hint = source === 'grid'
+      ? (ui?.currentModal === 'market'
+        ? 'Clic o clic derecho para vender'
+        : GEAR_SLOT_META[entry?.kind] ? 'Arrastra o doble clic para equipar' : itemDef?.category === 'consumable' ? 'Clic derecho / doble clic para usar' : 'Arrastra para reubicar')
+      : source === 'shop'
+        ? 'Clic o clic derecho para comprar'
+        : source === 'buyback'
+          ? 'Clic o clic derecho para recomprar'
+          : 'Arrastra a la grilla o clic derecho para quitar';
+    actionsHtml = `<div class="tq-tt-hint">${hint}</div>`;
+  }
+
+  el.innerHTML = `
+    <div class="tq-tt-title" style="color:${rar.color}">${name}${qty > 1 ? ` <span class="tq-tt-qty">×${qty}</span>` : ''}</div>
+    <div class="tq-tt-sub">${rar.label} · ${slotLabel}</div>
+    ${lines.length ? `<div class="tq-tt-stats">${lines.map((l) => `<div class="tq-tt-stat">${l}</div>`).join('')}</div>` : ''}
+    ${compareHtml}
+    ${desc ? `<div class="tq-tt-desc">${desc}</div>` : ''}
+    ${sellPrice > 0 ? `<div class="tq-tt-val">Valor: <span>${sellPrice} Oro</span></div>` : ''}
+    ${actionsHtml}
+  `;
+
+  el.style.borderColor = rar.border;
+  el.classList.remove('hidden');
+  el.classList.toggle('pinned', pin);
+  positionTooltip(el, clientX, clientY);
+
+  if (pin) {
+    pinnedTooltipUid = entry?.uid || `eq:${slot}`;
+    el.querySelectorAll('[data-tt-act]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        const act = btn.dataset.ttAct;
+        hideTQTooltip();
+        if (act === 'equip' && entry) {
+          handleEquipFromGrid(ui, entry.uid);
+        } else if (act === 'unequip' && slot) {
+          handleUnequipSlot(ui, slot);
+        } else if (act === 'use' && entry) {
+          const res = useConsumable(entry.id);
+          if (res) {
+            audio.playPotion();
+            ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} EN`);
+            ui.refreshHUD();
+            ui.renderModal();
+          }
+        } else if (act === 'seed' && entry) {
+          state.activeSeedId = entry.id;
+          audio.playPlant();
+          ui.toast(`Semilla activa: ${name}`);
+          ui.renderModal();
+        } else if (act === 'place' && entry) {
+          ui.closeModal();
+          building.startPlacementFromInventory(entry.id, ui.world);
+        } else if (act === 'drop' && entry) {
+          dropGridEntryToWorld(ui, entry.uid);
+        } else if (act === 'drop_eq' && slot) {
+          dropEquippedToWorld(ui, slot);
+        }
+      };
+    });
+  }
+}
+
+function handleEquipFromGrid(ui, uid, forcedSlot = null) {
+  const res = equipGridEntry(uid, forcedSlot);
+  if (!res.ok) {
+    audio.playError();
+    ui.toast(res.reason || 'No se pudo equipar');
+    return false;
+  }
+  audio.playDropMetal();
+  saveGame();
+  heroPreview3D.syncEquipment();
+  bus.emit('state_changed');
+  ui.refreshHUD();
+  ui.renderModal();
+  return true;
+}
+
+function handleUnequipSlot(ui, slot, targetX = null, targetY = null) {
+  const res = unequipSlotToGrid(slot, targetX, targetY);
+  if (!res.ok) {
+    audio.playError();
+    ui.toast(res.reason || 'Sin espacio en la cuadrícula 12×5');
+    return false;
+  }
+  audio.playCraft();
+  saveGame();
+  heroPreview3D.syncEquipment();
+  bus.emit('state_changed');
+  ui.refreshHUD();
+  ui.renderModal();
+  return true;
+}
+
+function dropGridEntryToWorld(ui, uid) {
+  const removed = removeGridEntry(uid);
+  if (!removed) return;
+  const p = ui.world?.player || { x: 800, y: 635 };
+  if (removed.kind === 'item') {
+    worldLoot.spawnItem(p.x, p.y, removed.id, removed.qty || 1, ui.world?.island, 0.7);
+  } else if (GEAR_SLOT_META[removed.kind]) {
+    worldLoot.spawnGear(p.x, p.y, removed.kind, removed.id, ui.world?.island, 0.7);
+  }
+  audio.playDropMetal();
+  saveGame();
+  bus.emit('state_changed');
+  ui.refreshHUD();
+  ui.renderModal();
+}
+
+function dropEquippedToWorld(ui, slot) {
+  const curId = state.equipment[slot];
+  if (!curId || curId === 'none') return;
+  const meta = GEAR_SLOT_META[slot];
+  if (!meta) return;
+  state.equipment[slot] = meta.fallback;
+  if (slot === 'weapon' && state.equipment.activeHand === 'weapon') {
+    state.equipment.activeHand = 'none';
+  }
+  const p = ui.world?.player || { x: 800, y: 635 };
+  worldLoot.spawnGear(p.x, p.y, slot, curId, ui.world?.island, 0.7);
+  audio.playDropMetal();
+  saveGame();
+  heroPreview3D.syncEquipment();
+  bus.emit('state_changed');
+  ui.refreshHUD();
+  ui.renderModal();
+}
+
+function buildPaperSlotHTML(slotKey, sizeClass, pieceDef, extraBadge = '') {
+  const filled = Boolean(pieceDef && pieceDef.id !== 'none');
+  const rar = filled ? getRarityInfo(pieceDef.rarity) : null;
+  const emptyIconMap = {
+    helmet: 'slot_helmet',
+    armor: 'slot_armor',
+    gauntlets: 'slot_gauntlets',
+    legs: 'slot_legs',
+    boots: 'slot_boots',
+    weapon: 'slot_weapon',
+    shield: 'slot_shield'
+  };
+  const label = GEAR_SLOT_META[slotKey]?.label || slotKey;
+  const shortLabelMap = {
+    helmet: 'Casco',
+    armor: 'Pecho',
+    gauntlets: 'Manos',
+    legs: 'Piernas',
+    boots: 'Botas',
+    weapon: 'Arma',
+    shield: 'Escudo'
+  };
+  const shortLabel = shortLabelMap[slotKey] || label;
+  const iconKey = filled ? pieceDef.iconKey : emptyIconMap[slotKey];
+  const styleAttr = filled
+    ? `style="border-color:${rar.border};background:${rar.bg}"`
+    : '';
+
+  return `
+    <div
+      class="tq1-slot ${sizeClass} ${filled ? 'filled' : 'empty'}"
+      data-eq-slot="${slotKey}"
+      ${styleAttr}
+      aria-label="${label}: ${filled ? pieceDef.name : 'Vacío'}"
+    >
+      <span class="tq1-slot-lbl">${shortLabel}</span>
+      <div class="tq1-slot-art">${iconHTML(iconKey, 48, 'tq1-art-img')}</div>
+      ${extraBadge ? `<span class="tq1-slot-plus">${extraBadge}</span>` : ''}
+    </div>
+  `;
+}
+
+/**
+ * Render reusable 12×5 Tetris Grid (used in both Character Window and Merchant side-by-side)
+ */
+export function renderTetrisGrid(container, ui, options = {}) {
+  const {
+    allowDrag = true,
+    onItemClick = null,
+    onItemRightClick = null,
+    onDragStartItem = null,
+    getItemTooltipExtra = null
+  } = options;
+
+  container.innerHTML = '';
+  container.className = 'tq1-grid-12x5';
+  container.style.setProperty('--cols', GRID_COLS);
+  container.style.setProperty('--rows', GRID_ROWS);
+
+  // 1. Background 60 recessed cells
+  const cellNodes = [];
+  for (let y = 0; y < GRID_ROWS; y++) {
+    for (let x = 0; x < GRID_COLS; x++) {
+      const cell = document.createElement('div');
+      cell.className = 'tq1-cell-bg';
+      cell.dataset.gx = String(x);
+      cell.dataset.gy = String(y);
+      cell.style.gridColumn = String(x + 1);
+      cell.style.gridRow = String(y + 1);
+      container.appendChild(cell);
+      cellNodes.push(cell);
+    }
+  }
+
+  // 2. Placed items spanning their exact w × h footprint
+  for (const entry of state.bagGrid || []) {
+    const meta = getEntryMeta(GameData, entry);
+    if (!meta) continue;
+    const rar = getRarityInfo(meta.rarity);
+    const el = document.createElement('div');
+    el.className = `tq1-item ${GEAR_SLOT_META[entry.kind] ? 'is-gear' : 'is-item'}`;
+    el.dataset.uid = entry.uid;
+    el.style.gridColumn = `${entry.x + 1} / span ${entry.w}`;
+    el.style.gridRow = `${entry.y + 1} / span ${entry.h}`;
+    el.style.borderColor = rar.border;
+    el.style.background = `linear-gradient(180deg, ${rar.bg}, rgba(10, 9, 8, 0.92))`;
+
+    const isSeedActive = entry.kind === 'item' && entry.id === state.activeSeedId && meta.def?.category === 'seed';
+    const plusLv = entry.kind === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', entry.id) - 1) : 0;
+
+    el.innerHTML = `
+      <div class="tq1-item-art">${iconHTML(meta.iconKey, 48, 'tq1-art-img')}</div>
+      ${entry.qty > 1 ? `<span class="tq1-item-qty">${entry.qty}</span>` : ''}
+      ${plusLv > 0 ? `<span class="tq1-item-plus">+${plusLv}</span>` : ''}
+      ${isSeedActive ? `<span class="tq1-item-tag">★</span>` : ''}
+    `;
+
+    const buildTooltipOpts = () => {
+      const extra = getItemTooltipExtra ? getItemTooltipExtra(entry, meta) : {};
+      return {
+        source: 'grid',
+        slot: GEAR_SLOT_META[entry.kind] ? entry.kind : null,
+        entry,
+        itemDef: meta.def,
+        rarity: meta.rarity,
+        name: meta.name,
+        desc: extra.desc ?? meta.desc,
+        sellPrice: extra.sellPrice ?? meta.sellPrice,
+        w: entry.w,
+        h: entry.h,
+        qty: entry.qty
+      };
+    };
+
+    // Hover tooltip (desktop)
+    el.addEventListener('pointerenter', (e) => {
+      if (dragState || e.pointerType === 'touch' || pinnedTooltipUid) return;
+      showTQTooltip(ui, buildTooltipOpts(), e.clientX, e.clientY, false);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (dragState || e.pointerType === 'touch' || pinnedTooltipUid) return;
+      const tt = document.getElementById('tq-tooltip');
+      if (tt && !tt.classList.contains('hidden')) positionTooltip(tt, e.clientX, e.clientY);
+    });
+    el.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'touch' || pinnedTooltipUid) return;
+      hideTQTooltip();
+    });
+
+    // Right-click instant action
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      hideTQTooltip();
+      if (onItemRightClick) {
+        onItemRightClick(entry, meta, e);
+      } else {
+        quickActivateGridEntry(ui, entry, meta);
+      }
+    });
+
+    // Double-click instant equip/use
+    el.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      hideTQTooltip();
+      if (onItemRightClick) {
+        onItemRightClick(entry, meta, e);
+      } else {
+        quickActivateGridEntry(ui, entry, meta);
+      }
+    });
+
+    if (allowDrag && onDragStartItem) {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        onDragStartItem(e, {
+          source: 'grid',
+          uid: entry.uid,
+          kind: entry.kind,
+          id: entry.id,
+          w: entry.w,
+          h: entry.h,
+          meta,
+          el,
+          tooltipOpts: buildTooltipOpts()
+        });
+      });
+    } else if (onItemClick) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onItemClick(entry, meta, e);
+      });
+    }
+
+    container.appendChild(el);
+  }
+
+  return cellNodes;
+}
+
+function quickActivateGridEntry(ui, entry, meta) {
+  if (!entry) return;
+  if (GEAR_SLOT_META[entry.kind]) {
+    handleEquipFromGrid(ui, entry.uid);
+  } else if (meta?.def?.category === 'consumable') {
+    const res = useConsumable(entry.id);
+    if (res) {
+      audio.playPotion();
+      ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} EN`);
+      ui.refreshHUD();
+      ui.renderModal();
+    }
+  } else if (meta?.def?.category === 'seed') {
+    state.activeSeedId = entry.id;
+    audio.playPlant();
+    ui.toast(`Semilla equipada: ${meta.name}`);
+    ui.renderModal();
+  } else if (meta?.def?.category === 'building') {
+    ui.closeModal();
+    building.startPlacementFromInventory(entry.id, ui.world);
+  }
 }
 
 export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
-  if (ui.charTab !== 'hero' && ui.charTab !== 'stats') {
-    ui.charTab = 'hero';
-  }
+  hideTQTooltip();
+  // CERO pestañas en la ventana del Héroe/Inventario
+  tabsEl.innerHTML = '';
 
-  titleEl.textContent =
-    ui.charTab === 'stats'
-      ? `Héroe · Nivel ${state.level}`
-      : `Héroe (${getCargoUsed()}/${getMaxCargo()})`;
-
-  const tabs = [
-    { id: 'hero', label: 'Equipo', iconKey: 'hero_shield' },
-    { id: 'stats', label: `Stats${state.attrPoints > 0 ? ` +${state.attrPoints}` : ''}`, iconKey: 'quest_scroll' }
-  ];
-
-  for (const t of tabs) {
-    const b = document.createElement('button');
-    b.className = `tab-btn ${ui.charTab === t.id ? 'active' : ''}`;
-    b.innerHTML = `${iconHTML(t.iconKey, 15)} <span>${t.label}</span>`;
-    b.onclick = () => {
-      ui.charTab = t.id;
-      ui.renderModal();
-    };
-    tabsEl.appendChild(b);
-  }
-
-  if (ui.charTab === 'stats') {
-    renderStatsTab(ui, bodyEl);
-    return;
-  }
-
-  renderEquipmentTab(ui, bodyEl);
-}
-
-// ============================================================================
-// PESTAÑA 1: EQUIPO (7 SLOTS REALES + VISOR 3D + MOCHILA)
-// ============================================================================
-function renderEquipmentTab(ui, bodyEl) {
   const stats = getPlayerStats();
-  const bagFilter = ui.bagFilter || 'gear';
-  const activeSlot = ui.activeEquipSlot || null;
-  const activeHand = state.equipment?.activeHand || 'none';
+  const xpNeeded = state.level * 120;
+  const xpPct = Math.max(0, Math.min(100, Math.round((state.xp / xpNeeded) * 100)));
+  const hasPts = state.attrPoints > 0;
+  const usedCells = getGridUsedCells();
+  const totalCells = getGridTotalCells();
+
+  titleEl.textContent = `Héroe e Inventario — Nv.${state.level}`;
 
   const ownedTools = Object.entries(state.tools || {}).filter(([, lv]) => lv > 0);
-  const ownedGear = getAllOwnedGearEntries();
-  const allEntries = Object.entries(state.inventory).filter(([, q]) => q > 0);
-  const questItemIds = new Set(
-    (GameData.quests || []).flatMap((q) => [q.targetItem, q.itemId, q.reqItem]).filter(Boolean)
-  );
+  const activeHand = state.equipment?.activeHand || 'none';
+  const handBarHtml = ownedTools.length > 0
+    ? `
+      <div class="tq1-hand-strip" title="Alternar mano derecha (Arma / Herramienta)">
+        <button type="button" class="tq1-mini-btn ${activeHand === 'weapon' ? 'active' : ''}" data-hand-key="weapon">Arma</button>
+        ${ownedTools
+          .map(([tk, lv]) => `<button type="button" class="tq1-mini-btn ${activeHand === tk ? 'active' : ''}" data-hand-key="${tk}">${tk === 'axe' ? 'Hacha' : tk === 'pickaxe' ? 'Pico' : tk === 'hoe' ? 'Azada' : tk === 'rod' ? 'Caña' : 'Mart.'} ${lv}</button>`)
+          .join('')}
+      </div>
+    `
+    : '';
 
-  // Selector rápido al tocar cualquiera de los 7 slots de equipamiento
-  let quickEquipHtml = '';
-  if (activeSlot) {
-    const slotCfg = {
-      weapon: { title: 'Armas', list: state.unlockedWeapons || [], map: GameData.weapons, cur: state.equipment.weapon },
-      armor: { title: 'Corazas', list: state.unlockedArmors || [], map: GameData.armors, cur: state.equipment.armor },
-      helmet: { title: 'Cascos', list: ['none', ...(state.unlockedHelmets || [])], map: GameData.helmets, cur: state.equipment.helmet },
-      gauntlets: { title: 'Guantes', list: ['none', ...(state.unlockedGauntlets || [])], map: GameData.gauntlets, cur: state.equipment.gauntlets },
-      legs: { title: 'Piernas', list: ['none', ...(state.unlockedLegs || [])], map: GameData.legs, cur: state.equipment.legs },
-      boots: { title: 'Botas', list: ['none', ...(state.unlockedBoots || [])], map: GameData.boots, cur: state.equipment.boots },
-      shield: { title: 'Escudos', list: ['none', ...(state.unlockedShields || [])], map: GameData.shields, cur: state.equipment.shield }
-    }[activeSlot];
-
-    if (slotCfg) {
-      const chips = slotCfg.list
-        .map((id) => {
-          const item = slotCfg.map[id];
-          if (!item) return '';
-          const eq = slotCfg.cur === id && (activeSlot !== 'weapon' || activeHand === 'weapon');
-          const plusLv = activeSlot === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', id) - 1) : 0;
-          return `
-            <button type="button" class="mu-quick-chip rarity-${item.rarity || 'common'} ${eq ? 'equipped' : ''}" data-quick-eq="${activeSlot}:${id}">
-              ${iconHTML(item.iconKey, 20)}
-              <span>${item.name}${plusLv > 0 ? ` +${plusLv}` : ''}${eq ? ' ✓' : ''}</span>
-            </button>
-          `;
-        })
-        .join('');
-
-      const emptyHandBtn =
-        activeSlot === 'weapon'
-          ? `<button type="button" class="mu-quick-chip ${activeHand === 'none' ? 'equipped' : ''}" data-set-hand="none"><span>Mano vacía${activeHand === 'none' ? ' ✓' : ''}</span></button>`
-          : '';
-
-      quickEquipHtml = `
-        <div class="mu-quick-equip" style="margin-top:6px;background:rgba(12,10,8,0.94);border:1px solid #b58d46;border-radius:5px;padding:7px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-size:11px;font-weight:700;color:#f5d27a">
-            <span>${slotCfg.title}</span>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-close-quick-eq" style="padding:2px 7px;font-size:10px">✕</button>
-          </div>
-          <div class="mu-quick-equip-row">
-            ${chips}${emptyHandBtn}${!chips && !emptyHandBtn ? '<span class="card-sub">Forja piezas en tu Mesa de Crafteo.</span>' : ''}
-          </div>
-        </div>
-      `;
-    }
-  }
-
-  // Grilla de mochila
-  const cellsHtml = [];
-  let inspectorHtml = '<span class="card-sub">Toca una casilla para equipar, usar o inspeccionar.</span>';
-
-  if (bagFilter === 'gear') {
-    const combinedGear = [];
-    for (const entry of ownedGear) {
-      const plus = entry.kind === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', entry.id) - 1) : 0;
-      combinedGear.push({
-        selKey: `gear:${entry.kind}:${entry.id}`,
-        kind: entry.kind,
-        id: entry.id,
-        name: entry.item.name,
-        desc: entry.item.desc || '',
-        iconKey: entry.item.iconKey,
-        rarity: entry.item.rarity || 'common',
-        badge: plus > 0 ? `+${plus}` : `T${entry.item.tier || 1}`,
-        qtyLabel: isGearEquipped(entry.kind, entry.id) ? 'ON' : SLOT_LABELS[entry.kind]?.slice(0, 4) || '',
-        equipped: isGearEquipped(entry.kind, entry.id),
-        item: entry.item
-      });
-    }
-    for (const [toolKey, lv] of ownedTools) {
-      const tDef = GameData.tools[toolKey];
-      const eq = activeHand === toolKey;
-      combinedGear.push({
-        selKey: `tool:${toolKey}`,
-        kind: 'tool',
-        id: toolKey,
-        name: `${tDef?.name || toolKey} (Nv.${lv})`,
-        desc: 'Herramienta de recolección. Empúñala en la mano derecha.',
-        iconKey: tDef?.iconKey || 'tool_pickaxe',
-        rarity: lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common',
-        badge: `N${lv}`,
-        qtyLabel: eq ? 'ON' : 'HERR',
-        equipped: eq
-      });
-    }
-
-    if (!ui.tqSelectedKey || !combinedGear.some((g) => g.selKey === ui.tqSelectedKey)) {
-      ui.tqSelectedKey = combinedGear[0]?.selKey || null;
-    }
-    const selGear = combinedGear.find((g) => g.selKey === ui.tqSelectedKey) || null;
-
-    const slotsCount = Math.max(18, Math.ceil(combinedGear.length / 6) * 6);
-    for (let i = 0; i < slotsCount; i++) {
-      const g = combinedGear[i];
-      if (!g) {
-        cellsHtml.push('<div class="tq-cell" aria-hidden="true"></div>');
-        continue;
-      }
-      cellsHtml.push(`
-        <button type="button" class="tq-cell has-item ${g.equipped ? 'is-equipped' : ''} ${ui.tqSelectedKey === g.selKey ? 'selected' : ''}" data-tq-sel="${g.selKey}" title="${g.name}">
-          <span class="tq-cell-badge">${g.badge}</span>
-          ${iconHTML(g.iconKey, 30)}
-          <span class="tq-cell-qty">${g.qtyLabel}</span>
-        </button>
-      `);
-    }
-
-    if (selGear) {
-      const statSummary = selGear.item
-        ? [
-            selGear.item.atk ? `+${selGear.item.atk} ATK` : '',
-            selGear.item.def ? `+${selGear.item.def} DEF` : '',
-            selGear.item.bonusHp ? `+${selGear.item.bonusHp} HP` : '',
-            selGear.item.blockPct ? `+${selGear.item.blockPct}% Bloq` : ''
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : '';
-
-      const eqBtnLabel = selGear.equipped ? 'Desequipar' : 'Equipar';
-      const canUnequip = selGear.kind !== 'armor' || selGear.id !== 'tunica_viajero';
-      const eqBtnAction =
-        selGear.kind === 'tool'
-          ? `data-set-hand="${selGear.equipped ? 'none' : selGear.id}"`
-          : `data-quick-eq="${selGear.kind}:${selGear.equipped && selGear.kind !== 'armor' ? 'none' : selGear.id}"`;
-
-      inspectorHtml = `
-        <div class="tq-inspector-head">
-          ${iconHTML(selGear.iconKey, 34)}
-          <div class="tq-inspector-info">
-            <div style="font-weight:800;font-size:12px;color:#fff4d4">${selGear.name}</div>
-            ${statSummary ? `<div style="font-size:10.5px;color:#86efac;font-weight:700">${statSummary}</div>` : ''}
-            <div class="card-sub" style="font-size:10px">${selGear.desc}</div>
-          </div>
-        </div>
-        ${canUnequip || !selGear.equipped ? `<div class="tq-inspector-actions"><button type="button" class="btn ${selGear.equipped ? 'btn-ghost' : 'btn-gold'} btn-sm" ${eqBtnAction}>${eqBtnLabel}</button></div>` : ''}
-      `;
-    } else {
-      inspectorHtml = '<div class="card-sub">Forja armas, armaduras y herramientas acercándote a la Mesa de Crafteo.</div>';
-    }
-  } else {
-    const filtered = allEntries.filter(([id]) => {
-      const it = GameData.itemMap[id];
-      if (!it) return false;
-      if (bagFilter === 'consumable_upg') {
-        return it.category === 'consumable' || it.category === 'refined';
-      }
-      if (bagFilter === 'quest') {
-        return it.category === 'quest' || it.category === 'monster' || questItemIds.has(id);
-      }
-      if (bagFilter === 'material') {
-        return it.category !== 'consumable' && it.category !== 'quest';
-      }
-      return true;
-    });
-
-    if (!ui.selectedBagItemId || !filtered.some(([id]) => id === ui.selectedBagItemId)) {
-      ui.selectedBagItemId = filtered[0]?.[0] || null;
-    }
-    const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
-    const selQty = selItem ? state.inventory[selItem.id] || 0 : 0;
-
-    const slotsCount = Math.max(18, Math.ceil(filtered.length / 6) * 6);
-    for (let i = 0; i < slotsCount; i++) {
-      const entry = filtered[i];
-      if (!entry) {
-        cellsHtml.push('<div class="tq-cell" aria-hidden="true"></div>');
-        continue;
-      }
-      const [id, qty] = entry;
-      const item = GameData.itemMap[id];
-      if (!item) {
-        cellsHtml.push('<div class="tq-cell" aria-hidden="true"></div>');
-        continue;
-      }
-      const badge = item.category === 'building' ? 'OBRA' : '';
-      cellsHtml.push(`
-        <button type="button" class="tq-cell has-item ${ui.selectedBagItemId === id ? 'selected' : ''}" data-sel-bag="${id}" title="${item.name}">
-          ${badge ? `<span class="tq-cell-badge">${badge}</span>` : ''}
-          ${iconHTML(item.iconKey, 30)}
-          <span class="tq-cell-qty">${qty}</span>
-        </button>
-      `);
-    }
-
-    if (selItem && selQty > 0) {
-      let actionBtn = '';
-      if (selItem.category === 'consumable') {
-        actionBtn = '<button type="button" class="btn btn-success btn-sm" id="btn-bag-use">Usar ahora</button>';
-      } else if (selItem.category === 'building') {
-        actionBtn = '<button type="button" class="btn btn-gold btn-sm" id="btn-bag-place">Colocar en Isla</button>';
-      } else if (selItem.category === 'seed') {
-        actionBtn = '<button type="button" class="btn btn-gold btn-sm" id="btn-bag-seed">Equipar Semilla</button>';
-      }
-      inspectorHtml = `
-        <div class="tq-inspector-head">
-          ${iconHTML(selItem.iconKey, 34)}
-          <div class="tq-inspector-info">
-            <div style="font-weight:800;font-size:12px;color:#fff4d4">${selItem.name} ×${selQty} <span style="font-size:10px;color:#d6c096">(${RARITY_LABELS[selItem.rarity] || 'Común'})</span></div>
-            <div class="card-sub" style="font-size:10px">${selItem.desc || ''}</div>
-          </div>
-        </div>
-        ${actionBtn ? `<div class="tq-inspector-actions">${actionBtn}</div>` : ''}
-      `;
-    }
-  }
+  const activeSetPill = (stats.activeSets || [])
+    .map((s) => `<span class="tq1-set-pill ${s.active ? 'active' : ''}" title="${s.bonusDesc}">${s.name} ${s.count}/${s.needed}</span>`)
+    .join('');
 
   const wrap = document.createElement('div');
-  wrap.className = 'tq-frame';
+  wrap.className = 'tq1-window';
   wrap.innerHTML = `
-    <div class="tq-meander"></div>
-    <div class="tq-top-grid">
-      <!-- PANEL DE EQUIPO (7 SLOTS REALES + VISOR 3D) -->
-      <div class="tq-paperdoll-panel">
-        <div class="tq-doll-grid">
-          <!-- Columna Izquierda: Arma + Guantes + Piernas -->
-          <div class="tq-slot-col">
-            <div class="tq-set-toggle" title="Cambiar entre Arma (I) y Mano Vacía (II)">
-              <button type="button" class="tq-set-orb ${activeHand === 'weapon' ? 'active' : ''}" data-set-hand="weapon">I</button>
-              <button type="button" class="tq-set-orb ${activeHand === 'none' ? 'active' : ''}" data-set-hand="none">II</button>
-            </div>
-            <button type="button" class="tq-slot tall ${stats.hasWeaponEquipped ? 'filled' : ''} ${activeSlot === 'weapon' ? 'active-slot' : ''}" data-open-slot="weapon" title="${stats.weapon.name}">
-              <span class="tq-slot-tag">Arma</span>
-              ${iconHTML(stats.weapon.iconKey, 36)}
-              ${stats.weaponRefinePlus > 0 ? `<span class="tq-slot-plus">+${stats.weaponRefinePlus}</span>` : ''}
-            </button>
-            <button type="button" class="tq-slot ${stats.gauntlets.id !== 'none' ? 'filled' : ''} ${activeSlot === 'gauntlets' ? 'active-slot' : ''}" data-open-slot="gauntlets" title="${stats.gauntlets.name}">
-              <span class="tq-slot-tag">Manos</span>
-              ${iconHTML(stats.gauntlets.iconKey, 32)}
-            </button>
-            <button type="button" class="tq-slot ${stats.legs.id !== 'none' ? 'filled' : ''} ${activeSlot === 'legs' ? 'active-slot' : ''}" data-open-slot="legs" title="${stats.legs.name}">
-              <span class="tq-slot-tag">Piernas</span>
-              ${iconHTML(stats.legs.iconKey, 32)}
-            </button>
+    <!-- ZONA SUPERIOR: 2 PANELES SIEMPRE VISIBLES -->
+    <div class="tq1-top-row">
+      <!-- 1. ARRIBA A LA IZQUIERDA: PERSONAJE + 7 RANURAS PROPORCIONALES -->
+      <section class="tq1-paperdoll" aria-label="Equipo del Personaje">
+        <div class="tq1-doll-layout">
+          <!-- Izquierda: Arma (2×4) + Guantes (2×2) -->
+          <div class="tq1-col-side">
+            ${buildPaperSlotHTML('weapon', 'sz-2x4', stats.weapon, stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : '')}
+            ${buildPaperSlotHTML('gauntlets', 'sz-2x2', stats.gauntlets)}
           </div>
 
-          <!-- Centro: Casco + Visor 3D del Héroe -->
-          <div class="tq-center-col">
-            <div class="tq-head-row">
-              <button type="button" class="tq-slot ${stats.helmet.id !== 'none' ? 'filled' : ''} ${activeSlot === 'helmet' ? 'active-slot' : ''}" data-open-slot="helmet" title="${stats.helmet.name}">
-                <span class="tq-slot-tag">Casco</span>
-                ${iconHTML(stats.helmet.iconKey, 34)}
-              </button>
+          <!-- Centro: Casco (2×2) + Figura 3D en vivo + Pantalones (2×2) y Botas (2×2) -->
+          <div class="tq1-col-center">
+            <div class="tq1-head-slot-row">
+              ${buildPaperSlotHTML('helmet', 'sz-2x2', stats.helmet)}
             </div>
-            <div class="tq-3d-stage">
-              <div id="tq-hero-3d-host" class="tq-hero-3d-host" title="Arrastra para rotar al héroe"></div>
-              <button type="button" class="tq-rot-btn left" id="tq-rot-left" title="Girar izquierda">⟲</button>
-              <button type="button" class="tq-rot-btn right" id="tq-rot-right" title="Girar derecha">⟳</button>
+            <div class="tq1-hero-stage">
+              <div id="tq-hero-3d-host" class="tq1-hero-3d-host" title="Arrastra para rotar al héroe"></div>
+              <button type="button" class="tq1-rot-btn left" id="tq-rot-left" title="Girar izquierda">‹</button>
+              <button type="button" class="tq1-rot-btn right" id="tq-rot-right" title="Girar derecha">›</button>
+            </div>
+            <div class="tq1-lower-slots">
+              ${buildPaperSlotHTML('legs', 'sz-2x2', stats.legs)}
+              ${buildPaperSlotHTML('boots', 'sz-2x2', stats.boots)}
             </div>
           </div>
 
-          <!-- Columna Derecha: Escudo + Coraza + Botas -->
-          <div class="tq-slot-col">
-            <div class="tq-set-toggle">
-              <button type="button" class="tq-set-orb ${stats.shield.id !== 'none' ? 'active' : ''}" data-open-slot="shield" title="Escudo">🛡</button>
-            </div>
-            <button type="button" class="tq-slot tall ${stats.shield.id !== 'none' ? 'filled' : ''} ${activeSlot === 'shield' ? 'active-slot' : ''}" data-open-slot="shield" title="${stats.shield.name}">
-              <span class="tq-slot-tag">Escudo</span>
-              ${iconHTML(stats.shield.iconKey, 36)}
-            </button>
-            <button type="button" class="tq-slot ${stats.armor.id !== 'tunica_viajero' ? 'filled' : ''} ${activeSlot === 'armor' ? 'active-slot' : ''}" data-open-slot="armor" title="${stats.armor.name}">
-              <span class="tq-slot-tag">Coraza</span>
-              ${iconHTML(stats.armor.iconKey, 32)}
-            </button>
-            <button type="button" class="tq-slot ${stats.boots.id !== 'none' ? 'filled' : ''} ${activeSlot === 'boots' ? 'active-slot' : ''}" data-open-slot="boots" title="${stats.boots.name}">
-              <span class="tq-slot-tag">Botas</span>
-              ${iconHTML(stats.boots.iconKey, 32)}
-            </button>
+          <!-- Derecha: Escudo (2×3) + Pechera (2×3) -->
+          <div class="tq1-col-side">
+            ${buildPaperSlotHTML('shield', 'sz-2x3', stats.shield)}
+            ${buildPaperSlotHTML('armor', 'sz-2x3', stats.armor)}
+          </div>
+        </div>
+        ${handBarHtml}
+      </section>
+
+      <!-- 2. ARRIBA A LA DERECHA: ESTADÍSTICAS COMPACTAS SIEMPRE VISIBLES -->
+      <section class="tq1-stats" aria-label="Estadísticas del Personaje">
+        <div class="tq1-stats-head">
+          <div>
+            <div class="tq1-hero-name">Héroe del Egeo</div>
+            <div class="tq1-hero-rank">${getRankTitle()}</div>
+          </div>
+          <div class="tq1-hero-lv">
+            <span>Nv.<strong>${state.level}</strong></span>
+            <small>${state.xp}/${xpNeeded} XP</small>
+          </div>
+        </div>
+        <div class="tq1-mini-xp"><div class="tq1-mini-xp-fill" style="width:${xpPct}%"></div></div>
+
+        <div class="tq1-stat-block">
+          <div class="tq1-stat-line"><span>Vida</span><strong class="c-hp">${Math.round(state.hp)} / ${stats.maxHp}</strong></div>
+          <div class="tq1-stat-line"><span>Energía</span><strong class="c-en">${Math.round(state.energy)} / ${stats.maxEnergy}</strong></div>
+          <div class="tq1-stat-line"><span>Daño (ATK / DPS)</span><strong>${stats.atk} <small class="c-dim">(${stats.dps}/s)</small></strong></div>
+          <div class="tq1-stat-line"><span>Crítico · Vel. Ataque</span><strong>${Math.round(stats.critChance * 100)}% · ${stats.attackSpeed}/s</strong></div>
+          <div class="tq1-stat-line"><span>Armadura Total</span><strong class="c-def">${stats.def}${stats.blockPct > 0 ? ` <small class="c-dim">· ${stats.blockPct}% Bloq</small>` : ''}</strong></div>
+          <div class="tq1-armor-zones" title="Defensa localizada por zona de impacto (Torso 40%, Cabeza 20%, Brazos 20%, Piernas 20%)">
+            <span>Cab <b>${stats.armorZones.head}</b></span>
+            <span>Tor <b>${stats.armorZones.torso}</b></span>
+            <span>Bra <b>${stats.armorZones.arms}</b></span>
+            <span>Pie <b>${stats.armorZones.legs}</b></span>
           </div>
         </div>
 
-        ${quickEquipHtml}
-
-        <!-- Resumen rápido y filtros de mochila -->
-        <div class="tq-gold-bar">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <div class="tq-gold-readout">${iconHTML('gold_coin', 14)} <span>${state.gold.toLocaleString('es-AR')}</span></div>
-            <div style="font-size:10.5px;color:#d7c39c">ATK <strong style="color:#fff">${stats.atk}</strong> · DEF <strong style="color:#86efac">${stats.def}</strong></div>
+        <div class="tq1-stat-block">
+          <div class="tq1-block-hdr">
+            <span>Atributos</span>
+            ${hasPts ? `<span class="tq1-pts-avail">+${state.attrPoints} disp.</span>` : ''}
           </div>
-          <div class="tq-pouches">
-            <button type="button" class="tq-pouch-btn ${bagFilter === 'gear' ? 'active' : ''}" data-bag-filter="gear">Equipo</button>
-            <button type="button" class="tq-pouch-btn ${bagFilter === 'consumable_upg' ? 'active' : ''}" data-bag-filter="consumable_upg">Pociones</button>
-            <button type="button" class="tq-pouch-btn ${bagFilter === 'quest' ? 'active' : ''}" data-bag-filter="quest">Misiones</button>
-            <button type="button" class="tq-pouch-btn ${bagFilter === 'material' ? 'active' : ''}" data-bag-filter="material">Recursos</button>
+          <div class="tq1-stat-line">
+            <span>Fuerza <small class="c-dim">(+4 ATK)</small></span>
+            <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="str">+</button>' : ''}<strong>${state.attributes.str}</strong></span>
+          </div>
+          <div class="tq1-stat-line">
+            <span>Vitalidad <small class="c-dim">(+18 HP · +2 DEF)</small></span>
+            <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="vit">+</button>' : ''}<strong>${state.attributes.vit}</strong></span>
+          </div>
+          <div class="tq1-stat-line">
+            <span>Comercio / Destr. <small class="c-dim">(+EN · Vel)</small></span>
+            <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="trade">+</button>' : ''}<strong>${state.attributes.trade}</strong></span>
           </div>
         </div>
-      </div>
 
-      <!-- MOCHILA DEL PERSONAJE -->
-      <div class="tq-bag-section tq-bag-side">
-        <div class="tq-grid">${cellsHtml.join('')}</div>
-        <div class="tq-inspector">${inspectorHtml}</div>
-      </div>
+        <div class="tq1-resist-strip" title="Resistencias elementales y físicas">
+          <span class="tq1-res" title="Resistencia al Fuego"><i class="r-fire">●</i>Fue ${stats.resistances.fire}%</span>
+          <span class="tq1-res" title="Resistencia al Frío"><i class="r-cold">●</i>Frío ${stats.resistances.cold}%</span>
+          <span class="tq1-res" title="Resistencia al Veneno"><i class="r-pois">●</i>Ven ${stats.resistances.poison}%</span>
+          <span class="tq1-res" title="Resistencia Perforante"><i class="r-pierce">●</i>Perf ${stats.resistances.pierce}%</span>
+        </div>
+      </section>
     </div>
+
+    <!-- 3. ABAJO (ANCHO COMPLETO): INVENTARIO EN CUADRÍCULA REAL 12×5 ESTILO TITAN QUEST -->
+    <section class="tq1-bag-panel" aria-label="Inventario en Cuadrícula 12 por 5">
+      <div id="tq1-grid-host"></div>
+      <div class="tq1-bag-footer">
+        <div class="tq1-bag-meta">
+          <span class="tq1-cap-txt">Celdas ${usedCells}/${totalCells}</span>
+          ${activeSetPill}
+        </div>
+        <div class="tq1-bag-right">
+          <button type="button" class="tq1-sort-btn" id="tq1-btn-sort" title="Auto-ordenar cuadrícula 12×5">⇅</button>
+          <div class="tq1-gold-box" title="Oro (no ocupa casillas)">
+            ${iconHTML('gold_coin', 13)}
+            <span>${state.gold.toLocaleString('es-AR')}</span>
+          </div>
+        </div>
+      </div>
+    </section>
   `;
 
   bodyEl.appendChild(wrap);
 
   // Montar visor 3D en vivo del héroe
-  const hostEl = wrap.querySelector('#tq-hero-3d-host');
-  if (hostEl) heroPreview3D.mount(hostEl);
-
+  const host3d = wrap.querySelector('#tq-hero-3d-host');
+  if (host3d) heroPreview3D.mount(host3d);
   wrap.querySelector('#tq-rot-left')?.addEventListener('click', () => heroPreview3D.rotateBy(-0.55));
   wrap.querySelector('#tq-rot-right')?.addEventListener('click', () => heroPreview3D.rotateBy(0.55));
 
-  const applyEquipClick = (slot, id) => {
-    if (slot === 'weapon') crafting.equipWeapon(id);
-    else if (slot === 'armor') crafting.equipArmor(id);
-    else crafting.equipSlot(slot, id);
-    heroPreview3D.syncEquipment();
-    ui.refreshHUD();
-    ui.renderModal();
-  };
-
-  wrap.querySelectorAll('[data-open-slot]').forEach((btn) => {
-    btn.onclick = () => {
-      const slot = btn.dataset.openSlot;
-      ui.activeEquipSlot = ui.activeEquipSlot === slot ? null : slot;
-      ui.renderModal();
-    };
-  });
-
-  wrap.querySelector('#btn-close-quick-eq')?.addEventListener('click', () => {
-    ui.activeEquipSlot = null;
-    ui.renderModal();
-  });
-
-  wrap.querySelectorAll('[data-quick-eq]').forEach((btn) => {
-    btn.onclick = () => {
-      const [slot, id] = btn.dataset.quickEq.split(':');
-      applyEquipClick(slot, id);
-    };
-  });
-
-  wrap.querySelectorAll('[data-set-hand]').forEach((btn) => {
-    btn.onclick = () => {
-      if (crafting.setActiveHand(btn.dataset.setHand)) {
-        heroPreview3D.syncEquipment();
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  });
-
-  wrap.querySelectorAll('[data-bag-filter]').forEach((btn) => {
-    btn.onclick = () => {
-      ui.bagFilter = btn.dataset.bagFilter;
-      ui.renderModal();
-    };
-  });
-
-  wrap.querySelectorAll('[data-tq-sel]').forEach((btn) => {
-    btn.onclick = () => {
-      ui.tqSelectedKey = btn.dataset.tqSel;
-      ui.renderModal();
-    };
-  });
-
-  wrap.querySelectorAll('[data-sel-bag]').forEach((btn) => {
-    btn.onclick = () => {
-      ui.selectedBagItemId = btn.dataset.selBag;
-      ui.renderModal();
-    };
-  });
-
-  const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
-  wrap.querySelector('#btn-bag-use')?.addEventListener('click', () => {
-    if (!selItem) return;
-    const res = useConsumable(selItem.id);
-    if (res) {
-      audio.playPotion();
-      ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} Energía`);
-      ui.refreshHUD();
-      ui.renderModal();
-    }
-  });
-
-  wrap.querySelector('#btn-bag-place')?.addEventListener('click', () => {
-    if (!selItem) return;
-    ui.closeModal();
-    building.startPlacementFromInventory(selItem.id, ui.world);
-  });
-
-  wrap.querySelector('#btn-bag-seed')?.addEventListener('click', () => {
-    if (!selItem) return;
-    state.activeSeedId = selItem.id;
-    audio.playPlant();
-    ui.toast(`Semilla equipada: ${selItem.name}`);
-    ui.renderModal();
-  });
-}
-
-// ============================================================================
-// PESTAÑA 2: STATS SIMPLIFICADO (SOLO ESTADÍSTICAS REALES DE JUEGO)
-// ============================================================================
-function renderStatsTab(ui, bodyEl) {
-  const stats = getPlayerStats();
-  const xpNeeded = state.level * 120;
-  const xpPct = Math.max(0, Math.min(100, Math.round((state.xp / xpNeeded) * 100)));
-  const hasPts = state.attrPoints > 0;
-
-  const activeSetHtml = (stats.activeSets || [])
-    .map(
-      (s) => `
-        <div class="tq-stat-row" style="margin-top:2px">
-          <span style="color:${s.active ? '#86efac' : '#f5d27a'}">Set ${s.name} (${s.count}/${s.needed})</span>
-          <span style="font-size:10.5px;color:#d6c4a0">${s.active ? s.bonusDesc : 'Incompleto'}</span>
-        </div>
-      `
-    )
-    .join('');
-
-  const wrap = document.createElement('div');
-  wrap.className = 'tq-frame';
-  wrap.innerHTML = `
-    <div class="tq-meander"></div>
-    <div class="tq-stats-panel">
-      <div class="tq-stats-body">
-        <div class="tq-char-header">
-          <div>
-            <div class="tq-char-name">Héroe del Egeo</div>
-            <div class="tq-char-class">${getRankTitle()}</div>
-          </div>
-          <div style="text-align:right;font-size:11px;line-height:1.3">
-            <div>Nivel <strong style="color:#fff4d4">${state.level}</strong></div>
-            <div style="color:#c4b292">XP: ${state.xp} / ${xpNeeded}</div>
-          </div>
-        </div>
-
-        <div class="xp-track" style="height:5px;margin-bottom:2px" title="Experiencia ${xpPct}%">
-          <div class="xp-fill" style="width:${xpPct}%"></div>
-        </div>
-
-        <div class="tq-stat-section-title"><span>Estadísticas de Combate</span></div>
-        <div class="tq-stat-row">
-          <span>Salud (HP)</span>
-          <span class="tq-val-hp">${Math.round(state.hp)} / ${stats.maxHp}</span>
-        </div>
-        <div class="tq-stat-row">
-          <span>Energía</span>
-          <span class="tq-val-en">${Math.round(state.energy)} / ${stats.maxEnergy}</span>
-        </div>
-        <div class="tq-stat-row">
-          <span>Ataque (ATK)</span>
-          <span class="tq-val-num">${stats.atk}</span>
-        </div>
-        <div class="tq-stat-row">
-          <span>Defensa (DEF)</span>
-          <span class="tq-val-num">${stats.def}</span>
-        </div>
-        ${stats.blockPct > 0 ? `<div class="tq-stat-row"><span>Bloqueo (Escudo)</span><span class="tq-val-num">${stats.blockPct}%</span></div>` : ''}
-        ${activeSetHtml}
-
-        <div class="tq-stat-section-title" style="margin-top:4px">
-          <span>Atributos</span>
-          <span style="color:${hasPts ? '#4ade80' : '#9c8b70'};font-size:10.5px">${hasPts ? `${state.attrPoints} puntos disponibles` : '0 puntos disp.'}</span>
-        </div>
-
-        <div class="tq-stat-row">
-          <span>
-            ${hasPts ? '<button type="button" class="tq-plus-btn" data-attr="str">+</button>' : ''}
-            Fuerza <small style="color:#a8987c">(+4 ATK)</small>
-          </span>
-          <span class="tq-val-num">${state.attributes.str}</span>
-        </div>
-        <div class="tq-stat-row">
-          <span>
-            ${hasPts ? '<button type="button" class="tq-plus-btn" data-attr="vit">+</button>' : ''}
-            Vitalidad <small style="color:#a8987c">(+18 HP · +2 DEF)</small>
-          </span>
-          <span class="tq-val-num">${state.attributes.vit}</span>
-        </div>
-        <div class="tq-stat-row">
-          <span>
-            ${hasPts ? '<button type="button" class="tq-plus-btn" data-attr="trade">+</button>' : ''}
-            Comercio <small style="color:#a8987c">(+12 Energía · +4% venta)</small>
-          </span>
-          <span class="tq-val-num">${state.attributes.trade}</span>
-        </div>
-      </div>
-    </div>
-  `;
-  bodyEl.appendChild(wrap);
-
+  // Atributos (+)
   wrap.querySelectorAll('[data-attr]').forEach((btn) => {
     btn.onclick = () => {
       if (allocateAttribute(btn.dataset.attr)) {
@@ -600,5 +643,259 @@ function renderStatsTab(ui, bodyEl) {
         ui.renderModal();
       }
     };
+  });
+
+  // Alternar mano derecha si tiene herramientas
+  wrap.querySelectorAll('[data-hand-key]').forEach((btn) => {
+    btn.onclick = () => {
+      if (crafting.setActiveHand(btn.dataset.handKey)) {
+        heroPreview3D.syncEquipment();
+        ui.refreshHUD();
+        ui.renderModal();
+      }
+    };
+  });
+
+  // Auto-ordenar
+  wrap.querySelector('#tq1-btn-sort')?.addEventListener('click', () => {
+    hideTQTooltip();
+    if (sortBagGrid()) {
+      audio.playCraft();
+      saveGame();
+      ui.renderModal();
+    }
+  });
+
+  // Render cuadrícula 12×5 con Drag & Drop completo (mouse y touch)
+  const gridHost = wrap.querySelector('#tq1-grid-host');
+  const paperSlots = Array.from(wrap.querySelectorAll('[data-eq-slot]'));
+  let cellNodes = [];
+
+  const clearDragHighlights = () => {
+    for (const c of cellNodes) c.classList.remove('hl-ok', 'hl-swap', 'hl-bad');
+    for (const s of paperSlots) s.classList.remove('hl-ok', 'hl-bad');
+  };
+
+  const getGridCoordsFromPoint = (clientX, clientY, w, h) => {
+    const rect = gridHost.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return null;
+    }
+    const cellW = rect.width / GRID_COLS;
+    const cellH = rect.height / GRID_ROWS;
+    const rawX = Math.floor((clientX - rect.left) / cellW - (w - 1) * 0.5);
+    const rawY = Math.floor((clientY - rect.top) / cellH - (h - 1) * 0.5);
+    const gx = Math.max(0, Math.min(GRID_COLS - w, rawX));
+    const gy = Math.max(0, Math.min(GRID_ROWS - h, rawY));
+    return { gx, gy };
+  };
+
+  const getPaperSlotAtPoint = (clientX, clientY) => {
+    for (const s of paperSlots) {
+      const r = s.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return s;
+      }
+    }
+    return null;
+  };
+
+  const startPointerDrag = (e, payload) => {
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    let ghostEl = null;
+    const pointerId = e.pointerId;
+
+    const onMove = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+      if (!moved && dist < 7) return;
+
+      if (!moved) {
+        moved = true;
+        hideTQTooltip();
+        dragState = payload;
+        payload.el.classList.add('is-dragging');
+        ghostEl = document.createElement('div');
+        ghostEl.className = 'tq1-drag-ghost';
+        const cellRect = gridHost.getBoundingClientRect();
+        const cw = Math.max(24, cellRect.width / GRID_COLS);
+        const ch = Math.max(24, cellRect.height / GRID_ROWS);
+        ghostEl.style.width = `${Math.round(cw * payload.w)}px`;
+        ghostEl.style.height = `${Math.round(ch * payload.h)}px`;
+        ghostEl.innerHTML = iconHTML(payload.meta.iconKey, 48, 'tq1-art-img');
+        document.body.appendChild(ghostEl);
+      }
+
+      if (ghostEl) {
+        ghostEl.style.left = `${ev.clientX}px`;
+        ghostEl.style.top = `${ev.clientY}px`;
+      }
+
+      clearDragHighlights();
+
+      // Resaltar ranura de equipo válida mientras se arrastra una pieza
+      if (GEAR_SLOT_META[payload.kind]) {
+        const matchSlot = paperSlots.find((s) => s.dataset.eqSlot === payload.kind);
+        if (matchSlot) matchSlot.classList.add('hl-ok');
+      }
+
+      const overSlot = getPaperSlotAtPoint(ev.clientX, ev.clientY);
+      if (overSlot) {
+        const slotKey = overSlot.dataset.eqSlot;
+        if (slotKey !== payload.kind) overSlot.classList.add('hl-bad');
+        return;
+      }
+
+      const gc = getGridCoordsFromPoint(ev.clientX, ev.clientY, payload.w, payload.h);
+      if (gc) {
+        const chk = canPlaceAt(state.bagGrid, gc.gx, gc.gy, payload.w, payload.h, payload.source === 'grid' ? payload.uid : null);
+        const cls = chk.fits ? 'hl-ok' : chk.overlappingUids.length === 1 ? 'hl-swap' : 'hl-bad';
+        for (let dy = 0; dy < payload.h; dy++) {
+          for (let dx = 0; dx < payload.w; dx++) {
+            const idx = (gc.gy + dy) * GRID_COLS + (gc.gx + dx);
+            if (cellNodes[idx]) cellNodes[idx].classList.add(cls);
+          }
+        }
+      }
+    };
+
+    const finish = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+
+      if (ghostEl) ghostEl.remove();
+      payload.el.classList.remove('is-dragging');
+      clearDragHighlights();
+      dragState = null;
+
+      if (!moved) {
+        // Un toque/clic limpio abre/ancla tooltip compacto con acciones rápidas
+        const key = payload.source === 'grid' ? payload.uid : `eq:${payload.slot}`;
+        if (pinnedTooltipUid === key) {
+          hideTQTooltip();
+        } else {
+          showTQTooltip(ui, payload.tooltipOpts, ev.clientX, ev.clientY, true);
+        }
+        return;
+      }
+
+      const overSlot = getPaperSlotAtPoint(ev.clientX, ev.clientY);
+      if (overSlot && payload.source === 'grid') {
+        handleEquipFromGrid(ui, payload.uid, overSlot.dataset.eqSlot);
+        return;
+      }
+
+      const gc = getGridCoordsFromPoint(ev.clientX, ev.clientY, payload.w, payload.h);
+      if (gc) {
+        if (payload.source === 'grid') {
+          const res = moveGridEntry(payload.uid, gc.gx, gc.gy);
+          if (res.ok) {
+            audio.playPlant();
+            saveGame();
+            ui.renderModal();
+          } else {
+            audio.playError();
+          }
+        } else if (payload.source === 'equipped') {
+          handleUnequipSlot(ui, payload.slot, gc.gx, gc.gy);
+        }
+        return;
+      }
+
+      // Si se suelta completamente fuera de la ventana modal -> soltar al suelo (worldLoot)
+      const sheetRect = document.getElementById('modal-sheet')?.getBoundingClientRect();
+      if (
+        sheetRect &&
+        (ev.clientX < sheetRect.left - 18 ||
+          ev.clientX > sheetRect.right + 18 ||
+          ev.clientY < sheetRect.top - 18 ||
+          ev.clientY > sheetRect.bottom + 18)
+      ) {
+        if (payload.source === 'grid') dropGridEntryToWorld(ui, payload.uid);
+        else if (payload.source === 'equipped') dropEquippedToWorld(ui, payload.slot);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  };
+
+  cellNodes = renderTetrisGrid(gridHost, ui, {
+    allowDrag: true,
+    onDragStartItem: startPointerDrag
+  });
+
+  // Eventos de las 7 ranuras del Paper-Doll (hover, clic derecho, doble clic, arrastrar para quitar)
+  for (const slotEl of paperSlots) {
+    const slotKey = slotEl.dataset.eqSlot;
+    const eqId = state.equipment[slotKey];
+    const filled = Boolean(eqId && eqId !== 'none');
+    if (!filled) continue;
+    const pieceDef = getGearDef(GameData, slotKey, eqId);
+    if (!pieceDef) continue;
+    const [w, h] = pieceDef.gridSize || GEAR_SLOT_META[slotKey].defaultSize;
+    const tooltipOpts = {
+      source: 'equipped',
+      slot: slotKey,
+      entry: null,
+      itemDef: pieceDef,
+      rarity: pieceDef.rarity || 'common',
+      name: pieceDef.name,
+      desc: pieceDef.desc || '',
+      sellPrice: pieceDef.sellPrice || Math.max(10, Math.round((pieceDef.priceGold || 50) * 0.45)),
+      w,
+      h,
+      qty: 1
+    };
+
+    slotEl.addEventListener('pointerenter', (e) => {
+      if (dragState || e.pointerType === 'touch' || pinnedTooltipUid) return;
+      showTQTooltip(ui, tooltipOpts, e.clientX, e.clientY, false);
+    });
+    slotEl.addEventListener('pointermove', (e) => {
+      if (dragState || e.pointerType === 'touch' || pinnedTooltipUid) return;
+      const tt = document.getElementById('tq-tooltip');
+      if (tt && !tt.classList.contains('hidden')) positionTooltip(tt, e.clientX, e.clientY);
+    });
+    slotEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'touch' || pinnedTooltipUid) return;
+      hideTQTooltip();
+    });
+    slotEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      hideTQTooltip();
+      handleUnequipSlot(ui, slotKey);
+    });
+    slotEl.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      hideTQTooltip();
+      handleUnequipSlot(ui, slotKey);
+    });
+    slotEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      startPointerDrag(e, {
+        source: 'equipped',
+        slot: slotKey,
+        kind: slotKey,
+        id: eqId,
+        w,
+        h,
+        meta: { iconKey: pieceDef.iconKey, name: pieceDef.name },
+        el: slotEl,
+        tooltipOpts
+      });
+    });
+  }
+
+  // Cerrar tooltip anclado al tocar fuera
+  wrap.addEventListener('pointerdown', (e) => {
+    if (pinnedTooltipUid && !e.target.closest('#tq-tooltip') && !e.target.closest('.tq1-item') && !e.target.closest('[data-eq-slot]')) {
+      hideTQTooltip();
+    }
   });
 }

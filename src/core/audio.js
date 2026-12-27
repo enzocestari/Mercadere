@@ -118,6 +118,27 @@ class AudioEngine {
     this.vibrate(14);
   }
 
+  playDropCoin() {
+    this.tone(1760, 'sine', 0.055, 0.075, 2240);
+    this.tone(2480, 'triangle', 0.07, 0.06, 1980, 0.04);
+  }
+
+  playDropMetal() {
+    this.tone(420, 'square', 0.07, 0.07, 210);
+    this.tone(760, 'triangle', 0.11, 0.08, 340, 0.025);
+    this.tone(1120, 'sine', 0.09, 0.045, 880, 0.05);
+  }
+
+  playDropGlass() {
+    this.tone(1480, 'sine', 0.065, 0.07, 1920);
+    this.tone(2120, 'sine', 0.09, 0.055, 1650, 0.035);
+  }
+
+  playHealWave() {
+    this.tone(360, 'sine', 0.14, 0.07, 540);
+    this.tone(540, 'triangle', 0.16, 0.065, 720, 0.07);
+  }
+
   playUpgrade() {
     [440, 554, 659, 880].forEach((f, i) => {
       this.tone(f, 'triangle', 0.18, 0.11, null, i * 0.075);

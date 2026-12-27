@@ -4,6 +4,7 @@ import { GameData, state, getPlayerStats, getIslandConstructions } from '../core
 import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
 import { refuge } from '../systems/refuge.js';
+import { worldLoot } from '../systems/loot.js';
 import { bakeIslandTerrain } from './textures.js';
 import { modelLoader, HERO_ANIM_CONFIG, syncHeroVisualEquipment } from './modelLoader.js';
 import {
@@ -16,6 +17,8 @@ import {
   createNodeMesh3D,
   createFarmPlotMesh3D,
   createHeldItemMesh3D,
+  createProceduralArmorPiece3D,
+  createLootMesh3D,
   lerpAngle
 } from './meshes3d.js';
 
@@ -113,6 +116,8 @@ export class GameRenderer {
     this.heroRig = createHeroRig3D();
     this.dynamicGroup.add(this.heroRig.root);
     this.enemyRigs = new Map();
+    this.lootMeshes = new Map();
+    this.lootLabelBoxes = [];
     this.nodeMeshes = new Map();
     this.constructionMeshes = new Map();
     this.farmMeshes = new Map();
@@ -245,6 +250,9 @@ export class GameRenderer {
     this.islandGroup.clear();
     for (const rig of this.enemyRigs.values()) this.dynamicGroup.remove(rig.root);
     this.enemyRigs.clear();
+    for (const lm of this.lootMeshes.values()) this.dynamicGroup.remove(lm);
+    this.lootMeshes.clear();
+    this.lootLabelBoxes = [];
     this.nodeMeshes.clear();
     this.constructionMeshes.clear();
     this.farmMeshes.clear();
@@ -508,8 +516,15 @@ export class GameRenderer {
         }
       }
 
-      // Equipamiento 3D unificado con el visor del inventario
-      syncHeroVisualEquipment(this.heroRig, state, stats, createHeldItemMesh3D, building.isBuildMode());
+      // Equipamiento 3D unificado con el visor del inventario (GLB + Procedural WYSIWYG)
+      syncHeroVisualEquipment(
+        this.heroRig,
+        state,
+        stats,
+        createHeldItemMesh3D,
+        building.isBuildMode(),
+        createProceduralArmorPiece3D
+      );
 
       if (p.hitFlash > 0) {
         this.heroRig.setTint(0xff4433, 0.8);
@@ -532,7 +547,7 @@ export class GameRenderer {
         if (!def) continue;
         rig = modelLoader.hasReadyModel(en.type)
           ? modelLoader.createInstance(en.type)
-          : createEnemyRig3D(en.type, def);
+          : createEnemyRig3D(en.type, def, en);
         rig.enemyType = en.type;
         this.dynamicGroup.add(rig.root);
         this.enemyRigs.set(en.uid, rig);
@@ -543,7 +558,7 @@ export class GameRenderer {
         rig.root.visible = visible;
         if (visible) {
           const targetRot = Math.PI / 2 - (en.angle ?? Math.PI / 2);
-          rig.root.position.set(en.x, 0, en.y);
+          rig.root.position.set(en.x, en.dead ? (en.deathZ || 0) : 0, en.y);
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, targetRot, dt * 10);
           rig.setAnimation(en.dead ? 'death' : en.attackAnimTimer > 0 ? 'attack' : 'walk');
           rig.setTint(en.hitFlash > 0 ? 0xffffff : 0x000000, en.hitFlash > 0 ? 0.75 : 0);
@@ -551,6 +566,31 @@ export class GameRenderer {
         }
       } else {
         rig.animate(en, timeSec, dt);
+      }
+    }
+
+    // Sincronizar botín físico en el suelo (worldLoot)
+    const activeLootUids = new Set();
+    for (let i = 0; i < worldLoot.items.length; i++) {
+      const it = worldLoot.items[i];
+      activeLootUids.add(it.uid);
+      let mesh = this.lootMeshes.get(it.uid);
+      if (!mesh) {
+        mesh = createLootMesh3D(it);
+        this.dynamicGroup.add(mesh);
+        this.lootMeshes.set(it.uid, mesh);
+      }
+      mesh.position.set(it.x, it.z, it.y);
+      mesh.rotation.y = it.rotY;
+      if (mesh.userData.shimmer) {
+        mesh.userData.shimmer.rotation.z = timeSec * 1.6;
+        mesh.userData.shimmer.scale.setScalar(0.95 + Math.sin(timeSec * 4 + i) * 0.08);
+      }
+    }
+    for (const [uid, mesh] of this.lootMeshes.entries()) {
+      if (!activeLootUids.has(uid)) {
+        this.dynamicGroup.remove(mesh);
+        this.lootMeshes.delete(uid);
       }
     }
 
@@ -678,12 +718,29 @@ export class GameRenderer {
         this.projPool.push(mesh);
       }
       mesh.visible = true;
+      mesh.material.color.set(pr.color || '#fef08a');
+      if (pr.kind === 'bolt') {
+        mesh.scale.set(1.7, 0.55, 1.7);
+      } else {
+        mesh.scale.set(1, 1, 1);
+      }
       mesh.position.set(pr.x, 24, pr.y);
       mesh.rotation.z = -pr.angle + Math.PI / 2;
     }
     for (let i = pIdx; i < this.projPool.length; i++) {
       this.projPool[i].visible = false;
     }
+  }
+
+  hitTestLootLabel(sx, sy) {
+    const pad = 8;
+    for (let i = this.lootLabelBoxes.length - 1; i >= 0; i--) {
+      const box = this.lootLabelBoxes[i];
+      if (sx >= box.x - pad && sx <= box.x + box.w + pad && sy >= box.y - pad && sy <= box.y + box.h + pad) {
+        return box.loot;
+      }
+    }
+    return null;
   }
 
   updateLighting(world, nightStrength, timeSec) {
@@ -741,6 +798,7 @@ export class GameRenderer {
   renderOverlay2D(world) {
     const ctx = this.octx;
     ctx.clearRect(0, 0, this.w, this.h);
+    this.lootLabelBoxes = [];
     const isl = world.island;
     if (!isl) return;
 
@@ -854,38 +912,99 @@ export class GameRenderer {
       ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
     }
 
-    // 2. Barras de vida de Enemigos
+    // 2. Barras de vida de Enemigos + Estrella Dorada en Héroes/Élites/Jefes
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
       if (en.dead) continue;
-      const def = GameData.enemies[en.type];
-      if (en.hp >= en.maxHp && !def?.isElite) continue;
+      const isSpecial = Boolean(en.isHeroElite || en.isBoss);
+      if (en.hp >= en.maxHp && !isSpecial) continue;
 
-      const isBoss = Boolean(def?.isElite);
-      const pos = this.projectToScreen(en.x, isBoss ? 82 : 56, en.y);
+      const yOff = en.isBoss ? 86 : en.isHeroElite ? 70 : 54;
+      const pos = this.projectToScreen(en.x, yOff, en.y);
       if (!pos) continue;
 
-      const bw = isBoss ? 60 : 40;
-      const bh = isBoss ? 6 : 5;
-      const ratio = Math.max(0, Math.min(1, en.hp / en.maxHp));
-
-      if (isBoss && def) {
-        ctx.font = '700 9.5px Inter, system-ui, sans-serif';
-        ctx.fillStyle = 'rgba(12, 10, 8, 0.84)';
-        ctx.beginPath();
-        ctx.roundRect(pos.x - 50, pos.y - 19, 100, 13, 4);
-        ctx.fill();
-        ctx.fillStyle = '#fdba74';
-        ctx.fillText(def.name, pos.x, pos.y - 9);
+      if (isSpecial) {
+        ctx.font = '700 10px Inter, system-ui, sans-serif';
+        const tag = `★ ${en.name}`;
+        const tw = ctx.measureText(tag).width + 12;
+        ctx.fillStyle = 'rgba(10, 9, 8, 0.86)';
+        ctx.fillRect(pos.x - tw / 2, pos.y - 17, tw, 14);
+        ctx.strokeStyle = en.isBoss ? '#f97316' : '#d4a64a';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(pos.x - tw / 2, pos.y - 17, tw, 14);
+        ctx.fillStyle = '#f5d27a';
+        ctx.fillText(tag, pos.x, pos.y - 7);
       }
 
-      ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
-      ctx.fillRect(pos.x - bw / 2 - 1.5, pos.y - 1.5, bw + 3, bh + 3);
-      ctx.fillStyle = isBoss ? '#ea580c' : '#dc2626';
-      ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
-      ctx.strokeStyle = isBoss ? '#f5c85b' : 'rgba(229, 190, 117, 0.55)';
-      ctx.lineWidth = 0.9;
-      ctx.strokeRect(pos.x - bw / 2 - 1.5, pos.y - 1.5, bw + 3, bh + 3);
+      if (en.hp < en.maxHp || isSpecial) {
+        const bw = en.isBoss ? 58 : en.isHeroElite ? 48 : 36;
+        const bh = isSpecial ? 5 : 4;
+        const ratio = Math.max(0, Math.min(1, en.hp / en.maxHp));
+        ctx.fillStyle = 'rgba(10, 8, 7, 0.9)';
+        ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
+        ctx.fillStyle = en.isBoss ? '#ea580c' : '#c82828';
+        ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
+        ctx.strokeStyle = isSpecial ? '#d4a64a' : 'rgba(180, 148, 92, 0.5)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
+      }
+    }
+
+    // 2.5. Etiquetas de Suelo (Titan Quest Loot Labels) con anti-solapamiento
+    if (worldLoot.items.length > 0) {
+      ctx.font = '700 10.5px Inter, system-ui, sans-serif';
+      const labelEntries = [];
+      for (let i = 0; i < worldLoot.items.length; i++) {
+        const it = worldLoot.items[i];
+        const pos = this.projectToScreen(it.x, (it.z || 0) + 16, it.y);
+        if (!pos || pos.x < -90 || pos.x > this.w + 90 || pos.y < 16 || pos.y > this.h - 16) continue;
+        const text = it.name;
+        const tw = Math.ceil(ctx.measureText(text).width) + 12;
+        const th = 16;
+        labelEntries.push({
+          loot: it,
+          text,
+          color: it.rarityInfo?.color || '#f0ede6',
+          border: it.rarityInfo?.border || '#8c7246',
+          w: tw,
+          h: th,
+          x: Math.round(pos.x - tw / 2),
+          y: Math.round(pos.y - th - 4)
+        });
+      }
+
+      // Resolución iterativa anti-solapamiento (nunca se pisan entre sí)
+      labelEntries.sort((a, b) => b.y - a.y);
+      const pad = 2;
+      for (let pass = 0; pass < 5; pass++) {
+        let moved = false;
+        for (let i = 0; i < labelEntries.length; i++) {
+          for (let j = i + 1; j < labelEntries.length; j++) {
+            const a = labelEntries[i];
+            const b = labelEntries[j];
+            const overlapX = a.x < b.x + b.w + pad && a.x + a.w + pad > b.x;
+            const overlapY = a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+            if (overlapX && overlapY) {
+              b.y = a.y - b.h - pad - 1;
+              moved = true;
+            }
+          }
+        }
+        if (!moved) break;
+      }
+
+      ctx.textAlign = 'center';
+      for (let i = 0; i < labelEntries.length; i++) {
+        const lb = labelEntries[i];
+        ctx.fillStyle = 'rgba(8, 7, 6, 0.88)';
+        ctx.fillRect(lb.x, lb.y, lb.w, lb.h);
+        ctx.strokeStyle = lb.border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lb.x + 0.5, lb.y + 0.5, lb.w - 1, lb.h - 1);
+        ctx.fillStyle = lb.color;
+        ctx.fillText(lb.text, lb.x + lb.w / 2, lb.y + 11.5);
+        this.lootLabelBoxes.push({ x: lb.x, y: lb.y, w: lb.w, h: lb.h, loot: lb.loot });
+      }
     }
 
     // 3. Partículas proyectadas
@@ -894,16 +1013,7 @@ export class GameRenderer {
       const pos = this.projectToScreen(pt.x, 16, pt.y);
       if (!pos) continue;
       ctx.globalAlpha = Math.max(0, Math.min(1, pt.life));
-      if (pt.shape === 'coin') {
-        ctx.fillStyle = '#ca8a04';
-        ctx.beginPath();
-        ctx.ellipse(pos.x, pos.y, 4.2, 3.1, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.ellipse(pos.x - 0.5, pos.y - 0.5, 2.3, 1.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (pt.shape === 'shard') {
+      if (pt.shape === 'shard') {
         const s = pt.size * 0.9;
         ctx.fillStyle = pt.color;
         ctx.fillRect(pos.x - s * 0.5, pos.y - s * 0.5, s, s * 0.78);
@@ -925,12 +1035,12 @@ export class GameRenderer {
       const life = Math.max(0, Math.min(1, ft.life));
       const isHit = typeof ft.text === 'string' && ft.text.startsWith('-');
       const pop = life > 0.82 ? 1 + (life - 0.82) * 1.5 : 1;
-      const size = Math.round((isHit ? 14 : 13) * pop);
+      const size = Math.round((isHit ? 13 : 12) * pop);
 
       ctx.globalAlpha = life;
       ctx.font = `800 ${size}px Inter, system-ui, sans-serif`;
-      ctx.lineWidth = 3.4;
-      ctx.strokeStyle = 'rgba(12, 9, 6, 0.92)';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(10, 8, 6, 0.92)';
       ctx.strokeText(ft.text, pos.x, pos.y);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, pos.x, pos.y);

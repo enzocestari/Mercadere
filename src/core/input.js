@@ -128,32 +128,38 @@ export class InputManager {
 
   bindKeyboard() {
     window.addEventListener('keydown', (e) => {
-      const k = e.key.toLowerCase();
+      const k = (e.key || '').toLowerCase();
+      const code = e.code || '';
       this.keys[k] = true;
 
-      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
 
-      if (k === 'escape') {
+      if (k === 'escape' || code === 'Escape') {
+        e.preventDefault();
         this.callbacks.onEscape?.();
+        return;
+      }
+
+      if ((k === 'c' || k === 'i' || code === 'KeyC' || code === 'KeyI') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        this.callbacks.onOpenModal?.('character');
         return;
       }
 
       if (this.callbacks.isBlocked?.()) return;
 
-      if (e.code === 'Space' || k === 'e') {
+      if (code === 'Space' || k === 'e' || code === 'KeyE') {
         e.preventDefault();
         audio.unlock();
         this.callbacks.onPrimaryAction?.();
-      } else if (k === '1') {
+      } else if (k === '1' || code === 'Digit1') {
         this.callbacks.onUsePotion?.();
-      } else if (k === '2' || k === 'r') {
+      } else if (k === '2' || k === 'r' || code === 'Digit2' || code === 'KeyR') {
         this.callbacks.onWhirlwind?.();
-      } else if (k === 'c' || k === 'i') {
-        this.callbacks.onOpenModal?.('character');
-      } else if (k === 'j') {
+      } else if (k === 'j' || code === 'KeyJ') {
         this.callbacks.onOpenModal?.('diary');
       }
-    });
+    }, true);
 
     window.addEventListener('keyup', (e) => {
       this.keys[e.key.toLowerCase()] = false;

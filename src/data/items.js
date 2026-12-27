@@ -36,6 +36,12 @@ export const ITEMS_DATA = {
     { id: 'semilla_cafe', name: 'Vid Ancestral', iconKey: 'semilla_cafe', category: 'seed', rarity: 'uncommon', basePrice: 20, volatility: 0.12, tier: 2, buyable: true, source: 'Mercado', growsInto: 'cafe', growSeconds: 32, yield: 2, desc: 'Da cosechas de Uva de Dioniso.' },
     { id: 'semilla_especias', name: 'Bulbo de Azafrán', iconKey: 'semilla_especias', category: 'seed', rarity: 'rare', basePrice: 36, volatility: 0.14, tier: 3, buyable: true, source: 'Mercado', growsInto: 'especias', growSeconds: 42, yield: 2, desc: 'Cultivo exótico de altísima rentabilidad.' },
 
+    // Piezas Especiales de Forja de Armas (SOLO DROP DE ENEMIGOS — NUNCA EN TIENDA)
+    { id: 'pieza_filo_bronce', name: 'Filo Quebrado de Bronce', iconKey: 'pieza_filo_bronce', category: 'forge_part', rarity: 'uncommon', basePrice: 38, volatility: 0.12, tier: 1, buyable: false, source: 'Botín de Combate', desc: 'Pieza especial de enemigo usada para forjar armas de bronce en la mesa.' },
+    { id: 'pieza_asta_hierro', name: 'Asta Hoplita Templada', iconKey: 'pieza_asta_hierro', category: 'forge_part', rarity: 'rare', basePrice: 68, volatility: 0.14, tier: 2, buyable: false, source: 'Botín de Sátiros / Esqueletos', desc: 'Pieza especial de combate necesaria para forjar la Lanza Hoplita de Hierro.' },
+    { id: 'pieza_empunadura_espartana', name: 'Empuñadura Espartana', iconKey: 'pieza_empunadura_espartana', category: 'forge_part', rarity: 'epic', basePrice: 115, volatility: 0.16, tier: 3, buyable: false, source: 'Botín de Hoplitas / Héroes', desc: 'Empuñadura de guerra forjada para ensamblar el Kopis de Acero Espartano.' },
+    { id: 'pieza_nucleo_forja', name: 'Núcleo de Forja Titánica', iconKey: 'pieza_nucleo_forja', category: 'forge_part', rarity: 'mythic', basePrice: 210, volatility: 0.18, tier: 4, buyable: false, source: 'Botín de Colosos / Jefes', desc: 'Pieza mítica de forja para templar armas de Oricalco.' },
+
     // Botín de Monstruos (RPG — SOLO VENTA)
     { id: 'piel_jabali', name: 'Piel de Jabalí', iconKey: 'piel_jabali', category: 'monster', rarity: 'common', basePrice: 22, volatility: 0.18, tier: 1, buyable: false, source: 'Caza', desc: 'Cuero grueso para armaduras y bolsas.' },
     { id: 'colmillo_jabali', name: 'Colmillo Afilado', iconKey: 'colmillo_jabali', category: 'monster', rarity: 'uncommon', basePrice: 34, volatility: 0.20, tier: 1, buyable: false, source: 'Caza', desc: 'Trofeo feroz usado en amuletos de fuerza.' },
@@ -62,11 +68,11 @@ export const ITEMS_DATA = {
 
     // Consumibles RPG
     { id: 'pan_dorado', name: 'Pan de Miel', iconKey: 'pan_dorado', category: 'consumable', rarity: 'common', basePrice: 24, volatility: 0.10, tier: 1, buyable: true, source: 'Puerto / Cocina', healHp: 28, healEnergy: 48, desc: 'Restaura +28 HP y +48 Energía.' },
-    { id: 'pocion_ambrosia', name: 'Poción de Ambrosía', iconKey: 'pocion_ambrosia', category: 'consumable', rarity: 'uncommon', basePrice: 32, volatility: 0.10, tier: 1, buyable: false, source: 'Alquimia', healHp: 60, healEnergy: 15, desc: 'Restaura +60 HP y +15 Energía al instante.' },
-    { id: 'elixir_vigor', name: 'Elíxir de Hermes', iconKey: 'elixir_vigor', category: 'consumable', rarity: 'rare', basePrice: 62, volatility: 0.12, tier: 2, buyable: false, source: 'Alquimia', healHp: 80, healEnergy: 80, desc: 'Restaura +80 HP y +80 Energía.' },
+    { id: 'pocion_ambrosia', name: 'Poción de Ambrosía', iconKey: 'pocion_ambrosia', category: 'consumable', rarity: 'uncommon', basePrice: 32, volatility: 0.10, tier: 1, buyable: true, source: 'Mercader / Alquimia', healHp: 60, healEnergy: 15, desc: 'Restaura +60 HP y +15 Energía al instante.' },
+    { id: 'elixir_vigor', name: 'Elíxir de Hermes', iconKey: 'elixir_vigor', category: 'consumable', rarity: 'rare', basePrice: 62, volatility: 0.12, tier: 2, buyable: true, source: 'Mercader / Alquimia', healHp: 80, healEnergy: 80, desc: 'Restaura +80 HP y +80 Energía.' },
     { id: 'nectar_olimpo', name: 'Néctar del Olimpo', iconKey: 'nectar_olimpo', category: 'consumable', rarity: 'epic', basePrice: 120, volatility: 0.15, tier: 3, buyable: false, source: 'Alquimia', healHp: 160, healEnergy: 120, desc: 'Bebida dorada divina que sana casi toda la vida.' },
 
-    // Edificios y Estaciones Colocables (van a Inventario > Edificios)
+    // Edificios y Estaciones Colocables (van a Inventario)
     { id: 'kit_workbench', name: 'Mesa de Crafteo', iconKey: 'workbench', category: 'building', buildingId: 'workbench', rarity: 'common', basePrice: 40, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Refugio para experimentar combinaciones y descubrir recetas.' },
     { id: 'kit_build_table', name: 'Mesa de Construcción', iconKey: 'build_temple', category: 'building', buildingId: 'build_table', rarity: 'common', basePrice: 55, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Refugio para fabricar planos de estaciones y edificios únicos.' },
     { id: 'kit_furnace', name: 'Horno de Fundición', iconKey: 'furnace', category: 'building', buildingId: 'furnace', rarity: 'uncommon', basePrice: 65, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócalo en tu Isla Refugio para fundir minerales y crear aleaciones.' },
@@ -89,7 +95,10 @@ export const ITEMS_DATA = {
       rarity: 'common',
       atk: 0,
       crit: 0.03,
+      attackSpeed: 1.15,
       tier: 0,
+      gridSize: [1, 2],
+      buyable: false,
       bladeColor: null,
       desc: 'Sin arma equipada. Golpea enemigos Nv.1 por 1 de daño y recolecta Tier 1 (5 daño).'
     },
@@ -98,11 +107,16 @@ export const ITEMS_DATA = {
       name: 'Gladius de Bronce',
       iconKey: 'espada_bronce',
       rarity: 'common',
-      atk: 8,
+      atk: 9,
       crit: 0.08,
+      attackSpeed: 1.42,
       tier: 1,
+      gridSize: [1, 3],
+      weaponShape: 'sword',
+      buyable: false,
+      sellPrice: 45,
       bladeColor: '#d49a4a',
-      desc: 'Espada corta de mercader viajero.'
+      desc: 'Espada corta de bronce forjada con piezas de combate. Nunca se vende en tiendas.'
     },
     gl_mace: {
       id: 'gl_mace',
@@ -110,34 +124,49 @@ export const ITEMS_DATA = {
       name: 'Maza Guardia de la Llanura',
       iconKey: 'gl_mace',
       modelKey: 'gl_mace',
-      rarity: 'common',
+      rarity: 'uncommon',
       atk: 15,
       crit: 0.10,
+      attackSpeed: 1.25,
       tier: 1,
+      gridSize: [2, 3],
+      weaponShape: 'mace',
+      buyable: false,
+      sellPrice: 75,
       bladeColor: '#b98345',
-      desc: 'Maza de guerra con cabeza de bronce remachado (Set Guardia de la Llanura). Cae de monstruos o se forja.'
+      desc: 'Maza de guerra con cabeza de bronce remachado (Set Guardia de la Llanura). Cae de enemigos o se forja.'
     },
     lanza_hierro: {
       id: 'lanza_hierro',
       name: 'Lanza Hoplita de Hierro',
       iconKey: 'lanza_hierro',
-      rarity: 'uncommon',
-      atk: 18,
+      rarity: 'rare',
+      atk: 19,
       crit: 0.14,
+      attackSpeed: 1.32,
       tier: 2,
+      gridSize: [1, 4],
+      weaponShape: 'spear',
+      buyable: false,
+      sellPrice: 135,
       bladeColor: '#cbd5e1',
-      desc: 'Forjada con hierro templado; gran alcance y golpe firme.'
+      desc: 'Forjada con Asta Hoplita y hierro templado; gran alcance y golpe firme.'
     },
     hoja_acero: {
       id: 'hoja_acero',
       name: 'Kopis de Acero Espartano',
       iconKey: 'hoja_acero',
-      rarity: 'rare',
+      rarity: 'epic',
       atk: 31,
       crit: 0.21,
+      attackSpeed: 1.46,
       tier: 3,
+      gridSize: [1, 3],
+      weaponShape: 'sword',
+      buyable: false,
+      sellPrice: 280,
       bladeColor: '#e8eef5',
-      desc: 'Hoja curva de guerra capaz de partir escudos enemigos.'
+      desc: 'Hoja curva de guerra forjada con Empuñadura Espartana. Parte escudos enemigos.'
     },
     filo_oricalco: {
       id: 'filo_oricalco',
@@ -146,13 +175,33 @@ export const ITEMS_DATA = {
       rarity: 'mythic',
       atk: 52,
       crit: 0.30,
+      attackSpeed: 1.55,
       tier: 4,
+      gridSize: [2, 3],
+      weaponShape: 'sword',
+      buyable: false,
+      sellPrice: 540,
       bladeColor: '#67e8f9',
-      desc: 'Arma legendaria bañada en fuego volcánico y cristal mítico.'
+      desc: 'Arma legendaria forjada con Núcleo Titánico y oricalco puro.'
     }
   },
 
   armors: {
+    none: {
+      id: 'none',
+      name: 'Sin Pechera',
+      iconKey: 'tunica_viajero',
+      rarity: 'common',
+      def: 0,
+      bonusHp: 0,
+      tier: 0,
+      gridSize: [2, 3],
+      armorZone: 'torso',
+      buyable: false,
+      cloakColor: '#5c3b28',
+      tunicColor: '#4a4339',
+      desc: 'Torso sin armadura.'
+    },
     tunica_viajero: {
       id: 'tunica_viajero',
       name: 'Túnica del Mercader',
@@ -161,9 +210,16 @@ export const ITEMS_DATA = {
       def: 3,
       bonusHp: 0,
       tier: 1,
-      cloakColor: '#9e2a2b',
-      tunicColor: '#2c5d78',
-      desc: 'Prenda ligera para rutas costeras.'
+      gridSize: [2, 3],
+      armorZone: 'torso',
+      buyable: true,
+      priceGold: 48,
+      sellPrice: 20,
+      cloakColor: '#8c2d26',
+      tunicColor: '#36586e',
+      visualMat: { primary: 0x36586e, trim: 0x8c6334, cloak: 0x8c2d26, metalness: 0.14, roughness: 0.82 },
+      resist: { pierce: 3 },
+      desc: 'Túnica reforzada de cuero ligero y lino para rutas costeras.'
     },
     gl_chest: {
       id: 'gl_chest',
@@ -171,12 +227,18 @@ export const ITEMS_DATA = {
       name: 'Coraza Guardia de la Llanura',
       iconKey: 'gl_chest',
       modelKey: 'gl_chest',
-      rarity: 'common',
-      def: 7,
+      rarity: 'uncommon',
+      def: 8,
       bonusHp: 25,
       tier: 1,
+      gridSize: [2, 3],
+      armorZone: 'torso',
+      buyable: false,
+      priceGold: 135,
+      sellPrice: 62,
       cloakColor: '#6b4226',
       tunicColor: '#8f6336',
+      resist: { pierce: 6, fire: 4 },
       desc: 'Pechera de cuero curtido marrón oscuro reforzado con hierro opaco remachado (Set Guardia de la Llanura).'
     },
     coraza_cuero: {
@@ -184,36 +246,57 @@ export const ITEMS_DATA = {
       name: 'Coraza de Piel y Bronce',
       iconKey: 'coraza_cuero',
       rarity: 'uncommon',
-      def: 9,
+      def: 10,
       bonusHp: 40,
       tier: 2,
-      cloakColor: '#b5382a',
+      gridSize: [2, 3],
+      armorZone: 'torso',
+      buyable: true,
+      priceGold: 195,
+      sellPrice: 88,
+      cloakColor: '#8e3226',
       tunicColor: '#7a5228',
-      desc: 'Reforzada con placas de bronce y cuero curtido.'
+      visualMat: { primary: 0x7c4b24, trim: 0xb88635, cloak: 0x8e3226, metalness: 0.42, roughness: 0.56 },
+      resist: { pierce: 8, poison: 6 },
+      desc: 'Reforzada con escamas de bronce envejecido y cuero curtido.'
     },
     armadura_hoplita: {
       id: 'armadura_hoplita',
       name: 'Lórica Hoplita Imperial',
       iconKey: 'armadura_hoplita',
       rarity: 'rare',
-      def: 17,
+      def: 18,
       bonusHp: 90,
       tier: 3,
-      cloakColor: '#c92a2a',
+      gridSize: [2, 3],
+      armorZone: 'torso',
+      buyable: false,
+      priceGold: 420,
+      sellPrice: 190,
+      cloakColor: '#a3231f',
       tunicColor: '#b88635',
-      desc: 'Armadura de bronce bruñido digna de un estratego del Egeo.'
+      visualMat: { primary: 0xb88635, trim: 0x6f5023, cloak: 0xa3231f, metalness: 0.72, roughness: 0.34 },
+      resist: { pierce: 14, fire: 10, cold: 8 },
+      desc: 'Armadura anatómica de bronce bruñido digna de un estratego del Egeo.'
     },
     egida_titan: {
       id: 'egida_titan',
       name: 'Égida de Oricalco',
       iconKey: 'egida_titan',
       rarity: 'mythic',
-      def: 28,
+      def: 29,
       bonusHp: 165,
       tier: 4,
-      cloakColor: '#d97706',
-      tunicColor: '#38bdf8',
-      desc: 'Protección mítica forjada con núcleos titánicos.'
+      gridSize: [2, 3],
+      armorZone: 'torso',
+      buyable: false,
+      priceGold: 980,
+      sellPrice: 440,
+      cloakColor: '#9c5b19',
+      tunicColor: '#4c7c96',
+      visualMat: { primary: 0x5c7f94, trim: 0xd4a448, cloak: 0x8c3a1a, metalness: 0.82, roughness: 0.28 },
+      resist: { pierce: 22, fire: 18, cold: 18, poison: 14 },
+      desc: 'Protección legendaria forjada con placas de acero y oricalco grabado.'
     }
   },
 

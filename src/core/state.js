@@ -6,6 +6,21 @@ import { BUILDINGS_DATA } from '../data/buildings.js';
 import { ENEMIES_DATA } from '../data/enemies.js';
 import { ISLANDS_DATA } from '../data/islands.js';
 import { QUESTS_DATA } from '../data/quests.js';
+import {
+  GRID_COLS,
+  GRID_ROWS,
+  hydrateGridFromLegacy,
+  syncLegacyStateFromGrid,
+  addItemToGrid,
+  removeItemFromGrid,
+  addGearToGrid,
+  removeGridEntryByUid,
+  moveOrSwapInGrid,
+  equipFromGrid,
+  unequipToGrid,
+  autoSortGrid,
+  getGridCellsUsed
+} from '../systems/inventoryGrid.js';
 
 export const GameData = {
   items: ITEMS_DATA.items,
@@ -170,6 +185,8 @@ export function createInitialState() {
       semilla_trigo: 2,
       pocion_ambrosia: 2
     },
+    bagGrid: [],
+    buyback: [],
     tools: {
       axe: 0,
       pickaxe: 0,
@@ -206,6 +223,7 @@ export function createInitialState() {
     soundEnabled: true
   };
   ensureStarterBaseStations(initial);
+  hydrateGridFromLegacy(initial, GameData);
   return initial;
 }
 
@@ -254,6 +272,8 @@ function hydrateState(parsed) {
     discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
     ship: { ...base.ship, ...(parsed.ship || {}) },
     inventory: { ...(parsed.inventory || base.inventory) },
+    bagGrid: Array.isArray(parsed.bagGrid) ? parsed.bagGrid.map((e) => ({ ...e })) : [],
+    buyback: Array.isArray(parsed.buyback) ? parsed.buyback.slice(0, 12).map((b) => ({ ...b })) : [],
     farms: { ...(parsed.farms || {}) },
     constructions: { ...(parsed.constructions || {}) },
     chests: { ...(parsed.chests || {}) },
@@ -284,7 +304,7 @@ function hydrateState(parsed) {
   if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
     merged.equipment.activeHand = 'none';
   }
-  if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'tunica_viajero';
+  if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'none';
   if (!GameData.helmets[merged.equipment.helmet]) merged.equipment.helmet = 'none';
   if (!GameData.gauntlets[merged.equipment.gauntlets]) merged.equipment.gauntlets = 'none';
   if (!GameData.legs[merged.equipment.legs]) merged.equipment.legs = 'none';
@@ -292,6 +312,8 @@ function hydrateState(parsed) {
   if (!GameData.shields[merged.equipment.shield]) merged.equipment.shield = 'none';
   if (!GameData.amulets[merged.equipment.amulet]) merged.equipment.amulet = 'none';
   if (!GameData.islandMap[merged.currentIslandId]) merged.currentIslandId = 'isla_verde';
+
+  hydrateGridFromLegacy(merged, GameData);
   return merged;
 }
 
@@ -350,7 +372,7 @@ export function getGearUpgradeLevel(kind, id) {
 
 export function getPlayerStats() {
   const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.none;
-  const armor = GameData.armors[state.equipment.armor] || GameData.armors.tunica_viajero;
+  const armor = GameData.armors[state.equipment.armor] || GameData.armors.none;
   const helmet = GameData.helmets[state.equipment.helmet] || GameData.helmets.none;
   const gauntlets = GameData.gauntlets[state.equipment.gauntlets] || GameData.gauntlets.none;
   const legs = GameData.legs[state.equipment.legs] || GameData.legs.none;
@@ -362,14 +384,14 @@ export function getPlayerStats() {
     weapon && weapon.id !== 'none' && state.equipment.activeHand === 'weapon'
   );
   const weaponUpgradeLv = weapon.id === 'none' ? 1 : getGearUpgradeLevel('weapon', weapon.id);
-  const armorUpgradeLv = getGearUpgradeLevel('armor', armor.id);
+  const armorUpgradeLv = armor.id === 'none' ? 1 : getGearUpgradeLevel('armor', armor.id);
   const weaponRefinePlus = weapon.id === 'none' ? 0 : Math.max(0, weaponUpgradeLv - 1);
   const weaponGemId = weapon.id === 'none' ? null : (state.weaponGems?.[weapon.id] || null);
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
 
-  // Contar piezas equipadas por set (6 piezas de armadura: casco, coraza, guanteletes, piernas, botas, escudo)
+  // Contar piezas equipadas por set (6 piezas de armadura: casco, coraza, guantes, piernas, botas, escudo)
   const setCounts = {};
   const armorPieces = [helmet, armor, gauntlets, legs, boots, shield];
   for (const pc of armorPieces) {
@@ -388,6 +410,39 @@ export function getPlayerStats() {
       wearResistPct += defSet.wearResistPct || 0;
     }
   }
+
+  // Armadura localizada por zona (Cabeza 20%, Torso 40%, Brazos 20%, Piernas 20%)
+  const headArmor = helmet.def || 0;
+  const torsoArmor = (armor.def || 0) + (armor.id !== 'none' ? (armorUpgradeLv - 1) * 3 : 0);
+  const armsArmor = (gauntlets.def || 0) + Math.floor((shield.def || 0) * 0.5);
+  const legsArmor = (legs.def || 0) + (boots.def || 0);
+  const armorZones = {
+    head: headArmor,
+    torso: torsoArmor,
+    arms: armsArmor,
+    legs: legsArmor
+  };
+
+  // Resistencias agregadas desde todas las piezas equipadas
+  const resistances = {
+    fire: 0,
+    cold: 0,
+    poison: 0,
+    pierce: 0,
+    wear: wearResistPct
+  };
+  for (const pc of [...armorPieces, amulet]) {
+    if (!pc?.resist) continue;
+    resistances.fire += pc.resist.fire || 0;
+    resistances.cold += pc.resist.cold || 0;
+    resistances.poison += pc.resist.poison || 0;
+    resistances.pierce += pc.resist.pierce || 0;
+  }
+  resistances.fire = Math.min(80, resistances.fire);
+  resistances.cold = Math.min(80, resistances.cold);
+  resistances.poison = Math.min(80, resistances.poison);
+  resistances.pierce = Math.min(80, resistances.pierce);
+  resistances.wear = Math.min(80, resistances.wear);
 
   const extraArmorHp =
     (helmet.bonusHp || 0) +
@@ -408,7 +463,7 @@ export function getPlayerStats() {
     (vit - 1) * 18 +
     (armor.bonusHp || 0) +
     extraArmorHp +
-    (armorUpgradeLv - 1) * 18 +
+    (armor.id !== 'none' ? (armorUpgradeLv - 1) * 18 : 0) +
     (amulet.bonusHp || 0) +
     (weaponGem?.hp || 0) +
     refugeBonuses.bonusHp;
@@ -429,16 +484,19 @@ export function getPlayerStats() {
       (amulet.atk || 0)
     : 1;
 
-  const def =
+  const baseDef =
     CONFIG.PLAYER.BASE_DEF +
     Math.floor((state.level - 1) * 0.8) +
     (vit - 1) * 2 +
-    (armor.def || 0) +
-    extraArmorDef +
     setBonusDef +
-    (armorUpgradeLv - 1) * 3 +
     (weaponGem?.def || 0) +
     (amulet.def || 0);
+
+  const def =
+    baseDef +
+    (armor.def || 0) +
+    extraArmorDef +
+    (armor.id !== 'none' ? (armorUpgradeLv - 1) * 3 : 0);
 
   const critChance = hasWeaponEquipped
     ? Math.min(
@@ -446,6 +504,12 @@ export function getPlayerStats() {
         (weapon.crit || 0.08) + weaponRefinePlus * 0.02 + (weaponGem?.crit || 0) + (str - 1) * 0.015
       )
     : 0;
+
+  const attackSpeed = Number(
+    ((weapon.attackSpeed || 1.2) * (1 + Math.min(0.35, (trade - 1) * 0.015))).toFixed(2)
+  );
+  const dps = Math.round(atk * attackSpeed * (1 + critChance * 0.65));
+
   const tradeBonus =
     1 +
     (trade - 1) * 0.04 +
@@ -465,7 +529,12 @@ export function getPlayerStats() {
     maxHp,
     maxEnergy,
     atk,
+    dps,
+    attackSpeed,
     def,
+    baseDef,
+    armorZones,
+    resistances,
     blockPct: shield.blockPct || 0,
     wearResistPct,
     activeSets,
@@ -491,19 +560,20 @@ export function getPlayerStats() {
   };
 }
 
+export function getGridUsedCells() {
+  return getGridCellsUsed(state.bagGrid);
+}
+
+export function getGridTotalCells() {
+  return GRID_COLS * GRID_ROWS;
+}
+
 export function getCargoUsed() {
-  return Object.values(state.inventory).reduce((sum, qty) => sum + (qty > 0 ? qty : 0), 0);
+  return getGridUsedCells();
 }
 
 export function getMaxCargo() {
-  const hullTier = GameData.shipUpgrades.hull?.[state.ship.hull - 1];
-  const baseCargo = hullTier ? hullTier.cargo : 30;
-  let warehouseBonus = 0;
-  for (const c of getAllConstructions()) {
-    const def = GameData.buildingMap[c.type];
-    if (def?.cargoBonus) warehouseBonus += def.cargoBonus * (c.level || 1);
-  }
-  return baseCargo + warehouseBonus;
+  return getGridTotalCells();
 }
 
 export function hasMaterials(reqs = []) {
@@ -522,19 +592,64 @@ export function consumeMaterials(reqs = []) {
 }
 
 export function addItem(itemId, qty = 1) {
-  const free = getMaxCargo() - getCargoUsed();
-  const toAdd = Math.min(qty, free);
-  if (toAdd <= 0) return 0;
-  state.inventory[itemId] = (state.inventory[itemId] || 0) + toAdd;
-  return toAdd;
+  return addItemToGrid(state, GameData, itemId, qty);
 }
 
 export function removeItem(itemId, qty = 1) {
-  const have = state.inventory[itemId] || 0;
-  if (have < qty) return false;
-  state.inventory[itemId] = have - qty;
-  if (state.inventory[itemId] <= 0) delete state.inventory[itemId];
-  return true;
+  return removeItemFromGrid(state, GameData, itemId, qty);
+}
+
+export function addGearToBag(slot, gearId, preferredPos = null) {
+  return addGearToGrid(state, GameData, slot, gearId, preferredPos);
+}
+
+export function removeGridEntry(uid) {
+  return removeGridEntryByUid(state, GameData, uid);
+}
+
+export function moveGridEntry(uid, x, y) {
+  return moveOrSwapInGrid(state, GameData, uid, x, y);
+}
+
+export function equipGridEntry(uid, forcedSlot = null) {
+  const res = equipFromGrid(state, GameData, uid, forcedSlot);
+  if (res.ok) {
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, state.hp);
+  }
+  return res;
+}
+
+export function unequipSlotToGrid(slot, targetX = null, targetY = null) {
+  const res = unequipToGrid(state, GameData, slot, targetX, targetY);
+  if (res.ok) {
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, state.hp);
+  }
+  return res;
+}
+
+export function sortBagGrid() {
+  return autoSortGrid(state, GameData);
+}
+
+export function syncGridState() {
+  syncLegacyStateFromGrid(state, GameData);
+}
+
+export function pushBuyback(entry) {
+  if (!Array.isArray(state.buyback)) state.buyback = [];
+  state.buyback.unshift({
+    ...entry,
+    soldAt: Date.now()
+  });
+  if (state.buyback.length > 12) state.buyback.length = 12;
+}
+
+export function popBuyback(index) {
+  if (!Array.isArray(state.buyback)) return null;
+  if (index < 0 || index >= state.buyback.length) return null;
+  return state.buyback.splice(index, 1)[0];
 }
 
 export function recordGathered(itemId, qty) {
