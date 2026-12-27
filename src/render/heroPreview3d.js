@@ -37,8 +37,8 @@ class HeroPreview3D {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 0.68, 1, 400);
-    this.camera.position.set(0, 36, 118);
-    this.camera.lookAt(0, 31, 0);
+    this.camera.position.set(0, 35, 132);
+    this.camera.lookAt(0, 30, 0);
 
     const hemi = new THREE.HemisphereLight(0xfff5e0, 0x3b2f26, 1.35);
     const key = new THREE.DirectionalLight(0xffebc2, 2.2);

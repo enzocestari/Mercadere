@@ -322,9 +322,12 @@ class ModelLoaderManager {
 
       handSocket = new THREE.Group();
       handSocket.name = 'RightHandSocket';
-      handSocket.scale.setScalar(invScale * 1.15);
-      handSocket.position.set(0, 2.4 * invScale, 1.2 * invScale);
-      handSocket.rotation.set(Math.PI * 0.52, 0.18, -0.05);
+      handSocket.scale.setScalar(invScale * 1.12);
+      handSocket.position.set(1.2 * invScale, 2.2 * invScale, -0.6 * invScale);
+      // En Mixamo RightHand (Idle_9): +Y=abajo, +Z=hacia cadera izquierda, +X=hacia ADELANTE.
+      // Rotar en Z = -0.40*PI apunta el eje +Y del arma hacia ADELANTE y levemente hacia abajo,
+      // y rot.x = -0.22 la abre levemente hacia afuera (lejos de la pierna derecha).
+      handSocket.rotation.set(-0.22, Math.PI * 0.5, -Math.PI * 0.40);
       rightHandBone.add(handSocket);
     }
 
@@ -416,7 +419,7 @@ class ModelLoaderManager {
         { bone: 'LeftLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [-0.46, 0.44, 0.48] }
       ],
       shield: [
-        { bone: 'LeftForeArm', pos: [-0.08, 0.16, 0.08], rot: [0.06, -0.55, 0], scale: [0.70, 0.70, 0.70] }
+        { bone: 'LeftForeArm', pos: [-0.09, 0.14, 0.07], rot: [0.04, -0.25, -0.10], scale: [0.68, 0.68, 0.68] }
       ]
     };
 
