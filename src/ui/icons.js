@@ -560,7 +560,20 @@ export function ensureIconDefs() {
   defsMounted = true;
 }
 
+const IMAGE_ICONS = {
+  gl_helmet: './assets/icons/sets/guardia_llanura/helmet.png',
+  gl_chest: './assets/icons/sets/guardia_llanura/chestplate.png',
+  gl_gauntlets: './assets/icons/sets/guardia_llanura/gauntlet.png',
+  gl_legs: './assets/icons/sets/guardia_llanura/leg_armor.png',
+  gl_boots: './assets/icons/sets/guardia_llanura/boot.png',
+  gl_mace: './assets/icons/sets/guardia_llanura/mace.png',
+  gl_shield: './assets/icons/sets/guardia_llanura/shield.png'
+};
+
 export function iconHTML(iconKey, size = 24, className = '') {
+  if (IMAGE_ICONS[iconKey]) {
+    return `<img class="game-icon ${className}" src="${IMAGE_ICONS[iconKey]}" width="${size}" height="${size}" alt="" style="width:${size}px;height:${size}px;object-fit:contain;display:inline-block;vertical-align:middle;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.65))" />`;
+  }
   ensureIconDefs();
   const body = ICONS[iconKey] || ICONS.gold_coin;
   return `<svg class="game-icon ${className}" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;

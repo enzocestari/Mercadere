@@ -16,6 +16,43 @@ export const MODEL_MANIFEST = {
     rotY: 0
   },
 
+  // Set 1: Guardia de la Llanura (7 piezas 3D GLB optimizadas)
+  gl_helmet: {
+    url: './assets/models/sets/guardia_llanura/helmet.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  gl_chest: {
+    url: './assets/models/sets/guardia_llanura/chestplate.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  gl_gauntlets: {
+    url: './assets/models/sets/guardia_llanura/gauntlet.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  gl_legs: {
+    url: './assets/models/sets/guardia_llanura/leg_armor.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  gl_boots: {
+    url: './assets/models/sets/guardia_llanura/boot.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  gl_shield: {
+    url: './assets/models/sets/guardia_llanura/shield.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  gl_mace: {
+    url: './assets/models/sets/guardia_llanura/mace.glb',
+    enabled: true,
+    isAttachment: true
+  },
+
   // Enemigos (Rigged + Animaciones)
   wild_boar: {
     url: './assets/models/wild_boar.glb',
@@ -249,25 +286,22 @@ class ModelLoaderManager {
     const wrapper = new THREE.Group();
     wrapper.add(clone);
 
-    // Socket en mano derecha (mixamorig:RightHand) normalizado a unidades de mundo
-    let rightHandBone = null;
+    // Mapa rápido de huesos Mixamo del esqueleto
+    const boneByName = new Map();
     clone.traverse((child) => {
-      if (!rightHandBone && child.isBone && /mixamorig:?RightHand$|^RightHand$/i.test(child.name)) {
-        rightHandBone = child;
+      if (child.isBone && child.name) {
+        boneByName.set(child.name, child);
+        boneByName.set(child.name.replace(/^mixamorig:/i, ''), child);
       }
     });
-    if (!rightHandBone) {
-      clone.traverse((child) => {
-        if (
-          !rightHandBone &&
-          child.isBone &&
-          /right.*hand/i.test(child.name) &&
-          !/thumb|index|middle|ring|pinky|finger|end/i.test(child.name)
-        ) {
-          rightHandBone = child;
-        }
-      });
-    }
+    const findBone = (...names) => {
+      for (const n of names) {
+        if (boneByName.has(n)) return boneByName.get(n);
+      }
+      return null;
+    };
+
+    const rightHandBone = findBone('mixamorig:RightHand', 'RightHand');
 
     let handSocket = null;
     let currentHeldSig = '';
@@ -280,22 +314,65 @@ class ModelLoaderManager {
 
       handSocket = new THREE.Group();
       handSocket.name = 'RightHandSocket';
-      // Escala generosa (1.22x) y orientación clara en agarre Mixamo al caminar y en Right_Hand_Sword_Slash
       handSocket.scale.setScalar(invScale * 1.22);
       handSocket.position.set(0, 2.2 * invScale, 0.8 * invScale);
       handSocket.rotation.set(Math.PI * 0.48, 0.15, -0.18);
       rightHandBone.add(handSocket);
     }
 
-    const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null, refinePlus = 0, gemColorHex = null) => {
+    // Helper para clonar un GLB de pieza de armadura/arma (altura normalizada 1.0)
+    const buildAttachmentGLB = (modelKey, refinePlus = 0, gemColorHex = null) => {
+      const attEntry = this.cache.get(modelKey);
+      if (!attEntry) return null;
+      const attClone = attEntry.gltf.scene.clone(true);
+      const refineColors = [0, 0xd97706, 0xf59e0b, 0xfacc15, 0x38bdf8, 0xa855f7];
+      const refineIntensity = [0, 0.22, 0.42, 0.65, 0.88, 1.1];
+      const rIdx = Math.max(0, Math.min(5, refinePlus | 0));
+      attClone.traverse((ch) => {
+        if (ch.isMesh) {
+          ch.castShadow = true;
+          ch.receiveShadow = true;
+          if (ch.material && (rIdx > 0 || gemColorHex)) {
+            const cloneMat = (m) => {
+              const mc = m.clone();
+              if (mc.emissive && rIdx > 0) {
+                mc.emissive.setHex(refineColors[rIdx]);
+                mc.emissiveIntensity = refineIntensity[rIdx];
+              }
+              return mc;
+            };
+            ch.material = Array.isArray(ch.material) ? ch.material.map(cloneMat) : cloneMat(ch.material);
+          }
+        }
+      });
+      return attClone;
+    };
+
+    const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null, refinePlus = 0, gemColorHex = null, modelKey = null) => {
       if (!handSocket) return;
-      const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}|${refinePlus}|${gemColorHex || ''}` : '';
+      const readyKey = modelKey && this.cache.has(modelKey) ? modelKey : '';
+      const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}|${refinePlus}|${gemColorHex || ''}|${readyKey}` : '';
       if (sig === currentHeldSig) return;
       currentHeldSig = sig;
       while (handSocket.children.length > 0) {
         handSocket.remove(handSocket.children[0]);
       }
-      if (!kind || typeof meshBuilder !== 'function') {
+      if (!kind) {
+        handSocket.visible = false;
+        return;
+      }
+      if (readyKey) {
+        const glbMesh = buildAttachmentGLB(readyKey, refinePlus, gemColorHex);
+        if (glbMesh) {
+          // GLB tiene altura ~1.0 en [-0.5, +0.5]; en handSocket (unidades mundo), 28 unidades ≈ 82cm bien visibles
+          glbMesh.scale.setScalar(29);
+          glbMesh.position.set(0, 10.5, 0);
+          handSocket.add(glbMesh);
+          handSocket.visible = true;
+          return;
+        }
+      }
+      if (typeof meshBuilder !== 'function') {
         handSocket.visible = false;
         return;
       }
@@ -305,6 +382,75 @@ class ModelLoaderManager {
         handSocket.visible = true;
       } else {
         handSocket.visible = false;
+      }
+    };
+
+    // Sockets 3D de armadura en los huesos Mixamo (espacio local = metros del héroe 1.80m)
+    const ARMOR_MOUNT_SPECS = {
+      helmet: [
+        { bone: 'mixamorig:Head', pos: [0, 0.11, 0.015], rot: [0, 0, 0], scale: [0.32, 0.31, 0.32] }
+      ],
+      chest: [
+        { bone: 'mixamorig:Spine1', pos: [0, 0.09, 0.01], rot: [0, 0, 0], scale: [0.68, 0.62, 0.68] }
+      ],
+      gauntlets: [
+        { bone: 'mixamorig:RightForeArm', pos: [0, 0.14, 0], rot: [0, 0, 0], scale: [0.30, 0.31, 0.30] },
+        { bone: 'mixamorig:LeftForeArm', pos: [0, 0.14, 0], rot: [0, 0, 0], scale: [-0.30, 0.31, 0.30] }
+      ],
+      legs: [
+        { bone: 'mixamorig:RightUpLeg', pos: [0, 0.22, 0.01], rot: [0, 0, Math.PI], scale: [0.34, 0.42, 0.34] },
+        { bone: 'mixamorig:LeftUpLeg', pos: [0, 0.22, 0.01], rot: [0, 0, Math.PI], scale: [-0.34, 0.42, 0.34] }
+      ],
+      boots: [
+        { bone: 'mixamorig:RightLeg', pos: [0, 0.24, 0.02], rot: [0, 0, Math.PI], scale: [0.33, 0.38, 0.33] },
+        { bone: 'mixamorig:LeftLeg', pos: [0, 0.24, 0.02], rot: [0, 0, Math.PI], scale: [-0.33, 0.38, 0.33] }
+      ],
+      shield: [
+        { bone: 'mixamorig:LeftForeArm', pos: [0.09, 0.17, 0.05], rot: [0.18, Math.PI * 0.48, 0], scale: [0.64, 0.64, 0.64] }
+      ]
+    };
+
+    const armorSlotsMounted = new Map(); // slot -> { sig, nodes: [] }
+    const setArmorPieces = (pieceMap = {}) => {
+      for (const [slot, specs] of Object.entries(ARMOR_MOUNT_SPECS)) {
+        const modelKey = pieceMap[slot] || null;
+        const readyKey = modelKey && this.cache.has(modelKey) ? modelKey : '';
+        const prev = armorSlotsMounted.get(slot);
+        if (prev && prev.sig === readyKey) continue;
+
+        if (prev) {
+          for (const n of prev.nodes) {
+            if (n.parent) n.parent.remove(n);
+          }
+        }
+        const mountedNodes = [];
+        if (readyKey) {
+          for (const sp of specs) {
+            const bone = findBone(sp.bone, sp.bone.replace(/^mixamorig:/i, ''));
+            if (!bone) continue;
+            const piece = buildAttachmentGLB(readyKey, 0, null);
+            if (!piece) continue;
+            piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+            piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
+            piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
+            // Si el eje X está espejado (-scale), usar DoubleSide para evitar normales invertidas
+            if (sp.scale[0] < 0) {
+              piece.traverse((ch) => {
+                if (ch.isMesh && ch.material) {
+                  const fixSide = (m) => {
+                    const mc = m.clone();
+                    mc.side = THREE.DoubleSide;
+                    return mc;
+                  };
+                  ch.material = Array.isArray(ch.material) ? ch.material.map(fixSide) : fixSide(ch.material);
+                }
+              });
+            }
+            bone.add(piece);
+            mountedNodes.push(piece);
+          }
+        }
+        armorSlotsMounted.set(slot, { sig: readyKey, nodes: mountedNodes });
       }
     };
 
@@ -377,6 +523,7 @@ class ModelLoaderManager {
       mixer,
       setAnimation,
       setHeldItem,
+      setArmorPieces,
       setTint,
       setRefineGlow,
       update(dt) {

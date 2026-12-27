@@ -1,5 +1,6 @@
 import { CONFIG } from '../config/constants.js';
 import { ITEMS_DATA } from '../data/items.js';
+import { ARMOR_SETS_CATALOG, EXTRA_GEAR_SLOTS } from '../data/armorSets.js';
 import { RECIPES_DATA } from '../data/recipes.js';
 import { BUILDINGS_DATA } from '../data/buildings.js';
 import { ENEMIES_DATA } from '../data/enemies.js';
@@ -11,6 +12,12 @@ export const GameData = {
   itemMap: Object.fromEntries(ITEMS_DATA.items.map((i) => [i.id, i])),
   weapons: ITEMS_DATA.weapons,
   armors: ITEMS_DATA.armors,
+  helmets: EXTRA_GEAR_SLOTS.helmets,
+  gauntlets: EXTRA_GEAR_SLOTS.gauntlets,
+  legs: EXTRA_GEAR_SLOTS.legs,
+  boots: EXTRA_GEAR_SLOTS.boots,
+  shields: EXTRA_GEAR_SLOTS.shields,
+  armorSets: ARMOR_SETS_CATALOG,
   amulets: ITEMS_DATA.amulets,
   tools: ITEMS_DATA.tools,
   shipUpgrades: ITEMS_DATA.shipUpgrades,
@@ -50,12 +57,22 @@ export function createInitialState() {
     equipment: {
       weapon: 'none',
       armor: 'tunica_viajero',
+      helmet: 'none',
+      gauntlets: 'none',
+      legs: 'none',
+      boots: 'none',
+      shield: 'none',
       amulet: 'none',
       activeHand: 'none'
     },
     weaponGems: {},
     unlockedWeapons: [],
     unlockedArmors: ['tunica_viajero'],
+    unlockedHelmets: [],
+    unlockedGauntlets: [],
+    unlockedLegs: [],
+    unlockedBoots: [],
+    unlockedShields: [],
     unlockedAmulets: ['none'],
     currentIslandId: 'isla_verde',
     visitedIslands: ['isla_verde'],
@@ -118,6 +135,11 @@ function hydrateState(parsed) {
     unlockedArmors: Array.isArray(parsed.unlockedArmors) && parsed.unlockedArmors.length > 0
       ? parsed.unlockedArmors
       : base.unlockedArmors,
+    unlockedHelmets: Array.isArray(parsed.unlockedHelmets) ? parsed.unlockedHelmets : [],
+    unlockedGauntlets: Array.isArray(parsed.unlockedGauntlets) ? parsed.unlockedGauntlets : [],
+    unlockedLegs: Array.isArray(parsed.unlockedLegs) ? parsed.unlockedLegs : [],
+    unlockedBoots: Array.isArray(parsed.unlockedBoots) ? parsed.unlockedBoots : [],
+    unlockedShields: Array.isArray(parsed.unlockedShields) ? parsed.unlockedShields : [],
     unlockedAmulets: Array.isArray(parsed.unlockedAmulets) && parsed.unlockedAmulets.length > 0
       ? parsed.unlockedAmulets
       : base.unlockedAmulets,
@@ -160,6 +182,11 @@ function hydrateState(parsed) {
     merged.equipment.activeHand = 'none';
   }
   if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'tunica_viajero';
+  if (!GameData.helmets[merged.equipment.helmet]) merged.equipment.helmet = 'none';
+  if (!GameData.gauntlets[merged.equipment.gauntlets]) merged.equipment.gauntlets = 'none';
+  if (!GameData.legs[merged.equipment.legs]) merged.equipment.legs = 'none';
+  if (!GameData.boots[merged.equipment.boots]) merged.equipment.boots = 'none';
+  if (!GameData.shields[merged.equipment.shield]) merged.equipment.shield = 'none';
   if (!GameData.amulets[merged.equipment.amulet]) merged.equipment.amulet = 'none';
   if (!GameData.islandMap[merged.currentIslandId]) merged.currentIslandId = 'isla_verde';
   return merged;
@@ -221,7 +248,13 @@ export function getGearUpgradeLevel(kind, id) {
 export function getPlayerStats() {
   const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.none;
   const armor = GameData.armors[state.equipment.armor] || GameData.armors.tunica_viajero;
+  const helmet = GameData.helmets[state.equipment.helmet] || GameData.helmets.none;
+  const gauntlets = GameData.gauntlets[state.equipment.gauntlets] || GameData.gauntlets.none;
+  const legs = GameData.legs[state.equipment.legs] || GameData.legs.none;
+  const boots = GameData.boots[state.equipment.boots] || GameData.boots.none;
+  const shield = GameData.shields[state.equipment.shield] || GameData.shields.none;
   const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
+
   const hasWeaponEquipped = Boolean(
     weapon && weapon.id !== 'none' && state.equipment.activeHand === 'weapon'
   );
@@ -233,11 +266,45 @@ export function getPlayerStats() {
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
 
+  // Contar piezas equipadas por set (6 piezas de armadura: casco, coraza, guanteletes, piernas, botas, escudo)
+  const setCounts = {};
+  const armorPieces = [helmet, armor, gauntlets, legs, boots, shield];
+  for (const pc of armorPieces) {
+    if (pc?.setId) setCounts[pc.setId] = (setCounts[pc.setId] || 0) + 1;
+  }
+  const activeSets = [];
+  let setBonusDef = 0;
+  let wearResistPct = 0;
+  for (const [setId, count] of Object.entries(setCounts)) {
+    const defSet = GameData.armorSets[setId];
+    if (!defSet) continue;
+    const isFull = count >= 6;
+    activeSets.push({ id: setId, name: defSet.name, count, needed: 6, active: isFull, bonusDesc: defSet.bonusDesc });
+    if (isFull) {
+      setBonusDef += defSet.bonusDef || 0;
+      wearResistPct += defSet.wearResistPct || 0;
+    }
+  }
+
+  const extraArmorHp =
+    (helmet.bonusHp || 0) +
+    (gauntlets.bonusHp || 0) +
+    (legs.bonusHp || 0) +
+    (boots.bonusHp || 0) +
+    (shield.bonusHp || 0);
+  const extraArmorDef =
+    (helmet.def || 0) +
+    (gauntlets.def || 0) +
+    (legs.def || 0) +
+    (boots.def || 0) +
+    (shield.def || 0);
+
   const maxHp =
     CONFIG.PLAYER.BASE_HP +
     (state.level - 1) * 14 +
     (vit - 1) * 18 +
     (armor.bonusHp || 0) +
+    extraArmorHp +
     (armorUpgradeLv - 1) * 18 +
     (amulet.bonusHp || 0) +
     (weaponGem?.hp || 0) +
@@ -264,6 +331,8 @@ export function getPlayerStats() {
     Math.floor((state.level - 1) * 0.8) +
     (vit - 1) * 2 +
     (armor.def || 0) +
+    extraArmorDef +
+    setBonusDef +
     (armorUpgradeLv - 1) * 3 +
     (weaponGem?.def || 0) +
     (amulet.def || 0);
@@ -293,12 +362,20 @@ export function getPlayerStats() {
     maxEnergy,
     atk,
     def,
+    blockPct: shield.blockPct || 0,
+    wearResistPct,
+    activeSets,
     critChance,
     tradeBonus,
     speed,
     weapon,
     hasWeaponEquipped,
     armor,
+    helmet,
+    gauntlets,
+    legs,
+    boots,
+    shield,
     amulet,
     weaponUpgradeLv,
     weaponRefinePlus,

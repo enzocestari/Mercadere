@@ -28,6 +28,16 @@ export class CraftingSystem {
     if (recipe.output.type === 'amulet') {
       return (state.unlockedAmulets || []).includes(recipe.output.id);
     }
+    const extraUnlockKey = {
+      helmet: 'unlockedHelmets',
+      gauntlets: 'unlockedGauntlets',
+      legs: 'unlockedLegs',
+      boots: 'unlockedBoots',
+      shield: 'unlockedShields'
+    }[recipe.output.type];
+    if (extraUnlockKey) {
+      return (state[extraUnlockKey] || []).includes(recipe.output.id);
+    }
     if (recipe.output.type === 'tool') {
       return (state.tools?.[recipe.output.id] || 0) >= (recipe.output.level || 1);
     }
@@ -172,6 +182,7 @@ export class CraftingSystem {
       if (!state.unlockedWeapons.includes(r.output.id)) state.unlockedWeapons.push(r.output.id);
       if (!state.gearLevels.weapon[r.output.id]) state.gearLevels.weapon[r.output.id] = 1;
       state.equipment.weapon = r.output.id;
+      state.equipment.activeHand = 'weapon';
       const w = GameData.weapons[r.output.id];
       message = `¡Forjaste y equipaste ${w.name}!`;
     } else if (r.output.type === 'armor') {
@@ -183,6 +194,21 @@ export class CraftingSystem {
       const stats = getPlayerStats();
       state.hp = Math.min(stats.maxHp, state.hp + (a.bonusHp || 0));
       message = `¡Forjaste y equipaste ${a.name}!`;
+    } else if (['helmet', 'gauntlets', 'legs', 'boots', 'shield'].includes(r.output.type)) {
+      const slotMap = {
+        helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets },
+        gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets },
+        legs: { unlock: 'unlockedLegs', dict: GameData.legs },
+        boots: { unlock: 'unlockedBoots', dict: GameData.boots },
+        shield: { unlock: 'unlockedShields', dict: GameData.shields }
+      }[r.output.type];
+      if (!state[slotMap.unlock]) state[slotMap.unlock] = [];
+      if (!state[slotMap.unlock].includes(r.output.id)) state[slotMap.unlock].push(r.output.id);
+      state.equipment[r.output.type] = r.output.id;
+      const piece = slotMap.dict[r.output.id];
+      const stats = getPlayerStats();
+      state.hp = Math.min(stats.maxHp, state.hp + (piece?.bonusHp || 0));
+      message = `¡Forjaste y equipaste ${piece?.name || r.name}!`;
     } else if (r.output.type === 'amulet') {
       if (!state.unlockedAmulets) state.unlockedAmulets = [];
       if (!state.unlockedAmulets.includes(r.output.id)) state.unlockedAmulets.push(r.output.id);
@@ -381,6 +407,25 @@ export class CraftingSystem {
   equipAmulet(amuletId) {
     if (!(state.unlockedAmulets || []).includes(amuletId)) return false;
     state.equipment.amulet = amuletId;
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, state.hp);
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
+  }
+
+  equipSlot(slot, pieceId) {
+    const cfg = {
+      helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets },
+      gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets },
+      legs: { unlock: 'unlockedLegs', dict: GameData.legs },
+      boots: { unlock: 'unlockedBoots', dict: GameData.boots },
+      shield: { unlock: 'unlockedShields', dict: GameData.shields }
+    }[slot];
+    if (!cfg) return false;
+    if (pieceId !== 'none' && !(state[cfg.unlock] || []).includes(pieceId)) return false;
+    state.equipment[slot] = pieceId;
     const stats = getPlayerStats();
     state.hp = Math.min(stats.maxHp, state.hp);
     audio.playCraft();

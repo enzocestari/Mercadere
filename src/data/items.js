@@ -104,6 +104,19 @@ export const ITEMS_DATA = {
       bladeColor: '#d49a4a',
       desc: 'Espada corta de mercader viajero.'
     },
+    gl_mace: {
+      id: 'gl_mace',
+      setId: 'set_guardia_llanura',
+      name: 'Maza Guardia de la Llanura',
+      iconKey: 'gl_mace',
+      modelKey: 'gl_mace',
+      rarity: 'common',
+      atk: 15,
+      crit: 0.10,
+      tier: 1,
+      bladeColor: '#b98345',
+      desc: 'Maza de guerra con cabeza de bronce remachado (Set Guardia de la Llanura). Cae de monstruos o se forja.'
+    },
     lanza_hierro: {
       id: 'lanza_hierro',
       name: 'Lanza Hoplita de Hierro',
@@ -151,6 +164,20 @@ export const ITEMS_DATA = {
       cloakColor: '#9e2a2b',
       tunicColor: '#2c5d78',
       desc: 'Prenda ligera para rutas costeras.'
+    },
+    gl_chest: {
+      id: 'gl_chest',
+      setId: 'set_guardia_llanura',
+      name: 'Coraza Guardia de la Llanura',
+      iconKey: 'gl_chest',
+      modelKey: 'gl_chest',
+      rarity: 'common',
+      def: 7,
+      bonusHp: 25,
+      tier: 1,
+      cloakColor: '#6b4226',
+      tunicColor: '#8f6336',
+      desc: 'Pechera de cuero curtido marrón oscuro reforzado con hierro opaco remachado (Set Guardia de la Llanura).'
     },
     coraza_cuero: {
       id: 'coraza_cuero',

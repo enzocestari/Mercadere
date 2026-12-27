@@ -401,6 +401,92 @@ export const RECIPES_DATA = [
     xp: 170
   },
 
+  // ---- SET 1: GUARDIA DE LA LLANURA (Tier 1 · Colinas de Bruma Roja) ----
+  {
+    id: 'craft_gl_helmet',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Casco Guardia de la Llanura',
+    iconKey: 'gl_helmet',
+    desc: 'Set Guardia de la Llanura (+4 DEF · +15 HP).',
+    inputs: [{ id: 'piedra', qty: 2 }, { id: 'cobre', qty: 2 }, { id: 'piel_jabali', qty: 1 }],
+    output: { type: 'helmet', id: 'gl_helmet' },
+    goldCost: 35,
+    xp: 28
+  },
+  {
+    id: 'craft_gl_chest',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Coraza Guardia de la Llanura',
+    iconKey: 'gl_chest',
+    desc: 'Set Guardia de la Llanura (+7 DEF · +25 HP).',
+    inputs: [{ id: 'cobre', qty: 3 }, { id: 'piel_jabali', qty: 2 }, { id: 'roble', qty: 2 }],
+    output: { type: 'armor', id: 'gl_chest' },
+    goldCost: 60,
+    xp: 40
+  },
+  {
+    id: 'craft_gl_gauntlets',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Guanteletes Guardia de la Llanura',
+    iconKey: 'gl_gauntlets',
+    desc: 'Set Guardia de la Llanura (+3 DEF · +10 HP).',
+    inputs: [{ id: 'cobre', qty: 2 }, { id: 'piel_jabali', qty: 1 }],
+    output: { type: 'gauntlets', id: 'gl_gauntlets' },
+    goldCost: 30,
+    xp: 24
+  },
+  {
+    id: 'craft_gl_legs',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Quijotes Guardia de la Llanura',
+    iconKey: 'gl_legs',
+    desc: 'Set Guardia de la Llanura (+4 DEF · +15 HP).',
+    inputs: [{ id: 'cobre', qty: 2 }, { id: 'piel_jabali', qty: 2 }],
+    output: { type: 'legs', id: 'gl_legs' },
+    goldCost: 40,
+    xp: 30
+  },
+  {
+    id: 'craft_gl_boots',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Botas Guardia de la Llanura',
+    iconKey: 'gl_boots',
+    desc: 'Set Guardia de la Llanura (+2 DEF · +10 HP).',
+    inputs: [{ id: 'piel_jabali', qty: 2 }, { id: 'piedra', qty: 2 }],
+    output: { type: 'boots', id: 'gl_boots' },
+    goldCost: 25,
+    xp: 22
+  },
+  {
+    id: 'craft_gl_shield',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Escudo Guardia de la Llanura',
+    iconKey: 'gl_shield',
+    desc: 'Set Guardia de la Llanura (+3 DEF · +10 HP · +12% Bloqueo).',
+    inputs: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 2 }],
+    output: { type: 'shield', id: 'gl_shield' },
+    goldCost: 45,
+    xp: 32
+  },
+  {
+    id: 'craft_gl_mace',
+    category: 'gear',
+    rarity: 'common',
+    name: 'Maza Guardia de la Llanura',
+    iconKey: 'gl_mace',
+    desc: 'Arma del Set Guardia de la Llanura (+15 ATK · 10% Crít). También cae de monstruos.',
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'cobre', qty: 3 }, { id: 'piedra', qty: 2 }],
+    output: { type: 'weapon', id: 'gl_mace' },
+    goldCost: 55,
+    xp: 38
+  },
+
   // ---- ALQUIMIA Y PROVISIONES ----
   {
     id: 'craft_pan_dorado',

@@ -491,6 +491,16 @@ export class CombatSystem {
       }
     }
 
+    // Drop activo del arma del Set 1: Maza Guardia de la Llanura (Monstruos / Jefes)
+    const maceDropChance = def?.isElite ? 0.65 : 0.22;
+    if (!(state.unlockedWeapons || []).includes('gl_mace') && Math.random() <= maceDropChance) {
+      if (!state.unlockedWeapons) state.unlockedWeapons = [];
+      state.unlockedWeapons.push('gl_mace');
+      if (!state.gearLevels.weapon.gl_mace) state.gearLevels.weapon.gl_mace = 1;
+      dropOffset += 18;
+      world.addFloatingText(en.x, en.y - 52 - dropOffset, '¡Botín: Maza Guardia de la Llanura!', '#f5c85b');
+    }
+
     const leveled = addXP(def.xpReward);
     saveGame();
     bus.emit('state_changed');
@@ -502,7 +512,14 @@ export class CombatSystem {
     if (p.invulnTimer > 0) return;
 
     const stats = getPlayerStats();
-    const dmg = Math.max(1, Math.round(en.atk * mult * (0.88 + Math.random() * 0.24) - stats.def * 0.7));
+    if (stats.blockPct > 0 && Math.random() * 100 < stats.blockPct) {
+      audio.playCraft();
+      world.addFloatingText(p.x, p.y - 48, '¡Bloqueado!', '#93c5fd');
+      p.invulnTimer = 0.28;
+      return;
+    }
+    const resistMult = stats.wearResistPct > 0 ? Math.max(0.5, 1 - stats.wearResistPct / 100) : 1;
+    const dmg = Math.max(1, Math.round((en.atk * mult * (0.88 + Math.random() * 0.24) - stats.def * 0.7) * resistMult));
     state.hp = Math.max(0, state.hp - dmg);
     p.hitFlash = 0.22;
     p.invulnTimer = 0.24;

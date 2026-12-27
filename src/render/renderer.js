@@ -473,6 +473,7 @@ export class GameRenderer {
         let heldKind = null;
         let heldTier = 1;
         let heldColor = null;
+        let heldModelKey = null;
         const activeHand = state.equipment?.activeHand || 'none';
 
         if (activeHand === 'none') {
@@ -485,6 +486,7 @@ export class GameRenderer {
             heldKind = 'sword';
             heldTier = Math.max(1, stats.weapon.tier || 1);
             heldColor = stats.weapon.bladeColor || null;
+            heldModelKey = stats.weapon.modelKey || null;
           }
         } else if ((state.tools[activeHand] || 0) > 0) {
           heldKind = activeHand;
@@ -493,7 +495,19 @@ export class GameRenderer {
 
         const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
         const heldGemHex = heldKind === 'sword' ? (stats.weaponGem?.hex || null) : null;
-        this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex);
+        this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex, heldModelKey);
+      }
+
+      // Piezas de armadura 3D equipadas (casco, coraza, guanteletes, piernas, botas, escudo)
+      if (this.heroRig.setArmorPieces) {
+        this.heroRig.setArmorPieces({
+          helmet: stats.helmet?.modelKey || null,
+          chest: stats.armor?.modelKey || null,
+          gauntlets: stats.gauntlets?.modelKey || null,
+          legs: stats.legs?.modelKey || null,
+          boots: stats.boots?.modelKey || null,
+          shield: stats.shield?.modelKey || null
+        });
       }
 
       if (p.hitFlash > 0) {
