@@ -32,7 +32,7 @@ export function lerpAngle(current, target, t) {
 }
 
 // ============================================================================
-// 1. HÉROE HOPLITA 3D ARTICULADO (con equipo dinámico y aura MU +7/+9)
+// 1. HÉROE HOPLITA 3D ARTICULADO (fallback procedural con aura +7/+9)
 // ============================================================================
 export function createHeroRig3D() {
   const root = new THREE.Group();
@@ -154,7 +154,7 @@ export function createHeroRig3D() {
   armR.add(forearm, weaponGroup);
   upper.add(armR);
 
-  // Aura de suelo MU Online para equipo Tier 4 / +7+
+  // Aura de suelo para equipo Tier 4 / +7+
   const auraMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
@@ -193,12 +193,10 @@ export function createHeroRig3D() {
       root.position.set(p.x, 0, p.y);
       root.rotation.y = rotY;
 
-      // Hit flash en armadura
       const hurt = p.hitFlash > 0;
       armorMat.emissive.setHex(hurt ? 0xff4433 : 0x000000);
       armorMat.emissiveIntensity = hurt ? 0.85 : 0;
 
-      // Ciclo de caminata / respiración
       const stride = p.moving ? Math.sin(p.walkCycle * 11) : 0;
       const bob = p.moving ? Math.abs(stride) * 2.8 : Math.sin(timeSec * 2.8) * 0.8;
       body.position.y = bob;
@@ -207,7 +205,6 @@ export function createHeroRig3D() {
       capePivot.rotation.x = (p.moving ? 0.45 : 0.14) + Math.sin(timeSec * 5 + p.walkCycle * 6) * 0.14;
       plumePivot.rotation.x = Math.sin(timeSec * 4.5 + p.walkCycle * 5) * 0.08;
 
-      // Animación de ataque y torbellino
       if (p.swingTimer > 0) {
         if (p.swingType === 'whirlwind') {
           upper.rotation.y = timeSec * 22;
@@ -288,7 +285,6 @@ function buildEnemyWeaponMesh(weaponSpec, def) {
     blade.position.set(0, 10, 14.5);
     g.add(hilt, guard, blade);
   } else {
-    // spear
     const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 44, 6), woodMat));
     shaft.rotation.x = 0.65;
     shaft.position.set(0, 4, 8);
@@ -335,7 +331,6 @@ export function createEnemyRig3D(type, def, en = null) {
   let coreMat = null;
   const loadout = en?.loadout || null;
 
-  // Aura dorada sutil para Héroes / Élites / Jefes estilo Titan Quest
   let eliteAura = null;
   if (en?.isHeroElite || def?.isBoss) {
     const auraColor = def?.isBoss ? 0xf97316 : 0xf5c85b;
@@ -530,7 +525,6 @@ export function createEnemyRig3D(type, def, en = null) {
 
     body.add(limbL, limbR, torso, vest, pauldron, head, hornL, hornR, armL, armR);
   } else {
-    // wild_boar (cuadrúpedo 3D con colmillos y lomo)
     const bodyMat = makeMat(def.colors.body || 0x63422e, 0.86, 0.04);
     const maneMat = makeMat(def.colors.mane || 0x2b1a12, 0.92, 0.02);
     const tuskMat = stdMat(0xf7eedb, 0.45, 0.05);
@@ -594,7 +588,6 @@ export function createEnemyRig3D(type, def, en = null) {
         eliteAura.rotation.z = timeSec * 1.1;
       }
 
-      // Física de muerte estilo Titan Quest (vuela en parábola hacia atrás y cae)
       if (enInst.dead && enInst.deathAnim > 0) {
         const maxD = enInst.deathMaxAnim || 0.95;
         const lifeRatio = Math.max(0, enInst.deathAnim / maxD);
@@ -607,7 +600,6 @@ export function createEnemyRig3D(type, def, en = null) {
       body.rotation.x = 0;
       body.scale.setScalar(scaleFactor);
 
-      // Carga de ataque
       if (enInst.windupTimer > 0 && enInst.windupDuration > 0) {
         const charge = 1 - enInst.windupTimer / enInst.windupDuration;
         body.scale.set(scaleFactor * (1 - charge * 0.08), scaleFactor * (1 + charge * 0.14), scaleFactor * (1 - charge * 0.08));
@@ -664,14 +656,12 @@ export function createNpcMesh3D(npc) {
   g.add(tunic, cloak, head);
 
   if (npc.role === 'alchemy') {
-    // Capucha / sombrero puntiagudo esmeralda + frasco brillante
     const hat = addShadow(new THREE.Mesh(new THREE.ConeGeometry(8.5, 13, 9), stdMat(0x1f7a58, 0.75, 0.08)));
     hat.position.y = 40;
     const flask = new THREE.Mesh(new THREE.SphereGeometry(3.2, 8, 8), stdMat(0x56c286, 0.25, 0.1, 0x38a169, 0.9));
     flask.position.set(8.5, 20, 4);
     g.add(hat, flask);
   } else if (npc.role === 'craft') {
-    // Delantal de cuero + martillo de herrero
     const apron = addShadow(new THREE.Mesh(new THREE.BoxGeometry(10, 16, 3), stdMat(0x6e3d1d, 0.88, 0.05)));
     apron.position.set(0, 13, 7);
     const handle = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 16, 6), stdMat(0x5c3416, 0.86, 0.04)));
@@ -683,14 +673,12 @@ export function createNpcMesh3D(npc) {
     hair.position.y = 32;
     g.add(apron, handle, headM, hair);
   } else if (npc.role === 'map') {
-    // Sombrero de Capitán naval con borde dorado
     const brim = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 2, 10), stdMat(0x1e293b, 0.7, 0.12)));
     brim.position.y = 36;
     const crown = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(6.2, 7.2, 6, 10), stdMat(0x8b2f3c, 0.72, 0.1)));
     crown.position.y = 39.5;
     g.add(brim, crown);
   } else if (npc.role === 'refuge' || npc.role === 'safety') {
-    // Capucha marinera + remo de madera
     const hood = addShadow(new THREE.Mesh(new THREE.SphereGeometry(7.4, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), stdMat(0x1d6f8a, 0.8, 0.05)));
     hood.position.y = 32.5;
     const oar = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 34, 6), stdMat(0x7c4a21, 0.86, 0.04)));
@@ -700,7 +688,6 @@ export function createNpcMesh3D(npc) {
     blade.position.set(12.5, 33, 2);
     g.add(hood, oar, blade);
   } else if (npc.role === 'quests') {
-    // Corona de laurel dorado + pergamino
     const laurel = new THREE.Mesh(new THREE.TorusGeometry(6.4, 1.1, 6, 14), stdMat(0xf5c85b, 0.35, 0.72));
     laurel.rotation.x = Math.PI / 2;
     laurel.position.y = 35.5;
@@ -709,7 +696,6 @@ export function createNpcMesh3D(npc) {
     scroll.rotation.z = 0.4;
     g.add(laurel, scroll);
   } else {
-    // Mercader del Ágora con turbante/diadema dorada
     const turban = addShadow(new THREE.Mesh(new THREE.TorusGeometry(6.2, 2.4, 8, 12), stdMat(0xd49a2a, 0.55, 0.42)));
     turban.rotation.x = Math.PI / 2;
     turban.position.y = 35.5;
@@ -741,19 +727,15 @@ export function createTownBuildingMesh3D(b) {
     return g;
   }
 
-  // Plataforma escalonada de mármol
   const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(b.w + 14, 8, b.h + 14), stdMat(0xc7bdab, 0.84, 0.06)));
   base.position.y = 4;
-  // Muros de piedra caliza
   const wallH = 44;
   const walls = addShadow(new THREE.Mesh(new THREE.BoxGeometry(b.w - 8, wallH, b.h - 10), stdMat(0xe7dfd0, 0.8, 0.05)));
   walls.position.y = 8 + wallH / 2;
 
-  // Puerta de madera oscura
   const door = new THREE.Mesh(new THREE.BoxGeometry(20, 26, 4), stdMat(0x451a03, 0.85, 0.08));
   door.position.set(0, 21, (b.h - 10) / 2 + 1);
 
-  // Columnas frontales dóricas
   const colMat = stdMat(0xf0e9da, 0.75, 0.06);
   const colGeo = new THREE.CylinderGeometry(4, 4.5, wallH, 10);
   const cols = Math.max(2, Math.floor(b.w / 46));
@@ -764,7 +746,6 @@ export function createTownBuildingMesh3D(b) {
     g.add(col);
   }
 
-  // Techo de tejas mediterráneas (terracota / color del edificio)
   const roofColor = b.roofColor || b.color || '#b84a2a';
   const roof = addShadow(new THREE.Mesh(new THREE.ConeGeometry(Math.max(b.w, b.h) * 0.74, 28, 4), stdMat(roofColor, 0.72, 0.1)));
   roof.rotation.y = Math.PI / 4;
@@ -816,7 +797,6 @@ export function createConstructionMesh3D(c, def) {
       leg.position.set(lx, 11.5, lz);
       g.add(leg);
     }
-    // Plano arquitectónico celeste sobre la mesa
     const blueprint = new THREE.Mesh(new THREE.BoxGeometry(30, 1.2, 22), stdMat(0x38bdf8, 0.45, 0.1, 0x0284c7, 0.35));
     blueprint.position.set(-4, 26.2, 0);
     const ruler = new THREE.Mesh(new THREE.BoxGeometry(16, 1.5, 3), stdMat(0xf5c85b, 0.35, 0.72));
@@ -844,26 +824,21 @@ export function createConstructionMesh3D(c, def) {
     g.userData.isFurnace = true;
     g.userData.labelY = lv >= 2 ? 68 : 60;
   } else if (c.type === 'storage_chest') {
-    // Baúl físico 3D cuadrado (estilo Minecraft): caja de madera con herrajes metálicos y tapa definida
     const woodMat = lv >= 2 ? stdMat(0x475569, 0.44, 0.68) : stdMat(0x8a562a, 0.84, 0.06);
     const lidMat = lv >= 2 ? stdMat(0x3b4757, 0.42, 0.72) : stdMat(0x74441e, 0.82, 0.06);
     const seamMat = stdMat(0x21150c, 0.95, 0.05);
     const ironMat = lv >= 2 ? stdMat(0xe5b84b, 0.32, 0.85) : stdMat(0x525b66, 0.42, 0.78);
     const latchMat = stdMat(0xe5b84b, 0.3, 0.86);
 
-    // Base sólida de madera (caja cuadrada/rectangular)
     const body = addShadow(new THREE.Mesh(new THREE.BoxGeometry(34, 18, 30), woodMat));
     body.position.y = 9;
-    // Ranura oscura que separa caja y tapa
     const seam = new THREE.Mesh(new THREE.BoxGeometry(34.6, 1.4, 30.6), seamMat);
     seam.position.y = 18.4;
-    // Tapa cuadrada plana y bien definida
     const lid = addShadow(new THREE.Mesh(new THREE.BoxGeometry(36, 9, 32), lidMat));
     lid.position.y = 23.4;
     const lidTopTrim = addShadow(new THREE.Mesh(new THREE.BoxGeometry(31, 1.4, 27), woodMat));
     lidTopTrim.position.y = 28.4;
 
-    // Herrajes metálicos en las 4 esquinas y bandas laterales
     for (const sx of [-16.6, 16.6]) {
       for (const sz of [-14.6, 14.6]) {
         const corner = addShadow(new THREE.Mesh(new THREE.BoxGeometry(2.6, 27.6, 2.6), ironMat));
@@ -880,7 +855,6 @@ export function createConstructionMesh3D(c, def) {
     const rimBack = new THREE.Mesh(new THREE.BoxGeometry(36.4, 2.2, 1.2), ironMat);
     rimBack.position.set(0, 18.8, -15.8);
 
-    // Cerradura / pestillo metálico frontal sobre la unión de la tapa
     const claspPlate = addShadow(new THREE.Mesh(new THREE.BoxGeometry(6.4, 8.2, 2.4), latchMat));
     claspPlate.position.set(0, 18.6, 16.2);
     const keyhole = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3.0, 0.8), seamMat);
@@ -1071,7 +1045,6 @@ export function createConstructionMesh3D(c, def) {
     g.add(deck, shed, roof);
     g.userData.labelY = 48;
   } else {
-    // stone_warehouse u otra construcción general de mármol
     const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 7, h), stdMat(0xbdb29c, 0.84, 0.05)));
     base.position.y = 3.5;
     const body = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w - 10, 32, h - 10), stdMat(0xe5dccb, 0.8, 0.06)));
@@ -1144,7 +1117,6 @@ export function createNodeMesh3D(n) {
     const isEbony = n.item === 'ebano';
     const barkMat = stdMat(isEbony ? 0x2b1e36 : 0x6b401d, 0.9, 0.04);
 
-    // Tocón al talarse
     const stump = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(6.5, 9, 9, 8), barkMat));
     stump.position.y = 4.5;
     depleted.add(stump);
@@ -1174,7 +1146,6 @@ export function createNodeMesh3D(n) {
       }
     }
   } else {
-    // Roca / Veta mineral 3D
     const rockColors = {
       piedra: 0x948b7c, carbon: 0x2a2930, cobre: 0x595149,
       hierro: 0x484f5c, plata: 0x5d6573, oro_mineral: 0x4a453e,
@@ -1192,7 +1163,6 @@ export function createNodeMesh3D(n) {
     boulder.position.y = 13;
     intact.add(boulder);
 
-    // Cristales / vetas sobresalientes
     const veinMeta = {
       oro_mineral: { color: 0xfacc15, em: 0xd97706, emI: 0.45, crystal: false },
       mitril: { color: 0x38bdf8, em: 0x0284c7, emI: 0.9, crystal: true },
@@ -1245,27 +1215,27 @@ export function createNodeMesh3D(n) {
 }
 
 const TOOL_ALLOY_COLORS = [
-  { color: 0x8b8378, emissive: 0x000000, emI: 0, metalness: 0.2, roughness: 0.78 },  // 0 fallback
-  { color: 0x9c9284, emissive: 0x000000, emI: 0, metalness: 0.28, roughness: 0.72 }, // Lv.1 Primitivo (piedra/hueso)
-  { color: 0x94a3b8, emissive: 0x000000, emI: 0, metalness: 0.72, roughness: 0.36 }, // Lv.2 Hierro
-  { color: 0xd99038, emissive: 0x3a1d04, emI: 0.12, metalness: 0.78, roughness: 0.3 }, // Lv.3 Bronce
-  { color: 0xe2e8f0, emissive: 0x64748b, emI: 0.22, metalness: 0.88, roughness: 0.22 }, // Lv.4 Plata
-  { color: 0xcbd5e1, emissive: 0x38bdf8, emI: 0.18, metalness: 0.9, roughness: 0.2 },  // Lv.5 Acero
-  { color: 0x38bdf8, emissive: 0x0284c7, emI: 0.55, metalness: 0.92, roughness: 0.16 } // Lv.6 Mitril
+  { color: 0x8b8378, emissive: 0x000000, emI: 0, metalness: 0.2, roughness: 0.78 },
+  { color: 0x9c9284, emissive: 0x000000, emI: 0, metalness: 0.28, roughness: 0.72 },
+  { color: 0x94a3b8, emissive: 0x000000, emI: 0, metalness: 0.72, roughness: 0.36 },
+  { color: 0xd99038, emissive: 0x3a1d04, emI: 0.12, metalness: 0.78, roughness: 0.3 },
+  { color: 0xe2e8f0, emissive: 0x64748b, emI: 0.22, metalness: 0.88, roughness: 0.22 },
+  { color: 0xcbd5e1, emissive: 0x38bdf8, emI: 0.18, metalness: 0.9, roughness: 0.2 },
+  { color: 0x38bdf8, emissive: 0x0284c7, emI: 0.55, metalness: 0.92, roughness: 0.16 }
 ];
 
 const REFINE_GLOW_TIERS = [
-  null,                                             // +0
-  { emissive: 0xd97706, intensity: 0.28, aura: 0 }, // +1 Brillo bronce cálido
-  { emissive: 0xf59e0b, intensity: 0.5, aura: 0.2 }, // +2 Destello dorado
-  { emissive: 0xfacc15, intensity: 0.78, aura: 0.34 }, // +3 Aura solar dorada
-  { emissive: 0x38bdf8, intensity: 1.0, aura: 0.44 }, // +4 Resplandor arcano celeste
-  { emissive: 0xa855f7, intensity: 1.25, aura: 0.55 } // +5+ Aura mítica
+  null,
+  { emissive: 0xd97706, intensity: 0.28, aura: 0 },
+  { emissive: 0xf59e0b, intensity: 0.5, aura: 0.2 },
+  { emissive: 0xfacc15, intensity: 0.78, aura: 0.34 },
+  { emissive: 0x38bdf8, intensity: 1.0, aura: 0.44 },
+  { emissive: 0xa855f7, intensity: 1.25, aura: 0.55 }
 ];
 
 /**
  * Construye una herramienta o arma 3D en unidades de mundo para el socket mixamorig:RightHand.
- * Soporta brillo progresivo +1, +2, +3, +4, +5+ y cristal de gema engarzada.
+ * Eje longitudinal: +Y (agarre en y=0..1). Plano de filo/cabeza: +Z.
  */
 export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null, refinePlus = 0, gemColorHex = null) {
   const g = new THREE.Group();
@@ -1283,73 +1253,85 @@ export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null, refin
   const goldMat = stdMat(0xdca846, 0.32, 0.82);
 
   if (kind === 'axe') {
-    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 25, 8), woodMat));
-    shaft.position.y = 9;
-    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 6.5, 8), gripMat);
-    wrap.position.y = 0.5;
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 3.4), goldMat);
-    collar.position.y = 19.5;
-    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.5, 8.2, 8.8), headMat));
-    blade.position.set(0, 19.5, 4.6);
-    const edge = addShadow(new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4), headMat));
-    edge.rotation.set(Math.PI / 2, Math.PI / 4, 0);
-    edge.scale.set(0.32, 1, 1.25);
-    edge.position.set(0, 19.5, 9.4);
-    g.add(shaft, wrap, collar, blade, edge);
-  } else if (kind === 'pickaxe') {
-    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 25, 8), woodMat));
-    shaft.position.y = 9;
-    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.38, 6.5, 8), gripMat);
-    wrap.position.y = 0.5;
-    const hub = addShadow(new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 4.4), headMat));
-    hub.position.y = 20.5;
-    const tipFront = addShadow(new THREE.Mesh(new THREE.ConeGeometry(1.85, 10.5, 6), headMat));
-    tipFront.rotation.x = Math.PI * 0.56;
-    tipFront.position.set(0, 19.7, 6.4);
-    const tipBack = addShadow(new THREE.Mesh(new THREE.ConeGeometry(1.7, 8.8, 6), headMat));
-    tipBack.rotation.x = -Math.PI * 0.56;
-    tipBack.position.set(0, 19.8, -5.6);
-    g.add(shaft, wrap, hub, tipFront, tipBack);
-  } else if (kind === 'hoe') {
-    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, 26, 8), woodMat));
-    shaft.position.y = 9.5;
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, 22, 8), woodMat));
+    shaft.position.y = 8;
     const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.32, 6, 8), gripMat);
     wrap.position.y = 0.5;
-    const spade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(6.8, 8.8, 1.1), headMat));
-    spade.position.set(0, 23.5, 0.5);
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.2, 2.8), goldMat);
+    collar.position.y = 17;
+    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.3, 6.4, 6.6), headMat));
+    blade.position.set(0, 17, 3.6);
+    const edge = addShadow(new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.2, 4), headMat));
+    edge.rotation.set(Math.PI / 2, Math.PI / 4, 0);
+    edge.scale.set(0.32, 1, 1.2);
+    edge.position.set(0, 17, 7.3);
+    g.add(shaft, wrap, collar, blade, edge);
+  } else if (kind === 'pickaxe') {
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, 23, 8), woodMat));
+    shaft.position.y = 8.5;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.32, 6, 8), gripMat);
+    wrap.position.y = 0.5;
+    const hub = addShadow(new THREE.Mesh(new THREE.BoxGeometry(3.0, 3.2, 4.0), headMat));
+    hub.position.y = 18.8;
+    const tipFront = addShadow(new THREE.Mesh(new THREE.ConeGeometry(1.65, 9.2, 6), headMat));
+    tipFront.rotation.x = Math.PI * 0.56;
+    tipFront.position.set(0, 18.1, 5.6);
+    const tipBack = addShadow(new THREE.Mesh(new THREE.ConeGeometry(1.5, 7.8, 6), headMat));
+    tipBack.rotation.x = -Math.PI * 0.56;
+    tipBack.position.set(0, 18.2, -4.9);
+    g.add(shaft, wrap, hub, tipFront, tipBack);
+  } else if (kind === 'hoe') {
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.2, 24, 8), woodMat));
+    shaft.position.y = 9;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.28, 1.28, 5.8, 8), gripMat);
+    wrap.position.y = 0.5;
+    const spade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(5.8, 7.5, 1.0), headMat));
+    spade.position.set(0, 21.5, 0.5);
     spade.rotation.x = 0.14;
-    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(4.7, 4.5, 4), headMat));
+    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(4.0, 4.0, 4), headMat));
     tip.rotation.y = Math.PI / 4;
     tip.scale.set(1, 1, 0.24);
-    tip.position.set(0, 29.5, 1.1);
+    tip.position.set(0, 26.8, 1.0);
     g.add(shaft, wrap, spade, tip);
   } else if (kind === 'hammer') {
-    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 24, 8), woodMat));
-    shaft.position.y = 8.5;
-    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 6.5, 8), gripMat);
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.28, 22, 8), woodMat));
+    shaft.position.y = 8;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.36, 1.36, 6, 8), gripMat);
     wrap.position.y = 0.5;
-    const head = addShadow(new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.6, 12.2), headMat));
-    head.position.set(0, 20, 0);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(6.0, 6.0, 2.4), goldMat);
-    band.position.set(0, 20, 0);
+    const head = addShadow(new THREE.Mesh(new THREE.BoxGeometry(5.0, 5.0, 10.6), headMat));
+    head.position.set(0, 18.2, 0);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(5.4, 5.4, 2.2), goldMat);
+    band.position.set(0, 18.2, 0);
     g.add(shaft, wrap, head, band);
+  } else if (kind === 'rod') {
+    const pole = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.05, 32, 8), woodMat));
+    pole.position.y = 13.5;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 6, 8), gripMat);
+    wrap.position.y = 0.5;
+    const reel = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 1.2, 10), goldMat);
+    reel.rotation.z = Math.PI / 2;
+    reel.position.set(0, 4.5, 1.2);
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 12, 4), stdMat(0xe5e7eb, 0.6, 0.1));
+    line.position.set(0, 23.5, 1.2);
+    const bobber = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 8), stdMat(0xef4444, 0.4, 0.1));
+    bobber.position.set(0, 17.2, 1.2);
+    g.add(pole, wrap, reel, line, bobber);
   } else {
-    // Espada ARPG prominente con brillo +1/+2/+3/+4/+5 y engarce de gema
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 7.5, 8), gripMat);
+    // Espada ARPG con brillo progresivo +1..+5 y engarce de gema
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 7.2, 8), gripMat);
     grip.position.y = 0.5;
-    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(1.8, 0), goldMat);
-    pommel.position.y = -3.8;
-    const guard = addShadow(new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 9.6), goldMat));
-    guard.position.y = 4.6;
-    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(1.0, 21.5, 3.6), headMat));
-    blade.position.y = 16.0;
-    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(2.5, 5.8, 4), headMat));
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 0), goldMat);
+    pommel.position.y = -3.6;
+    const guard = addShadow(new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.7, 9.2), goldMat));
+    guard.position.y = 4.4;
+    const blade = addShadow(new THREE.Mesh(new THREE.BoxGeometry(0.95, 20.5, 3.4), headMat));
+    blade.position.y = 15.2;
+    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(2.35, 5.4, 4), headMat));
     tip.rotation.y = Math.PI / 4;
     tip.scale.set(0.38, 1, 1);
-    tip.position.y = 29.4;
+    tip.position.y = 28.0;
     g.add(grip, pommel, guard, blade, tip);
 
-    // Aura luminosa alrededor de la hoja desde +2 en adelante
     if (refineCfg && refineCfg.aura > 0) {
       const auraMat = new THREE.MeshBasicMaterial({
         color: refineCfg.emissive,
@@ -1357,18 +1339,17 @@ export function createHeldItemMesh3D(kind, tier = 1, bladeColorHex = null, refin
         opacity: refineCfg.aura,
         depthWrite: false
       });
-      const auraBlade = new THREE.Mesh(new THREE.BoxGeometry(2.2, 24.5, 5.2), auraMat);
-      auraBlade.position.y = 17.5;
+      const auraBlade = new THREE.Mesh(new THREE.BoxGeometry(2.1, 23.5, 4.8), auraMat);
+      auraBlade.position.y = 16.8;
       g.add(auraBlade);
     }
 
-    // Cristal de gema engarzado en la guarda
     if (gemColorHex) {
       const gemMat = stdMat(gemColorHex, 0.12, 0.3, gemColorHex, 1.1);
-      const gemL = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), gemMat);
-      gemL.position.set(1.5, 4.7, 0);
-      const gemR = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), gemMat);
-      gemR.position.set(-1.5, 4.7, 0);
+      const gemL = new THREE.Mesh(new THREE.OctahedronGeometry(2.0, 0), gemMat);
+      gemL.position.set(1.4, 4.5, 0);
+      const gemR = new THREE.Mesh(new THREE.OctahedronGeometry(2.0, 0), gemMat);
+      gemR.position.set(-1.4, 4.5, 0);
       g.add(gemL, gemR);
     }
   }
@@ -1441,7 +1422,7 @@ export function createFarmPlotMesh3D(plot) {
 
 // ============================================================================
 // 6. ARMADURAS 3D PROCEDURALES (WYSIWYG 1:1 PARA PIEZAS SIN GLB)
-// Normalizadas a ~1.0u para montarse directo en HERO_SOCKET_CONFIG.armor[slot]
+// Cara frontal en +Z, altura en +Y, normalizadas por autoFitArmorPieceMesh.
 // ============================================================================
 export function createProceduralArmorPiece3D(slot, pieceDef) {
   if (!pieceDef || pieceDef.id === 'none' || !pieceDef.visualMat) return null;
@@ -1508,12 +1489,12 @@ export function createProceduralArmorPiece3D(slot, pieceDef) {
     toe.position.set(0, -0.26, 0.08);
     g.add(shin, toe);
   } else if (slot === 'shield') {
+    // Cara frontal alineada a +Z para coincidir exactamente con escudos .glb
     const disc = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.08, 16), mainMat));
-    disc.rotation.z = Math.PI / 2;
+    disc.rotation.x = Math.PI / 2;
     const rim = addShadow(new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.036, 6, 18), trimMat));
-    rim.rotation.y = Math.PI / 2;
     const boss = addShadow(new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), stdMat(vm.boss ?? vm.trim ?? 0xe2bc6b, 0.28, 0.82)));
-    boss.position.x = -0.05;
+    boss.position.z = 0.05;
     g.add(disc, rim, boss);
   } else {
     return null;
@@ -1544,7 +1525,6 @@ export function createLootMesh3D(lootEnt) {
         g.add(c);
       }
     } else {
-      // Gran pila brillante de oro (Alto / Élite / Jefe)
       const mound = addShadow(new THREE.Mesh(new THREE.ConeGeometry(7.2, 5.2, 10), goldMat));
       mound.position.y = 2.6;
       g.add(mound);
@@ -1595,7 +1575,6 @@ export function createLootMesh3D(lootEnt) {
     return g;
   }
 
-  // Piezas especiales de forja o materiales
   const parcelMat = stdMat(lootEnt.scaleTier >= 2 ? 0xa37c3b : 0x7c5c3e, 0.58, lootEnt.scaleTier >= 2 ? 0.62 : 0.18, rarColorHex, 0.16);
   const box = addShadow(new THREE.Mesh(new THREE.OctahedronGeometry(4.6, 0), parcelMat));
   box.scale.set(1.2, 0.65, 0.9);
@@ -1603,4 +1582,3 @@ export function createLootMesh3D(lootEnt) {
   g.add(box);
   return g;
 }
-

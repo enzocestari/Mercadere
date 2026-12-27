@@ -1,40 +1,38 @@
 // ============================================================================
 // Mercadere — Sistema Inteligente de Auto-Ajuste 3D (Equipment Auto-Fitter)
 // ============================================================================
-// Calibrado a los ejes y medidas exactas del esqueleto Mixamo de hero_base.glb
-// (altura 1.80 m, pies en Y = 0). Normaliza cualquier .glb o malla procedural
-// por límites físicos para evitar piezas gigantes, giradas o escondidas dentro
-// de la túnica.
+// Calibrado matemáticamente sobre los ejes reales de los huesos Mixamo de
+// hero_base.glb (altura 1.80 m, pies en Y = 0). Normaliza cualquier .glb o
+// malla procedural para evitar armas torcidas, escudos de canto o clipping.
 // ============================================================================
 
 import * as THREE from 'three';
 
 /**
- * Perfiles canónicos de anclaje en el esqueleto Mixamo (hero_base.glb).
- * - rightHand: en Mixamo RightHand (Idle_9), +X = adelante, +Y = hacia dedos (abajo),
- *   +Z = hacia la palma (adentro). pos = [0, 2.55, 0.72] ubica el agarre en el centro
- *   de la palma; rot = [-1.57, 0.46, -1.38] proyecta el arma hacia adelante, elevada +26°
- *   y con despeje lateral respecto de la túnica.
- * - shield: en Mixamo LeftForeArm (Idle_9), -Z apunta hacia el costado exterior del brazo
- *   (lejos del torso) y -Y apunta hacia arriba. pos = [-0.032, 0.145, -0.095] con
- *   rot = [0.02, -2.18, Math.PI] apoya el escudo derecho sobre el exterior del antebrazo.
+ * Perfiles canónicos de anclaje en el esqueleto Mixamo (hero_base.glb):
+ * - rightHand (Idle_9): +X = adelante, +Y = hacia dedos (abajo), +Z = palma (adentro).
+ *   rot = [-1.57, 0.72, -1.42] orienta el arma en postura de combate natural
+ *   (+40° hacia adelante y arriba, filo hacia el frente-abajo y despeje lateral).
+ * - shield en LeftForeArm (Idle_9): -Z = costado externo del brazo, -Y = arriba.
+ *   pos = [-0.025, 0.14, -0.085] y rot = [0.04, -2.15, Math.PI] apoyan el escudo
+ *   derecho por fuera del antebrazo con la cara frontal hacia afuera y adelante.
  */
 export const AUTO_FIT_SOCKETS = {
   rightHand: {
     bone: 'mixamorig:RightHand',
     pos: [0.0, 2.55, 0.72],
-    rot: [-1.57, 0.46, -1.38],
-    scale: 1.0,
+    rot: [-1.57, 0.72, -1.42],
+    scale: 0.90,
     targetLength: {
-      sword: 31,
-      mace: 27,
-      axe: 28,
+      sword: 30,
+      mace: 26,
+      axe: 26,
       spear: 42,
-      pickaxe: 27,
-      hoe: 29,
-      hammer: 25,
+      pickaxe: 26,
+      hoe: 28,
+      hammer: 24,
       rod: 36,
-      default: 29
+      default: 28
     },
     gripFraction: {
       sword: 0.19,
@@ -68,14 +66,11 @@ export const AUTO_FIT_SOCKETS = {
       { bone: 'LeftLeg', pos: [0, 0.478, 0.055], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
     shield: [
-      { bone: 'LeftForeArm', pos: [-0.032, 0.145, -0.095], rot: [0.02, -2.18, Math.PI], scale: [1, 1, 1] }
+      { bone: 'LeftForeArm', pos: [-0.025, 0.14, -0.085], rot: [0.04, -2.15, Math.PI], scale: [1, 1, 1] }
     ]
   }
 };
 
-/**
- * Medidas físicas objetivo (en metros) para un humanoide de 1.80 m con túnica.
- */
 const ARMOR_FIT_SPECS = {
   helmet: {
     h: 0.255,
@@ -86,7 +81,7 @@ const ARMOR_FIT_SPECS = {
     anchorY: 'center'
   },
   chest: {
-    h: 0.53,
+    h: 0.54,
     minX: 0.46,
     maxX: 0.56,
     minZ: 0.34,
@@ -192,12 +187,6 @@ function clampScaleForAxis(dim, baseScale, minLen, maxLen) {
   return baseScale;
 }
 
-/**
- * Auto-ajusta cualquier arma o herramienta (GLB o procedural):
- * 1) Eje longitudinal en +Y.
- * 2) Plano de filo/cabeza en Z para coincidir con el plano de corte.
- * 3) Centro de agarre (gripFraction) exactamente en (0, 0, 0) dentro de la palma.
- */
 export function autoFitWeaponMesh(rawMesh, weaponKind = 'sword', isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = `AutoFitWeapon_${weaponKind}`;
@@ -248,10 +237,6 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'sword', isGLB = false) 
   return pivot;
 }
 
-/**
- * Auto-ajusta cualquier escudo (GLB o procedural):
- * Cara frontal en +Z, altura en +Y, centro en (0, 0, 0) y tamaño físico real (~0.64 m).
- */
 export function autoFitShieldMesh(rawMesh, isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = 'AutoFitShield';
@@ -290,10 +275,6 @@ export function autoFitShieldMesh(rawMesh, isGLB = false) {
   return pivot;
 }
 
-/**
- * Auto-ajusta cualquier pieza de armadura (casco, pechera, guantes, piernas, botas)
- * a sus medidas físicas reales sobre el héroe de 1.80 m.
- */
 export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   if (slot === 'shield') {
     return autoFitShieldMesh(rawMesh, isGLB);
@@ -346,9 +327,6 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   return pivot;
 }
 
-/**
- * Helper declarativo para registrar nuevos sets .glb en MODEL_MANIFEST con una sola llamada.
- */
 export function registerArmorSetModels(manifest, prefix, baseDir, enabled = true) {
   const parts = [
     ['helmet', 'helmet.glb'],

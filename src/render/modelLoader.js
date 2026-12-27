@@ -15,7 +15,6 @@ export { registerArmorSetModels };
  * Coloca cada .glb en ./assets/models/ y cambia enabled a true para activarlo.
  */
 export const MODEL_MANIFEST = {
-  // Personaje principal (Rigged + Animaciones Idle_9 / Running / Walking / Right_Hand_Sword_Slash)
   hero: {
     url: './assets/models/hero_base.glb',
     enabled: true,
@@ -212,6 +211,20 @@ export const HERO_ANIM_CONFIG = {
   ATTACK_TIMESCALE: 0.90
 };
 
+function resolveAttachmentKey(pieceOrKey) {
+  if (!pieceOrKey) return null;
+  if (typeof pieceOrKey === 'string') {
+    return MODEL_MANIFEST[pieceOrKey] ? pieceOrKey : null;
+  }
+  if (pieceOrKey.modelKey && MODEL_MANIFEST[pieceOrKey.modelKey]) {
+    return pieceOrKey.modelKey;
+  }
+  if (pieceOrKey.id && MODEL_MANIFEST[pieceOrKey.id]?.isAttachment) {
+    return pieceOrKey.id;
+  }
+  return null;
+}
+
 /**
  * Sincroniza arma/herramienta en mano derecha y piezas de armadura 3D usando la misma lógica
  * tanto en el mundo 3D como en el visor 3D del inventario.
@@ -243,7 +256,7 @@ export function syncHeroVisualEquipment(
         heldKind = stats.weapon.weaponShape || 'sword';
         heldTier = Math.max(1, stats.weapon.tier || 1);
         heldColor = stats.weapon.bladeColor || null;
-        heldModelKey = stats.weapon.modelKey || null;
+        heldModelKey = resolveAttachmentKey(stats.weapon);
       }
     } else if ((stateObj.tools?.[activeHand] || 0) > 0) {
       heldKind = activeHand;
@@ -484,7 +497,7 @@ class ModelLoaderManager {
       for (const [slot, specs] of Object.entries(HERO_SOCKET_CONFIG.armor)) {
         const raw = pieceMap[slot] || null;
         const pieceDef = raw && typeof raw === 'object' ? raw : null;
-        const modelKey = typeof raw === 'string' ? raw : (pieceDef?.modelKey || null);
+        const modelKey = resolveAttachmentKey(raw);
 
         if (modelKey && !this.cache.has(modelKey)) {
           this.load(modelKey);
