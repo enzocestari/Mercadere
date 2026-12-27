@@ -434,6 +434,99 @@ export class CraftingSystem {
     return true;
   }
 
+  getGearMeta(kind, id) {
+    const map = {
+      weapon: { unlock: 'unlockedWeapons', dict: GameData.weapons, fallback: 'none' },
+      armor: { unlock: 'unlockedArmors', dict: GameData.armors, fallback: 'tunica_viajero' },
+      helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets, fallback: 'none' },
+      gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets, fallback: 'none' },
+      legs: { unlock: 'unlockedLegs', dict: GameData.legs, fallback: 'none' },
+      boots: { unlock: 'unlockedBoots', dict: GameData.boots, fallback: 'none' },
+      shield: { unlock: 'unlockedShields', dict: GameData.shields, fallback: 'none' }
+    }[kind];
+    return map ? { ...map, item: map.dict?.[id] || null } : null;
+  }
+
+  withdrawFromVault(kind, id, autoEquip = false) {
+    const meta = this.getGearMeta(kind, id);
+    if (!meta || !meta.item) return false;
+    if (!Array.isArray(state.armoryVault)) state.armoryVault = [];
+    const idx = state.armoryVault.findIndex((e) => e.kind === kind && e.id === id);
+    if (idx >= 0) state.armoryVault.splice(idx, 1);
+
+    if (!Array.isArray(state[meta.unlock])) state[meta.unlock] = [];
+    if (!state[meta.unlock].includes(id)) state[meta.unlock].push(id);
+    if (kind === 'weapon' && !state.gearLevels.weapon[id]) state.gearLevels.weapon[id] = 1;
+    if (kind === 'armor' && !state.gearLevels.armor[id]) state.gearLevels.armor[id] = 1;
+
+    if (autoEquip) {
+      state.equipment[kind] = id;
+      if (kind === 'weapon') state.equipment.activeHand = 'weapon';
+      const stats = getPlayerStats();
+      state.hp = Math.min(stats.maxHp, state.hp + (meta.item.bonusHp || 0));
+    }
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
+  }
+
+  depositToVault(kind, id) {
+    if (id === 'none' || id === 'tunica_viajero') return false;
+    const meta = this.getGearMeta(kind, id);
+    if (!meta || !meta.item) return false;
+    if (!Array.isArray(state.armoryVault)) state.armoryVault = [];
+    if (state.equipment[kind] === id) {
+      state.equipment[kind] = meta.fallback;
+      if (kind === 'weapon' && state.equipment.activeHand === 'weapon') {
+        state.equipment.activeHand = 'none';
+      }
+    }
+    if (Array.isArray(state[meta.unlock])) {
+      state[meta.unlock] = state[meta.unlock].filter((x) => x !== id);
+    }
+    if (!state.armoryVault.some((e) => e.kind === kind && e.id === id)) {
+      state.armoryVault.push({ kind, id });
+    }
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, state.hp);
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
+  }
+
+  equipFullSetFromVault(setId) {
+    const def = GameData.armorSets[setId];
+    if (!def || !def.pieces) return false;
+    for (const [kind, id] of Object.entries(def.pieces)) {
+      this.withdrawFromVault(kind, id, true);
+    }
+    audio.playUpgrade();
+    return true;
+  }
+
+  depositAllTestGearToVault() {
+    const slots = [
+      ['weapon', 'unlockedWeapons'],
+      ['armor', 'unlockedArmors'],
+      ['helmet', 'unlockedHelmets'],
+      ['gauntlets', 'unlockedGauntlets'],
+      ['legs', 'unlockedLegs'],
+      ['boots', 'unlockedBoots'],
+      ['shield', 'unlockedShields']
+    ];
+    for (const [kind, unlockKey] of slots) {
+      const list = [...(state[unlockKey] || [])];
+      for (const id of list) {
+        if (id && id !== 'none' && id !== 'tunica_viajero') {
+          this.depositToVault(kind, id);
+        }
+      }
+    }
+    return true;
+  }
+
   upgradeTool(toolKey) {
     const def = GameData.tools[toolKey];
     if (!def) return { ok: false, reason: 'Herramienta inválida' };

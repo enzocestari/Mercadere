@@ -19,6 +19,7 @@ import { renderMarketModal } from './modalMarket.js';
 import { renderCraftModal, renderHandCraftModal, renderAlchemyModal } from './modalCraft.js';
 import { renderBuildModal } from './modalBuild.js';
 import { renderCharacterModal } from './modalCharacter.js';
+import { heroPreview3D } from '../render/heroPreview3d.js';
 import { renderMapModal } from './modalMap.js';
 import { renderQuestsModal, renderNewsModal, renderDiaryModal } from './modalQuests.js';
 import { renderFurnaceModal } from './modalFurnace.js';
@@ -231,7 +232,13 @@ export class UIController {
       this.modalContext = payload;
       if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
       if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
+      if (payload.type === 'character' && payload.tab) this.charTab = payload.tab;
+    } else if (payload === 'vault') {
+      this.currentModal = 'character';
+      this.charTab = 'vault';
+      this.modalContext = null;
     } else {
+      if (payload === 'character' && this.charTab === 'vault') this.charTab = 'hero';
       this.currentModal = payload;
       this.modalContext = null;
     }
@@ -245,6 +252,7 @@ export class UIController {
     this.modalContext = null;
     this.activeEquipSlot = null;
     this.lastRenderKey = '';
+    heroPreview3D.pause();
     document.getElementById('game-modal').classList.add('hidden');
   }
 
@@ -267,6 +275,10 @@ export class UIController {
     const goldBadgeEl = document.getElementById('modal-gold-display');
     const tabsEl = document.getElementById('modal-tabs');
     const bodyEl = document.getElementById('modal-body');
+
+    if (this.currentModal !== 'character' || this.charTab !== 'hero') {
+      heroPreview3D.pause();
+    }
 
     const renderKey = `${this.currentModal}:${this.getActiveSubTabKey()}`;
     const keepScroll = renderKey === this.lastRenderKey;

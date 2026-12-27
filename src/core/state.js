@@ -39,6 +39,23 @@ export const WEAPON_GEMS = {
   mitril: { id: 'mitril', name: 'Cristal de Mitril', color: '#38bdf8', hex: 0x38bdf8, atk: 14, def: 5, crit: 0.1, bonusLabel: '+14 ATK · +5 DEF · +10% Crít' }
 };
 
+export function buildDefaultArmoryVault() {
+  // Baúl de Pruebas estilo MU Online: guarda las armaduras y armas que vamos creando para sacar y probar
+  return [
+    { kind: 'helmet', id: 'gl_helmet' },
+    { kind: 'armor', id: 'gl_chest' },
+    { kind: 'gauntlets', id: 'gl_gauntlets' },
+    { kind: 'legs', id: 'gl_legs' },
+    { kind: 'boots', id: 'gl_boots' },
+    { kind: 'shield', id: 'gl_shield' },
+    { kind: 'weapon', id: 'gl_mace' },
+    { kind: 'weapon', id: 'espada_bronce' },
+    { kind: 'weapon', id: 'lanza_hierro' },
+    { kind: 'weapon', id: 'hoja_acero' },
+    { kind: 'weapon', id: 'filo_oricalco' }
+  ];
+}
+
 export function createInitialState() {
   return {
     gold: 180,
@@ -66,6 +83,8 @@ export function createInitialState() {
       activeHand: 'none'
     },
     weaponGems: {},
+    armoryVault: buildDefaultArmoryVault(),
+    armoryVaultSeededIds: buildDefaultArmoryVault().map((e) => `${e.kind}:${e.id}`),
     unlockedWeapons: [],
     unlockedArmors: ['tunica_viajero'],
     unlockedHelmets: [],
@@ -129,6 +148,8 @@ function hydrateState(parsed) {
     attributes: { ...base.attributes, ...(parsed.attributes || {}) },
     equipment: { ...base.equipment, ...(parsed.equipment || {}) },
     weaponGems: { ...(parsed.weaponGems || {}) },
+    armoryVault: Array.isArray(parsed.armoryVault) ? parsed.armoryVault.map((e) => ({ ...e })) : buildDefaultArmoryVault(),
+    armoryVaultSeededIds: Array.isArray(parsed.armoryVaultSeededIds) ? [...parsed.armoryVaultSeededIds] : [],
     unlockedWeapons: Array.isArray(parsed.unlockedWeapons)
       ? parsed.unlockedWeapons
       : base.unlockedWeapons,
@@ -170,6 +191,29 @@ function hydrateState(parsed) {
       gatheredByItem: { ...(parsed.stats?.gatheredByItem || {}) }
     }
   };
+  // Inyectar en el Baúl MU cualquier set/arma nueva que aún no fue sembrada en partidas guardadas previas
+  const seededSet = new Set(merged.armoryVaultSeededIds);
+  const unlockMap = {
+    weapon: merged.unlockedWeapons,
+    armor: merged.unlockedArmors,
+    helmet: merged.unlockedHelmets,
+    gauntlets: merged.unlockedGauntlets,
+    legs: merged.unlockedLegs,
+    boots: merged.unlockedBoots,
+    shield: merged.unlockedShields
+  };
+  for (const item of buildDefaultArmoryVault()) {
+    const key = `${item.kind}:${item.id}`;
+    if (!seededSet.has(key)) {
+      seededSet.add(key);
+      merged.armoryVaultSeededIds.push(key);
+      const alreadyOwned = (unlockMap[item.kind] || []).includes(item.id);
+      const alreadyInVault = merged.armoryVault.some((v) => v.kind === item.kind && v.id === item.id);
+      if (!alreadyOwned && !alreadyInVault) {
+        merged.armoryVault.push({ ...item });
+      }
+    }
+  }
   // Normalizar upgradeProgress en construcciones existentes
   for (const list of Object.values(merged.constructions)) {
     if (!Array.isArray(list)) continue;

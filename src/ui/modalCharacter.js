@@ -8,14 +8,13 @@ import {
   getMaxCargo,
   getRankTitle,
   allocateAttribute,
-  useConsumable,
-  saveGame
+  useConsumable
 } from '../core/state.js';
-import { economy } from '../systems/economy.js';
 import { crafting } from '../systems/crafting.js';
 import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
 import { iconHTML } from './icons.js';
+import { heroPreview3D } from '../render/heroPreview3d.js';
 
 const RARITY_LABELS = {
   common: 'Común',
@@ -25,75 +24,67 @@ const RARITY_LABELS = {
   mythic: 'Mítico'
 };
 
-function buildHeroSilhouetteSVG(stats) {
-  const armor = stats.armor || {};
-  const weapon = stats.weapon || {};
-  const tier = armor.tier || 1;
-  const cloak = armor.cloakColor || '#9e2a2b';
-  const tunic = armor.tunicColor || '#2c5d78';
-  const metal = tier >= 4 ? '#38bdf8' : tier >= 3 ? '#e5be75' : tier >= 2 ? '#c99342' : '#a8773b';
-  const blade = weapon.bladeColor || '#d49a4a';
-  const plume = tier >= 4 ? '#facc15' : '#cc2929';
+const SLOT_LABELS = {
+  weapon: 'Arma',
+  helmet: 'Casco',
+  armor: 'Coraza',
+  gauntlets: 'Guanteletes',
+  legs: 'Piernas',
+  boots: 'Botas',
+  shield: 'Escudo',
+  amulet: 'Reliquia',
+  tool: 'Herramienta'
+};
 
-  return `
-    <svg class="mu-hero-svg" viewBox="0 0 120 156" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <radialGradient id="muAura" cx="50%" cy="45%" r="50%">
-          <stop offset="0%" stop-color="${tier >= 4 ? '#38bdf8' : '#f5c85b'}" stop-opacity="0.28"/>
-          <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="muMetal" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#fff0c2"/>
-          <stop offset="38%" stop-color="${metal}"/>
-          <stop offset="100%" stop-color="#5c3a14"/>
-        </linearGradient>
-      </defs>
-      <circle cx="60" cy="74" r="52" fill="url(#muAura)"/>
-      <!-- Capa Hoplita -->
-      <path d="M38 56 L82 56 L92 126 Q60 135 28 126 Z" fill="${cloak}" stroke="#17120d" stroke-width="2"/>
-      <path d="M31 122 Q60 130 89 122" fill="none" stroke="#f0cc7f" stroke-width="2" opacity="0.75"/>
-      <!-- Piernas y Grebas -->
-      <rect x="44" y="102" width="12" height="36" rx="4" fill="#d9a87e" stroke="#17120d" stroke-width="2"/>
-      <rect x="64" y="102" width="12" height="36" rx="4" fill="#d9a87e" stroke="#17120d" stroke-width="2"/>
-      <rect x="43" y="118" width="14" height="22" rx="3" fill="url(#muMetal)" stroke="#17120d" stroke-width="2"/>
-      <rect x="63" y="118" width="14" height="22" rx="3" fill="url(#muMetal)" stroke="#17120d" stroke-width="2"/>
-      <!-- Falda de cuero -->
-      <rect x="40" y="92" width="40" height="16" rx="4" fill="#5c391e" stroke="#17120d" stroke-width="2"/>
-      <!-- Coraza -->
-      <rect x="38" y="54" width="44" height="42" rx="9" fill="${tunic}" stroke="#17120d" stroke-width="2"/>
-      <rect x="42" y="57" width="36" height="30" rx="6" fill="url(#muMetal)" stroke="#17120d" stroke-width="1.6"/>
-      <rect x="39" y="86" width="42" height="7" fill="#6b4418" stroke="#17120d" stroke-width="1.5"/>
-      <rect x="55" y="86" width="10" height="7" fill="#f7cc5e"/>
-      <!-- Hombreras -->
-      <ellipse cx="36" cy="60" rx="10" ry="8" fill="url(#muMetal)" stroke="#17120d" stroke-width="2"/>
-      <ellipse cx="84" cy="60" rx="10" ry="8" fill="url(#muMetal)" stroke="#17120d" stroke-width="2"/>
-      <!-- Escudo Aspis -->
-      <ellipse cx="26" cy="84" rx="14" ry="22" fill="#8f5f24" stroke="#17120d" stroke-width="2"/>
-      <ellipse cx="25" cy="84" rx="10" ry="17" fill="none" stroke="#f5d282" stroke-width="2.2"/>
-      <circle cx="25" cy="84" r="4.2" fill="#fde047"/>
-      <!-- Arma equipada -->
-      <g transform="translate(94, 78) rotate(12)">
-        <rect x="-2.5" y="4" width="5" height="14" rx="2" fill="#5c3616" stroke="#17120d" stroke-width="1.4"/>
-        <rect x="-9" y="0" width="18" height="5" rx="2" fill="#f0cc7f" stroke="#17120d" stroke-width="1.4"/>
-        <path d="M-4 0 L-5 -28 L0 -46 L5 -28 L4 0 Z" fill="${blade}" stroke="#17120d" stroke-width="1.6"/>
-        <line x1="0" y1="-4" x2="0" y2="-40" stroke="#fffef0" stroke-width="1.6" opacity="0.78"/>
-      </g>
-      <!-- Penacho y Casco Corintio -->
-      <path d="M60 12 Q84 10 88 38 Q74 26 60 24 Q46 26 32 38 Q36 10 60 12 Z" fill="${plume}" stroke="#17120d" stroke-width="2"/>
-      <circle cx="60" cy="39" r="15" fill="#f2c69b" stroke="#17120d" stroke-width="2"/>
-      <path d="M44 37 A16 16 0 0 1 76 37 L74 49 L65 48 L62 39 L60 45 L58 39 L55 48 L46 49 Z" fill="url(#muMetal)" stroke="#17120d" stroke-width="2"/>
-      <rect x="52" y="38" width="4" height="3" fill="#17120d"/>
-      <rect x="64" y="38" width="4" height="3" fill="#17120d"/>
-    </svg>
-  `;
+function getGearObject(kind, id) {
+  const map = {
+    weapon: GameData.weapons,
+    armor: GameData.armors,
+    helmet: GameData.helmets,
+    gauntlets: GameData.gauntlets,
+    legs: GameData.legs,
+    boots: GameData.boots,
+    shield: GameData.shields,
+    amulet: GameData.amulets
+  }[kind];
+  return map ? map[id] : null;
+}
+
+function getAllOwnedGearEntries() {
+  const out = [];
+  const pushList = (kind, list, dict) => {
+    for (const id of list || []) {
+      if (!id || id === 'none' || !dict[id]) continue;
+      out.push({ kind, id, item: dict[id] });
+    }
+  };
+  pushList('weapon', state.unlockedWeapons, GameData.weapons);
+  pushList('helmet', state.unlockedHelmets, GameData.helmets);
+  pushList('armor', state.unlockedArmors, GameData.armors);
+  pushList('gauntlets', state.unlockedGauntlets, GameData.gauntlets);
+  pushList('legs', state.unlockedLegs, GameData.legs);
+  pushList('boots', state.unlockedBoots, GameData.boots);
+  pushList('shield', state.unlockedShields, GameData.shields);
+  pushList('amulet', state.unlockedAmulets, GameData.amulets);
+  return out;
+}
+
+function isGearEquipped(kind, id) {
+  if (kind === 'weapon') return state.equipment.weapon === id && state.equipment.activeHand === 'weapon';
+  return state.equipment[kind] === id;
 }
 
 export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
-  titleEl.textContent = `Héroe e Inventario (${getCargoUsed()}/${getMaxCargo()})`;
+  const vaultCount = (state.armoryVault || []).length;
+  titleEl.textContent =
+    ui.charTab === 'vault'
+      ? `Baúl de Armería MU Online (${vaultCount}/64)`
+      : `Personaje e Inventario (${getCargoUsed()}/${getMaxCargo()})`;
 
   const tabs = [
-    { id: 'hero', label: `Equipo y Mochila ${state.attrPoints > 0 ? `(+${state.attrPoints})` : ''}`, iconKey: 'hero_shield' },
-    { id: 'armory', label: 'Armería Completa', iconKey: 'hoja_acero' }
+    { id: 'hero', label: `Personaje ${state.attrPoints > 0 ? `(+${state.attrPoints})` : ''}`, iconKey: 'hero_shield' },
+    { id: 'vault', label: `Baúl MU (${vaultCount})`, iconKey: 'storage_chest' },
+    { id: 'armory', label: '8 Sets', iconKey: 'gl_chest' }
   ];
 
   for (const t of tabs) {
@@ -107,63 +98,53 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     tabsEl.appendChild(b);
   }
 
+  if (ui.charTab === 'vault') {
+    renderMuVaultTab(ui, bodyEl);
+    return;
+  }
   if (ui.charTab === 'armory') {
-    renderArmoryTab(ui, bodyEl);
+    renderArmorySetsTab(ui, bodyEl);
     return;
   }
 
+  renderTitanQuestCharacterTab(ui, bodyEl);
+}
+
+// ============================================================================
+// TAB 1: PERSONAJE E INVENTARIO ESTILO TITAN QUEST
+// ============================================================================
+function renderTitanQuestCharacterTab(ui, bodyEl) {
   const stats = getPlayerStats();
+  const statSubTab = ui.tqStatTab || 'primary';
   const bagFilter = ui.bagFilter || 'gear';
-  const allEntries = Object.entries(state.inventory).filter(([, q]) => q > 0);
+  const activeSlot = ui.activeEquipSlot || null;
+  const activeHand = state.equipment?.activeHand || 'none';
+
   const ownedTools = Object.entries(state.tools || {}).filter(([, lv]) => lv > 0);
+  const ownedGear = getAllOwnedGearEntries();
+  const allEntries = Object.entries(state.inventory).filter(([, q]) => q > 0);
   const gemIds = new Set(Object.keys(WEAPON_GEMS));
   const questItemIds = new Set(
     (GameData.quests || []).flatMap((q) => [q.targetItem, q.itemId, q.reqItem]).filter(Boolean)
   );
-  const filteredEntries = allEntries.filter(([id]) => {
-    if (bagFilter === 'all') return true;
-    if (bagFilter === 'gear') return false;
-    const it = GameData.itemMap[id];
-    if (!it) return false;
-    if (bagFilter === 'consumable_upg') {
-      return it.category === 'consumable' || gemIds.has(id) || it.category === 'ingot' || it.category === 'refined';
-    }
-    if (bagFilter === 'quest') {
-      return it.category === 'quest' || it.category === 'monster' || questItemIds.has(id);
-    }
-    if (bagFilter === 'material') {
-      return it.category !== 'consumable' && !gemIds.has(id) && it.category !== 'quest';
-    }
-    return true;
-  });
 
-  if (!ui.selectedBagItemId || !state.inventory[ui.selectedBagItemId]) {
-    ui.selectedBagItemId = filteredEntries[0]?.[0] || allEntries[0]?.[0] || null;
-  }
+  // Calcular métricas estilo Titan Quest
+  const atkSpeedPct = Math.round(100 + (state.attributes.str - 1) * 4 + (stats.weaponRefinePlus || 0) * 5);
+  const dps = Math.round(stats.atk * (atkSpeedPct / 100) * (1 + stats.critChance * 0.65));
+  const dmgBlocked = stats.blockPct > 0 ? Math.round(stats.def * 1.4 + (stats.shield?.def || 0) * 4) : 0;
 
-  const layout = document.createElement('div');
-  layout.className = 'mu-layout';
-
-  // =========================================================================
-  // COLUMNA IZQUIERDA: PERSONAJE ESTILO MU ONLINE + RANURAS + ATRIBUTOS
-  // =========================================================================
-  const leftCol = document.createElement('div');
-  leftCol.className = 'mu-panel';
-
-  const activeSlot = ui.activeEquipSlot || null;
-  const powerScore = Math.round(stats.atk * 2.2 + stats.def * 2.5 + stats.maxHp * 0.35 + stats.critChance * 120);
-
+  // Quick equip / gem socketing drawer when clicking a paperdoll slot
   let quickEquipHtml = '';
   if (activeSlot) {
     const slotCfg = {
-      weapon: { title: 'Armas y Engarce de Gemas', list: state.unlockedWeapons || [], map: GameData.weapons, cur: state.equipment.weapon },
-      armor: { title: 'Cambiar Coraza', list: state.unlockedArmors || [], map: GameData.armors, cur: state.equipment.armor },
-      helmet: { title: 'Cambiar Casco', list: ['none', ...(state.unlockedHelmets || [])], map: GameData.helmets, cur: state.equipment.helmet },
-      gauntlets: { title: 'Cambiar Guanteletes', list: ['none', ...(state.unlockedGauntlets || [])], map: GameData.gauntlets, cur: state.equipment.gauntlets },
-      legs: { title: 'Cambiar Piernas / Quijotes', list: ['none', ...(state.unlockedLegs || [])], map: GameData.legs, cur: state.equipment.legs },
-      boots: { title: 'Cambiar Botas', list: ['none', ...(state.unlockedBoots || [])], map: GameData.boots, cur: state.equipment.boots },
-      shield: { title: 'Cambiar Escudo', list: ['none', ...(state.unlockedShields || [])], map: GameData.shields, cur: state.equipment.shield },
-      amulet: { title: 'Cambiar Reliquia', list: state.unlockedAmulets || [], map: GameData.amulets, cur: state.equipment.amulet }
+      weapon: { title: 'Armas y Gemas', list: state.unlockedWeapons || [], map: GameData.weapons, cur: state.equipment.weapon },
+      armor: { title: 'Corazas', list: state.unlockedArmors || [], map: GameData.armors, cur: state.equipment.armor },
+      helmet: { title: 'Cascos', list: ['none', ...(state.unlockedHelmets || [])], map: GameData.helmets, cur: state.equipment.helmet },
+      gauntlets: { title: 'Guanteletes', list: ['none', ...(state.unlockedGauntlets || [])], map: GameData.gauntlets, cur: state.equipment.gauntlets },
+      legs: { title: 'Piernas / Quijotes', list: ['none', ...(state.unlockedLegs || [])], map: GameData.legs, cur: state.equipment.legs },
+      boots: { title: 'Botas', list: ['none', ...(state.unlockedBoots || [])], map: GameData.boots, cur: state.equipment.boots },
+      shield: { title: 'Escudos', list: ['none', ...(state.unlockedShields || [])], map: GameData.shields, cur: state.equipment.shield },
+      amulet: { title: 'Reliquias / Amuletos', list: state.unlockedAmulets || [], map: GameData.amulets, cur: state.equipment.amulet }
     }[activeSlot];
 
     if (slotCfg) {
@@ -171,13 +152,12 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         .map((id) => {
           const item = slotCfg.map[id];
           if (!item) return '';
-          const eq = slotCfg.cur === id && (activeSlot !== 'weapon' || state.equipment.activeHand !== 'none');
+          const eq = slotCfg.cur === id && (activeSlot !== 'weapon' || activeHand !== 'none');
           const plusLv = activeSlot === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', id) - 1) : 0;
-          const plusTag = plusLv > 0 ? ` +${plusLv}` : '';
           return `
-            <button class="mu-quick-chip rarity-${item.rarity || 'common'} ${eq ? 'equipped' : ''}" data-quick-eq="${activeSlot}:${id}">
+            <button type="button" class="mu-quick-chip rarity-${item.rarity || 'common'} ${eq ? 'equipped' : ''}" data-quick-eq="${activeSlot}:${id}">
               ${iconHTML(item.iconKey, 20)}
-              <span>${item.name}${plusTag}${eq ? ' ✓' : ''}</span>
+              <span>${item.name}${plusLv > 0 ? ` +${plusLv}` : ''}${eq ? ' ✓' : ''}</span>
             </button>
           `;
         })
@@ -185,429 +165,435 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
       const emptyHandBtn =
         activeSlot === 'weapon'
-          ? `<button class="mu-quick-chip ${state.equipment.activeHand === 'none' ? 'equipped' : ''}" data-set-hand="none"><span>Mano vacía${state.equipment.activeHand === 'none' ? ' ✓' : ''}</span></button>`
+          ? `<button type="button" class="mu-quick-chip ${activeHand === 'none' ? 'equipped' : ''}" data-set-hand="none"><span>Mano vacía${activeHand === 'none' ? ' ✓' : ''}</span></button>`
           : '';
 
-      let gemSectionHtml = '';
+      let gemHtml = '';
       if (activeSlot === 'weapon' && stats.weapon && stats.weapon.id !== 'none') {
         const curGem = stats.weaponGem;
-        const gemButtons = Object.values(WEAPON_GEMS)
+        const gemBtns = Object.values(WEAPON_GEMS)
           .map((g) => {
             const qty = state.inventory[g.id] || 0;
             const isCur = curGem?.id === g.id;
             return `
-              <button class="mu-quick-chip ${isCur ? 'equipped' : ''}" data-socket-gem="${g.id}" ${qty <= 0 && !isCur ? 'disabled style="opacity:0.45"' : ''} title="${g.bonusLabel}">
+              <button type="button" class="mu-quick-chip ${isCur ? 'equipped' : ''}" data-socket-gem="${g.id}" ${qty <= 0 && !isCur ? 'disabled style="opacity:0.42"' : ''} title="${g.bonusLabel}">
                 <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${g.color};box-shadow:0 0 6px ${g.color}"></span>
                 <span>${g.name} (${qty})</span>
               </button>
             `;
           })
           .join('');
-        gemSectionHtml = `
-          <div style="margin-top:8px;padding-top:7px;border-top:1px solid rgba(210,168,96,0.2)">
-            <div class="section-heading" style="margin-bottom:5px">
-              <span style="font-size:11px">Gema en ${stats.weapon.name}: ${curGem ? `<strong style="color:${curGem.color}">${curGem.name} (${curGem.bonusLabel})</strong>` : 'Vacía'}</span>
-              ${curGem ? '<button class="btn btn-ghost btn-sm" id="btn-unsocket-gem" style="padding:2px 6px;font-size:10px">Quitar</button>' : ''}
+        gemHtml = `
+          <div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(198,159,89,0.22)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:10.5px;color:#e4cfa4">
+              <span>Gema en ${stats.weapon.name}: ${curGem ? `<strong style="color:${curGem.color}">${curGem.name} (${curGem.bonusLabel})</strong>` : 'Vacía'}</span>
+              ${curGem ? '<button type="button" class="btn btn-ghost btn-sm" id="btn-unsocket-gem" style="padding:2px 6px;font-size:10px">Quitar</button>' : ''}
             </div>
-            <div class="mu-quick-equip-row">${gemButtons}</div>
+            <div class="mu-quick-equip-row">${gemBtns}</div>
           </div>
         `;
       }
 
       quickEquipHtml = `
-        <div class="mu-quick-equip">
-          <div class="section-heading">
+        <div class="mu-quick-equip" style="margin-top:6px;background:rgba(12,10,8,0.92);border:1px solid #b58d46;border-radius:5px;padding:7px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-size:11px;font-weight:700;color:#f5d27a">
             <span>${slotCfg.title}</span>
-            <button class="btn btn-ghost btn-sm" id="btn-close-quick-eq" style="padding:2px 7px">Cerrar</button>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-jump-vault" style="padding:2px 7px;font-size:10px">Abrir Baúl MU</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-close-quick-eq" style="padding:2px 7px;font-size:10px">✕</button>
+            </div>
           </div>
-          <div class="mu-quick-equip-row">${chips}${emptyHandBtn || ''}${!chips ? '<span class="card-sub">Forja nuevo equipo en la Mesa de Crafteo.</span>' : ''}</div>
-          ${gemSectionHtml}
+          <div class="mu-quick-equip-row">${chips}${emptyHandBtn || ''}${!chips ? '<span class="card-sub">Saca armaduras o armas del Baúl MU o forjalas en tu mesa.</span>' : ''}</div>
+          ${gemHtml}
         </div>
       `;
     }
   }
 
-  const activeHand = state.equipment?.activeHand || 'weapon';
-  const toolsSummary = [
-    { key: 'axe', label: 'Hacha', icon: 'tool_axe', lv: state.tools.axe },
-    { key: 'pickaxe', label: 'Pico', icon: 'tool_pickaxe', lv: state.tools.pickaxe },
-    { key: 'hoe', label: 'Pala', icon: 'tool_hoe', lv: state.tools.hoe },
-    { key: 'hammer', label: 'Martillo', icon: 'workbench', lv: state.tools.hammer }
-  ];
-
-  const weaponPlusLabel = stats.weaponRefinePlus > 0 ? ` +${stats.weaponRefinePlus}` : '';
-  const weaponGemDot = stats.weaponGem
-    ? `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${stats.weaponGem.color};box-shadow:0 0 6px ${stats.weaponGem.color};margin-left:3px;vertical-align:middle"></span>`
-    : '';
-
-  const setBonusHtml = (stats.activeSets || []).length > 0
-    ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 6px">${stats.activeSets
-        .map(
-          (s) =>
-            `<span class="tag ${s.active ? 'tag-up' : 'tag-gold'}" style="font-size:10px" title="${s.bonusDesc}">Set ${s.name}: ${s.count}/${s.needed}${s.active ? ` · ${s.bonusDesc}` : ''}</span>`
-        )
-        .join('')}</div>`
-    : '';
-
-  leftCol.innerHTML = `
-    <div class="section-heading">
-      <span>${getRankTitle()} · Nv.${state.level}</span>
-      <span class="tag tag-gold">XP ${state.xp}/${state.level * 120}</span>
-    </div>
-
-    <div class="mu-paperdoll-stage">
-      <div class="mu-paperdoll-col">
-        <button class="mu-equip-slot rarity-${stats.weapon.rarity || 'common'} ${activeSlot === 'weapon' ? 'active-slot' : ''}" data-open-slot="weapon" title="${stats.weapon.name}${weaponPlusLabel}">
-          <span class="mu-slot-label">Arma</span>
-          ${iconHTML(stats.weapon.iconKey, 34)}
-          <span class="mu-slot-tier">${stats.weaponRefinePlus > 0 ? `+${stats.weaponRefinePlus}` : stats.weapon.tier > 0 ? `T${stats.weapon.tier}` : '—'}</span>
-        </button>
-        <button class="mu-equip-slot rarity-${stats.gauntlets.rarity || 'common'} ${activeSlot === 'gauntlets' ? 'active-slot' : ''}" data-open-slot="gauntlets" title="${stats.gauntlets.name}">
-          <span class="mu-slot-label">Manos</span>
-          ${iconHTML(stats.gauntlets.iconKey, 32)}
-          <span class="mu-slot-tier">${stats.gauntlets.tier > 0 ? `T${stats.gauntlets.tier}` : '—'}</span>
-        </button>
-        <button class="mu-equip-slot rarity-${stats.legs.rarity || 'common'} ${activeSlot === 'legs' ? 'active-slot' : ''}" data-open-slot="legs" title="${stats.legs.name}">
-          <span class="mu-slot-label">Piernas</span>
-          ${iconHTML(stats.legs.iconKey, 32)}
-          <span class="mu-slot-tier">${stats.legs.tier > 0 ? `T${stats.legs.tier}` : '—'}</span>
-        </button>
-        ${stats.hasWeaponEquipped ? '<button type="button" class="btn btn-ghost btn-sm" data-quick-eq="weapon:none" style="padding:2px 6px;font-size:9px;margin-top:2px">Desequipar</button>' : ''}
-      </div>
-
-      <div class="mu-hero-figure">
-        <button class="mu-equip-slot rarity-${stats.helmet.rarity || 'common'} ${activeSlot === 'helmet' ? 'active-slot' : ''}" data-open-slot="helmet" title="${stats.helmet.name}" style="width:52px;height:52px;margin-bottom:4px">
-          <span class="mu-slot-label">Casco</span>
-          ${iconHTML(stats.helmet.iconKey, 30)}
-        </button>
-        <div class="mu-hero-pedestal-ring"></div>
-        ${buildHeroSilhouetteSVG(stats)}
-        <div class="mu-hero-power-pill">PODER ${powerScore}</div>
-      </div>
-
-      <div class="mu-paperdoll-col">
-        <button class="mu-equip-slot rarity-${stats.shield.rarity || 'common'} ${activeSlot === 'shield' ? 'active-slot' : ''}" data-open-slot="shield" title="${stats.shield.name}">
-          <span class="mu-slot-label">Escudo</span>
-          ${iconHTML(stats.shield.iconKey, 32)}
-          <span class="mu-slot-tier">${stats.shield.tier > 0 ? `T${stats.shield.tier}` : '—'}</span>
-        </button>
-        <button class="mu-equip-slot rarity-${stats.armor.rarity || 'common'} ${activeSlot === 'armor' ? 'active-slot' : ''}" data-open-slot="armor" title="${stats.armor.name}">
-          <span class="mu-slot-label">Coraza</span>
-          ${iconHTML(stats.armor.iconKey, 34)}
-          <span class="mu-slot-tier">T${stats.armor.tier || 1}</span>
-        </button>
-        <button class="mu-equip-slot rarity-${stats.boots.rarity || 'common'} ${activeSlot === 'boots' ? 'active-slot' : ''}" data-open-slot="boots" title="${stats.boots.name}">
-          <span class="mu-slot-label">Botas</span>
-          ${iconHTML(stats.boots.iconKey, 32)}
-          <span class="mu-slot-tier">${stats.boots.tier > 0 ? `T${stats.boots.tier}` : '—'}</span>
-        </button>
-        <button class="mu-equip-slot rarity-${stats.amulet.rarity || 'common'} ${activeSlot === 'amulet' ? 'active-slot' : ''}" data-open-slot="amulet" title="${stats.amulet.name}">
-          <span class="mu-slot-label">Reliquia</span>
-          ${iconHTML(stats.amulet.iconKey, 30)}
-          <span class="mu-slot-tier">${stats.amulet.tier > 0 ? `T${stats.amulet.tier}` : '—'}</span>
-        </button>
-      </div>
-    </div>
-
-    ${setBonusHtml}
-    ${quickEquipHtml}
-
-    <div class="mu-tool-belt">
-      ${toolsSummary
-        .map(
-          (t) => `
-          <button type="button" class="mu-tool-cell" data-set-hand="${activeHand === t.key ? 'weapon' : t.key}" ${t.lv <= 0 ? 'disabled style="opacity:0.45"' : ''} style="${activeHand === t.key ? 'border-color:#f5c85b;box-shadow:0 0 8px rgba(245,200,91,0.35)' : ''}" title="${t.label} Nv.${t.lv} (toca para empuñar)">
-            ${iconHTML(t.icon, 22)}
-            <small>${t.label} Nv.${t.lv}</small>
-          </button>
-        `
-        )
-        .join('')}
-    </div>
-
-    <div class="mu-stats-grid">
-      <div class="mu-stat-box"><span>Vida</span><strong>${Math.round(state.hp)} / ${stats.maxHp}</strong></div>
-      <div class="mu-stat-box"><span>Energía</span><strong>${Math.round(state.energy)} / ${stats.maxEnergy}</strong></div>
-      <div class="mu-stat-box"><span>Ataque</span><strong>${stats.atk} (${Math.round(stats.critChance * 100)}% Crít)</strong></div>
-      <div class="mu-stat-box"><span>Defensa</span><strong>${stats.def}</strong></div>
-      <div class="mu-stat-box"><span>Comercio</span><strong>+${Math.round((stats.tradeBonus - 1) * 100)}%</strong></div>
-      <div class="mu-stat-box"><span>Bodega</span><strong>${getCargoUsed()} / ${getMaxCargo()}</strong></div>
-    </div>
-
-    <div class="section-heading" style="margin-top:2px">
-      <span>Maestrías del Héroe</span>
-      ${state.attrPoints > 0 ? `<span class="tag tag-up">+${state.attrPoints} pts</span>` : '<span class="card-sub">Sube de nivel para sumar</span>'}
-    </div>
-    <div class="stat-line">
-      <div><strong>Fuerza (${state.attributes.str})</strong><div class="card-sub">+4 ATK · +1.5% Crítico</div></div>
-      <button class="btn btn-gold btn-sm" data-attr="str" ${state.attrPoints > 0 ? '' : 'disabled'}>+1</button>
-    </div>
-    <div class="stat-line">
-      <div><strong>Vitalidad (${state.attributes.vit})</strong><div class="card-sub">+18 HP Máx · +2 DEF</div></div>
-      <button class="btn btn-gold btn-sm" data-attr="vit" ${state.attrPoints > 0 ? '' : 'disabled'}>+1</button>
-    </div>
-    <div class="stat-line">
-      <div><strong>Comercio (${state.attributes.trade})</strong><div class="card-sub">+4% venta · +12 Energía</div></div>
-      <button class="btn btn-gold btn-sm" data-attr="trade" ${state.attrPoints > 0 ? '' : 'disabled'}>+1</button>
-    </div>
-  `;
-
-  // =========================================================================
-  // COLUMNA DERECHA: INVENTARIO EN CUADRÍCULA MU ONLINE + TOOLTIP OSCURO
-  // =========================================================================
-  const rightCol = document.createElement('div');
-  rightCol.className = 'mu-panel';
-
-  const ownedWeaponsList = (state.unlockedWeapons || []).filter((id) => id !== 'none' && GameData.weapons[id]);
-  const ownedArmorsList = (state.unlockedArmors || []).filter((id) => GameData.armors[id]);
-  const ownedHelmetsList = (state.unlockedHelmets || []).filter((id) => id !== 'none' && GameData.helmets[id]);
-  const ownedGauntletsList = (state.unlockedGauntlets || []).filter((id) => id !== 'none' && GameData.gauntlets[id]);
-  const ownedLegsList = (state.unlockedLegs || []).filter((id) => id !== 'none' && GameData.legs[id]);
-  const ownedBootsList = (state.unlockedBoots || []).filter((id) => id !== 'none' && GameData.boots[id]);
-  const ownedShieldsList = (state.unlockedShields || []).filter((id) => id !== 'none' && GameData.shields[id]);
-  const ownedAmuletsList = (state.unlockedAmulets || []).filter((id) => id !== 'none' && GameData.amulets[id]);
-  const totalGearCount =
-    ownedWeaponsList.length +
-    ownedTools.length +
-    ownedArmorsList.length +
-    ownedHelmetsList.length +
-    ownedGauntletsList.length +
-    ownedLegsList.length +
-    ownedBootsList.length +
-    ownedShieldsList.length +
-    ownedAmuletsList.length;
-
-  const filters = [
-    { id: 'gear', label: `Equipo (${totalGearCount})` },
-    { id: 'consumable_upg', label: 'Pociones y Mejoras' },
-    { id: 'quest', label: 'Misiones' },
-    { id: 'material', label: 'Recursos' },
-    { id: 'all', label: `Todo (${allEntries.length})` }
-  ];
-
-  let cellsHtml = [];
-  let tooltipHtml = '<div class="card-sub">Toca una casilla del inventario para inspeccionar, equipar o usar el objeto.</div>';
-  const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
+  // Build bottom grid cells for active pouch
+  const cellsHtml = [];
+  let inspectorHtml = '<span class="card-sub">Toca cualquier ranura para equipar, desequipar, usar o guardar en el Baúl MU.</span>';
 
   if (bagFilter === 'gear') {
-    const gearItems = [];
-    for (const id of ownedWeaponsList) {
-      const w = GameData.weapons[id];
-      const plus = Math.max(0, getGearUpgradeLevel('weapon', id) - 1);
-      const isEq = state.equipment.weapon === id && state.equipment.activeHand === 'weapon';
-      gearItems.push({
-        kind: 'weapon',
-        id,
-        name: w.name,
-        iconKey: w.iconKey,
-        rarity: w.rarity || 'common',
-        topBadge: plus > 0 ? `+${plus}` : `T${w.tier || 1}`,
-        bottomLabel: isEq ? 'EN MANO' : 'Arma',
-        equipped: isEq
+    const combinedGear = [];
+    for (const entry of ownedGear) {
+      const plus = entry.kind === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', entry.id) - 1) : 0;
+      combinedGear.push({
+        selKey: `gear:${entry.kind}:${entry.id}`,
+        kind: entry.kind,
+        id: entry.id,
+        name: entry.item.name,
+        desc: entry.item.desc || '',
+        iconKey: entry.item.iconKey,
+        rarity: entry.item.rarity || 'common',
+        badge: plus > 0 ? `+${plus}` : `T${entry.item.tier || 1}`,
+        qtyLabel: isGearEquipped(entry.kind, entry.id) ? 'ON' : SLOT_LABELS[entry.kind]?.slice(0, 4) || '',
+        equipped: isGearEquipped(entry.kind, entry.id),
+        item: entry.item
       });
     }
     for (const [toolKey, lv] of ownedTools) {
       const tDef = GameData.tools[toolKey];
-      const isEq = state.equipment.activeHand === toolKey;
-      const rarity = lv >= 6 ? 'mythic' : lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common';
-      gearItems.push({
+      const eq = activeHand === toolKey;
+      combinedGear.push({
+        selKey: `tool:${toolKey}`,
         kind: 'tool',
         id: toolKey,
-        name: tDef?.name || toolKey,
+        name: `${tDef?.name || toolKey} (Nv.${lv})`,
+        desc: 'Herramienta de recolección. Empuñala en la mano derecha.',
         iconKey: tDef?.iconKey || 'tool_pickaxe',
-        rarity,
-        topBadge: `Nv.${lv}`,
-        bottomLabel: isEq ? 'EN MANO' : (tDef?.name || toolKey).split(' ')[0],
-        equipped: isEq
-      });
-    }
-    const pushExtraSlots = (list, dict, kind, label) => {
-      for (const id of list) {
-        const piece = dict[id];
-        if (!piece) continue;
-        const isEq = state.equipment[kind] === id;
-        gearItems.push({
-          kind,
-          id,
-          name: piece.name,
-          iconKey: piece.iconKey,
-          rarity: piece.rarity || 'common',
-          topBadge: `T${piece.tier || 1}`,
-          bottomLabel: isEq ? 'PUESTO' : label,
-          equipped: isEq
-        });
-      }
-    };
-    pushExtraSlots(ownedHelmetsList, GameData.helmets, 'helmet', 'Casco');
-    for (const id of ownedArmorsList) {
-      const a = GameData.armors[id];
-      const isEq = state.equipment.armor === id;
-      gearItems.push({
-        kind: 'armor',
-        id,
-        name: a.name,
-        iconKey: a.iconKey,
-        rarity: a.rarity || 'common',
-        topBadge: `T${a.tier || 1}`,
-        bottomLabel: isEq ? 'PUESTA' : 'Coraza',
-        equipped: isEq
-      });
-    }
-    pushExtraSlots(ownedGauntletsList, GameData.gauntlets, 'gauntlets', 'Manos');
-    pushExtraSlots(ownedLegsList, GameData.legs, 'legs', 'Piernas');
-    pushExtraSlots(ownedBootsList, GameData.boots, 'boots', 'Botas');
-    pushExtraSlots(ownedShieldsList, GameData.shields, 'shield', 'Escudo');
-    for (const id of ownedAmuletsList) {
-      const am = GameData.amulets[id];
-      const isEq = state.equipment.amulet === id;
-      gearItems.push({
-        kind: 'amulet',
-        id,
-        name: am.name,
-        iconKey: am.iconKey,
-        rarity: am.rarity || 'common',
-        topBadge: `T${am.tier || 1}`,
-        bottomLabel: isEq ? 'ACTIVA' : 'Reliquia',
-        equipped: isEq
+        rarity: lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common',
+        badge: `N${lv}`,
+        qtyLabel: eq ? 'ON' : 'HERR',
+        equipped: eq
       });
     }
 
-    tooltipHtml =
-      gearItems.length === 0
-        ? '<div class="card-sub">Aún no tenés armas ni armaduras. Usá <strong>Manos (H)</strong> o tu <strong>Mesa de Crafteo</strong> para forjar tu Set Guardia de la Llanura o herramientas.</div>'
-        : '<div class="card-sub">Toca cualquier <strong>arma, herramienta o pieza de armadura</strong> para equiparla o quitártela. Completa las 6 piezas del <strong>Set Guardia de la Llanura</strong> para activar su bono (+5 DEF y +10% resistencia).</div>';
+    if (!ui.tqSelectedKey || !combinedGear.some((g) => g.selKey === ui.tqSelectedKey)) {
+      ui.tqSelectedKey = combinedGear[0]?.selKey || null;
+    }
+    const selGear = combinedGear.find((g) => g.selKey === ui.tqSelectedKey) || null;
 
-    const unequipableKinds = new Set(['weapon', 'helmet', 'gauntlets', 'legs', 'boots', 'shield']);
-    const totalCells = Math.max(18, Math.ceil(gearItems.length / 6) * 6);
-    for (let i = 0; i < totalCells; i++) {
-      const g = gearItems[i];
+    const slotsCount = Math.max(20, Math.ceil(combinedGear.length / 10) * 10);
+    for (let i = 0; i < slotsCount; i++) {
+      const g = combinedGear[i];
       if (!g) {
-        cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
+        cellsHtml.push('<div class="tq-cell" aria-hidden="true"></div>');
         continue;
       }
-      const actionAttr =
-        g.kind === 'tool'
-          ? `data-bag-hand="${g.equipped ? 'none' : g.id}"`
-          : `data-bag-eq="${g.kind}:${g.equipped && unequipableKinds.has(g.kind) ? 'none' : g.id}"`;
       cellsHtml.push(`
-        <button type="button" class="mu-cell has-item rarity-${g.rarity} ${g.equipped ? 'selected' : ''}" ${actionAttr} title="${g.name} (toca para ${g.equipped ? 'desequipar' : 'equipar'})">
-          <span class="slot-badge-top" style="color:${g.equipped ? '#7ee2aa' : '#f5c85b'}">${g.topBadge}</span>
-          ${iconHTML(g.iconKey, 34)}
-          <span class="slot-qty" style="font-size:8.5px">${g.bottomLabel}</span>
+        <button type="button" class="tq-cell has-item ${g.equipped ? 'is-equipped' : ''} ${ui.tqSelectedKey === g.selKey ? 'selected' : ''}" data-tq-sel="${g.selKey}" title="${g.name}">
+          <span class="tq-cell-badge">${g.badge}</span>
+          ${iconHTML(g.iconKey, 30)}
+          <span class="tq-cell-qty">${g.qtyLabel}</span>
         </button>
       `);
     }
+
+    if (selGear) {
+      const canDeposit = selGear.kind !== 'tool' && selGear.kind !== 'amulet' && selGear.id !== 'tunica_viajero';
+      const statSummary = selGear.item
+        ? [
+            selGear.item.atk ? `+${selGear.item.atk} ATK` : '',
+            selGear.item.def ? `+${selGear.item.def} DEF` : '',
+            selGear.item.bonusHp ? `+${selGear.item.bonusHp} HP` : '',
+            selGear.item.blockPct ? `+${selGear.item.blockPct}% Bloq` : ''
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+
+      const eqBtnLabel = selGear.equipped ? 'Desequipar' : 'Equipar';
+      const eqBtnAction =
+        selGear.kind === 'tool'
+          ? `data-set-hand="${selGear.equipped ? 'none' : selGear.id}"`
+          : `data-quick-eq="${selGear.kind}:${selGear.equipped && selGear.kind !== 'armor' ? 'none' : selGear.id}"`;
+
+      inspectorHtml = `
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
+          ${iconHTML(selGear.iconKey, 32)}
+          <div style="min-width:0">
+            <div style="font-weight:800;font-size:12px;color:#fff4d4">${selGear.name} <span style="font-size:10px;color:#86efac">${statSummary}</span></div>
+            <div class="card-sub" style="font-size:10px">${selGear.desc}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <button type="button" class="btn ${selGear.equipped ? 'btn-ghost' : 'btn-gold'} btn-sm" ${eqBtnAction}>${eqBtnLabel}</button>
+          ${canDeposit ? `<button type="button" class="btn btn-primary btn-sm" data-deposit-vault="${selGear.kind}:${selGear.id}">Guardar en Baúl MU</button>` : ''}
+        </div>
+      `;
+    } else {
+      inspectorHtml = `
+        <span class="card-sub">No tenés equipo en tu bolsa. Abrí el <strong>Baúl MU</strong> para sacar el Set Guardia de la Llanura o armas para probar.</span>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-empty-open-vault">Abrir Baúl MU</button>
+      `;
+    }
   } else {
-    const totalCells = Math.max(30, Math.ceil(filteredEntries.length / 6) * 6);
-    for (let i = 0; i < totalCells; i++) {
-      const entry = filteredEntries[i];
+    const filtered = allEntries.filter(([id]) => {
+      const it = GameData.itemMap[id];
+      if (!it) return false;
+      if (bagFilter === 'consumable_upg') {
+        return it.category === 'consumable' || gemIds.has(id) || it.category === 'ingot' || it.category === 'refined';
+      }
+      if (bagFilter === 'quest') {
+        return it.category === 'quest' || it.category === 'monster' || questItemIds.has(id);
+      }
+      if (bagFilter === 'material') {
+        return it.category !== 'consumable' && !gemIds.has(id) && it.category !== 'quest';
+      }
+      return true;
+    });
+
+    if (!ui.selectedBagItemId || !filtered.some(([id]) => id === ui.selectedBagItemId)) {
+      ui.selectedBagItemId = filtered[0]?.[0] || null;
+    }
+    const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
+    const selQty = selItem ? state.inventory[selItem.id] || 0 : 0;
+
+    const slotsCount = Math.max(20, Math.ceil(filtered.length / 10) * 10);
+    for (let i = 0; i < slotsCount; i++) {
+      const entry = filtered[i];
       if (!entry) {
-        cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
+        cellsHtml.push('<div class="tq-cell" aria-hidden="true"></div>');
         continue;
       }
       const [id, qty] = entry;
       const item = GameData.itemMap[id];
       if (!item) {
-        cellsHtml.push('<div class="mu-cell" aria-hidden="true"></div>');
+        cellsHtml.push('<div class="tq-cell" aria-hidden="true"></div>');
         continue;
       }
-      const sel = ui.selectedBagItemId === id;
-      const activeSeed = state.activeSeedId === id;
-      const isCons = item.category === 'consumable';
-      const isBld = item.category === 'building';
-      const badge = activeSeed
-        ? '<span class="slot-badge-top" style="color:#7ee2aa">ACT</span>'
-        : isBld
-          ? '<span class="slot-badge-top" style="color:#f5c85b">OBRA</span>'
-          : isCons
-            ? '<span class="slot-badge-top" style="color:#fda4af">USO</span>'
-            : '';
-
+      const badge = gemIds.has(id) ? 'GEMA' : item.category === 'building' ? 'OBRA' : '';
       cellsHtml.push(`
-        <button class="mu-cell has-item rarity-${item.rarity || 'common'} ${sel ? 'selected' : ''}" data-sel-bag="${id}" title="${item.name}">
-          ${badge}
-          ${iconHTML(item.iconKey, 34)}
-          <span class="slot-qty">×${qty}</span>
+        <button type="button" class="tq-cell has-item ${ui.selectedBagItemId === id ? 'selected' : ''}" data-sel-bag="${id}" title="${item.name}">
+          ${badge ? `<span class="tq-cell-badge">${badge}</span>` : ''}
+          ${iconHTML(item.iconKey, 30)}
+          <span class="tq-cell-qty">${qty}</span>
         </button>
       `);
     }
 
-    if (selItem && (state.inventory[selItem.id] || 0) > 0) {
-      const qty = state.inventory[selItem.id];
-      const here = economy.getSellPrice(state.currentIslandId, selItem.id);
-      const best = economy.getBestIslandFor(selItem.id);
-      const profitDiff = best ? best.price - here : 0;
-      const isConsumable = selItem.category === 'consumable';
-      const isSeed = selItem.category === 'seed';
-      const isBuilding = selItem.category === 'building';
-      const isActiveSeed = state.activeSeedId === selItem.id;
-      const rarity = selItem.rarity || 'common';
-      const bRule = isBuilding ? building.canBuildHere(selItem.buildingId, state.currentIslandId) : null;
-
-      tooltipHtml = `
-        <div class="inspector-hero">
-          <div class="inspector-icon-pedestal rarity-${rarity}">${iconHTML(selItem.iconKey, 42)}</div>
-          <div style="flex:1;min-width:0">
-            <div class="card-title rarity-text-${rarity}">
-              ${selItem.name}
-              <span class="tag tag-gold">×${qty}</span>
-            </div>
-            <div class="card-sub" style="color:var(--bronze-light)">${RARITY_LABELS[rarity] || 'Común'} · Tier ${selItem.tier || 1}</div>
-            <div class="card-sub">${selItem.desc || 'Mercancía comercial del Archipiélago.'}</div>
+    if (selItem && selQty > 0) {
+      let actionBtn = '';
+      if (selItem.category === 'consumable') {
+        actionBtn = '<button type="button" class="btn btn-success btn-sm" id="btn-bag-use">Usar ahora</button>';
+      } else if (selItem.category === 'building') {
+        actionBtn = '<button type="button" class="btn btn-gold btn-sm" id="btn-bag-place">Colocar en Isla</button>';
+      } else if (selItem.category === 'seed') {
+        actionBtn = '<button type="button" class="btn btn-gold btn-sm" id="btn-bag-seed">Equipar Semilla</button>';
+      } else if (gemIds.has(selItem.id) && stats.weapon && stats.weapon.id !== 'none') {
+        actionBtn = `<button type="button" class="btn btn-gold btn-sm" data-socket-gem="${selItem.id}">Engarzar en ${stats.weapon.name}</button>`;
+      }
+      inspectorHtml = `
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1">
+          ${iconHTML(selItem.iconKey, 32)}
+          <div style="min-width:0">
+            <div style="font-weight:800;font-size:12px;color:#fff4d4">${selItem.name} ×${selQty} <span style="font-size:10px;color:#d6c096">(${RARITY_LABELS[selItem.rarity] || 'Común'})</span></div>
+            <div class="card-sub" style="font-size:10px">${selItem.desc || ''}</div>
           </div>
         </div>
-
-        ${isBuilding ? '' : `
-          <div class="mu-stats-grid">
-            <div class="mu-stat-box"><span>Venta aquí</span><strong>${here} oro</strong></div>
-            <div class="mu-stat-box">
-              <span>Mejor puerto</span>
-              <strong>${best ? `${best.island.name} (${best.price})` : `${here}`}</strong>
-            </div>
-          </div>
-        `}
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding-top:2px">
-          ${isBuilding
-            ? `<span class="card-sub">${bRule?.ok ? 'Listo para colocar físicamente en esta isla.' : bRule?.reason || 'Solo en Isla Refugio'}</span>`
-            : `<span class="inline-price">
-                 Lote: ${iconHTML('gold_coin', 15)} ${here * qty}
-                 ${profitDiff > 0 ? `<span class="tag tag-up">+${profitDiff * qty} en ${best.island.name}</span>` : ''}
-               </span>`}
-          <div style="display:flex;gap:6px">
-            ${isBuilding ? `<button class="btn btn-gold btn-sm" id="btn-bag-place" ${bRule?.ok ? '' : 'disabled'}>Colocar en el mapa</button>` : ''}
-            ${isConsumable ? '<button class="btn btn-success btn-sm" id="btn-bag-use">Consumir</button>' : ''}
-            ${isSeed && !isActiveSeed ? '<button class="btn btn-primary btn-sm" id="btn-bag-seed">Equipar semilla</button>' : ''}
-            ${isSeed && isActiveSeed ? '<span class="tag tag-up">Semilla Activa</span>' : ''}
-          </div>
-        </div>
+        <div style="display:flex;gap:5px">${actionBtn}</div>
       `;
     }
   }
 
-  rightCol.innerHTML = `
-    <div class="section-heading">
-      <span>Inventario · Casillas MU</span>
-      <span class="tag tag-aegean">${getCargoUsed()}/${getMaxCargo()} carga</span>
+  // Stats Right Panel HTML (Primary vs Secondary)
+  const setBonusChips = (stats.activeSets || [])
+    .map(
+      (s) =>
+        `<div style="padding:5px 7px;border-radius:4px;border:1px solid ${s.active ? '#4ade80' : '#8a6e3e'};background:rgba(20,16,12,0.85);font-size:10px">
+          <strong style="color:${s.active ? '#86efac' : '#f5d27a'}">Set ${s.name} (${s.count}/${s.needed})</strong>
+          <div style="color:#d6c4a0">${s.bonusDesc}</div>
+        </div>`
+    )
+    .join('');
+
+  const rightPanelContent =
+    statSubTab === 'secondary'
+      ? `
+        <div class="tq-stat-section-title"><span>Bonos de Set Activos</span></div>
+        ${setBonusChips || '<div class="card-sub">Equipa piezas de un mismo set (ej. Guardia de la Llanura desde el Baúl MU) para activar su bono.</div>'}
+        <div class="tq-stat-section-title" style="margin-top:6px"><span>Cinturón de Herramientas</span></div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:5px">
+          ${[
+            { key: 'axe', label: 'Hacha', icon: 'tool_axe', lv: state.tools.axe },
+            { key: 'pickaxe', label: 'Pico', icon: 'tool_pickaxe', lv: state.tools.pickaxe },
+            { key: 'hoe', label: 'Pala', icon: 'tool_hoe', lv: state.tools.hoe },
+            { key: 'hammer', label: 'Martillo', icon: 'workbench', lv: state.tools.hammer }
+          ]
+            .map(
+              (t) => `
+              <button type="button" class="tq-pouch-btn ${activeHand === t.key ? 'active' : ''}" data-set-hand="${activeHand === t.key ? 'none' : t.key}" ${t.lv <= 0 ? 'disabled style="opacity:0.4"' : ''} style="justify-content:center;padding:5px">
+                ${iconHTML(t.icon, 16)} <span>${t.label} Nv.${t.lv}</span>
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+        <div class="tq-stat-section-title" style="margin-top:6px"><span>Comercio y Economía</span></div>
+        <div class="tq-stat-row"><span>Bono de Venta</span><span class="tq-val-num">+${Math.round((stats.tradeBonus - 1) * 100)}%</span></div>
+        <div class="tq-stat-row"><span>Capacidad Bodega</span><span class="tq-val-num">${getCargoUsed()} / ${getMaxCargo()}</span></div>
+        <div class="tq-stat-row"><span>Velocidad</span><span class="tq-val-num">${stats.speed}</span></div>
+      `
+      : `
+        <div class="tq-char-header">
+          <div>
+            <div class="tq-char-name">Héroe del Egeo</div>
+            <div class="tq-char-class">${getRankTitle()}</div>
+          </div>
+          <div style="text-align:right;font-size:10.5px;line-height:1.25">
+            <div>Nivel : <strong style="color:#fff4d4">${state.level}</strong></div>
+            <div style="color:#c4b292">XP : ${state.xp} / ${state.level * 120}</div>
+          </div>
+        </div>
+
+        <div class="tq-stat-section-title">
+          <span>Atributos</span>
+          <span style="color:${state.attrPoints > 0 ? '#4ade80' : '#9c8b70'};font-size:10px">${state.attrPoints} Puntos Disp.</span>
+        </div>
+
+        <div class="tq-stat-row">
+          <span><button type="button" class="tq-plus-btn" data-attr="vit" ${state.attrPoints > 0 ? '' : 'disabled'}>+</button>Salud</span>
+          <span class="tq-val-hp">${Math.round(state.hp)} / ${stats.maxHp}</span>
+        </div>
+        <div class="tq-stat-row">
+          <span><button type="button" class="tq-plus-btn" data-attr="trade" ${state.attrPoints > 0 ? '' : 'disabled'}>+</button>Energía</span>
+          <span class="tq-val-en">${Math.round(state.energy)} / ${stats.maxEnergy}</span>
+        </div>
+        <div class="tq-stat-row">
+          <span><button type="button" class="tq-plus-btn" data-attr="str" ${state.attrPoints > 0 ? '' : 'disabled'}>+</button>Fuerza</span>
+          <span class="tq-val-num">${state.attributes.str}</span>
+        </div>
+        <div class="tq-stat-row">
+          <span><button type="button" class="tq-plus-btn" data-attr="vit" ${state.attrPoints > 0 ? '' : 'disabled'}>+</button>Vitalidad</span>
+          <span class="tq-val-num">${state.attributes.vit}</span>
+        </div>
+        <div class="tq-stat-row">
+          <span><button type="button" class="tq-plus-btn" data-attr="trade" ${state.attrPoints > 0 ? '' : 'disabled'}>+</button>Comercio</span>
+          <span class="tq-val-num">${state.attributes.trade}</span>
+        </div>
+
+        <div class="tq-stat-section-title"><span>Resistencias</span></div>
+        <div class="tq-resist-row">
+          <div class="tq-resist-cell"><div class="tq-resist-orb" style="background:radial-gradient(#f97316,#7c2d12)">🔥</div><span class="tq-resist-val">${Math.min(80, stats.wearResistPct)}%</span></div>
+          <div class="tq-resist-cell"><div class="tq-resist-orb" style="background:radial-gradient(#38bdf8,#0c4a6e)">❄️</div><span class="tq-resist-val">0%</span></div>
+          <div class="tq-resist-cell"><div class="tq-resist-orb" style="background:radial-gradient(#c084fc,#581c87)">⚡</div><span class="tq-resist-val">0%</span></div>
+          <div class="tq-resist-cell"><div class="tq-resist-orb" style="background:radial-gradient(#4ade80,#14532d)">💧</div><span class="tq-resist-val">${stats.wearResistPct}%</span></div>
+          <div class="tq-resist-cell"><div class="tq-resist-orb" style="background:radial-gradient(#ef4444,#7f1d1d)">🛡️</div><span class="tq-resist-val">${stats.blockPct || 0}%</span></div>
+        </div>
+
+        <div class="tq-stat-section-title"><span>Ofensa</span></div>
+        <div class="tq-stat-row"><span>Daño Promedio</span><span class="tq-val-num">${stats.atk}</span></div>
+        <div class="tq-stat-row"><span>Vel. de Ataque</span><span class="tq-val-num">${atkSpeedPct}%</span></div>
+        <div class="tq-stat-row"><span>Daño por Segundo (DPS)</span><span class="tq-val-num">${dps}</span></div>
+
+        <div class="tq-stat-section-title"><span>Defensa</span></div>
+        <div class="tq-stat-row"><span>Armadura Combinada</span><span class="tq-val-num">${stats.def}</span></div>
+        <div class="tq-stat-row"><span>Prob. de Bloqueo</span><span class="tq-val-num">${stats.blockPct || 0}%</span></div>
+        <div class="tq-stat-row"><span>Daño Bloqueado</span><span class="tq-val-num">${dmgBlocked}</span></div>
+      `;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'tq-frame';
+  wrap.innerHTML = `
+    <div class="tq-meander"></div>
+    <div class="tq-top-grid">
+      <!-- IZQUIERDA: PAPERDOLL 3D TITAN QUEST -->
+      <div class="tq-paperdoll-panel">
+        <div class="tq-doll-grid">
+          <!-- Columna Izquierda: Arma + Set I/II + Guanteletes + Reliquia -->
+          <div class="tq-slot-col">
+            <div class="tq-set-toggle" title="Cambiar entre Arma (I) y Mano Vacía (II)">
+              <button type="button" class="tq-set-orb ${activeHand === 'weapon' ? 'active' : ''}" data-set-hand="weapon">I</button>
+              <button type="button" class="tq-set-orb ${activeHand === 'none' ? 'active' : ''}" data-set-hand="none">II</button>
+            </div>
+            <button type="button" class="tq-slot tall ${stats.hasWeaponEquipped ? 'filled' : ''} ${activeSlot === 'weapon' ? 'active-slot' : ''}" data-open-slot="weapon" title="${stats.weapon.name}">
+              <span class="tq-slot-tag">Arma</span>
+              ${iconHTML(stats.weapon.iconKey, 42)}
+              ${stats.weaponRefinePlus > 0 || stats.weaponGem ? `<span class="tq-slot-plus">+${stats.weaponRefinePlus || ''}</span>` : ''}
+            </button>
+            <button type="button" class="tq-slot ${stats.gauntlets.id !== 'none' ? 'filled' : ''} ${activeSlot === 'gauntlets' ? 'active-slot' : ''}" data-open-slot="gauntlets" title="${stats.gauntlets.name}">
+              <span class="tq-slot-tag">Manos</span>
+              ${iconHTML(stats.gauntlets.iconKey, 38)}
+            </button>
+            <button type="button" class="tq-slot ${stats.amulet.id !== 'none' ? 'filled' : ''} ${activeSlot === 'amulet' ? 'active-slot' : ''}" data-open-slot="amulet" title="${stats.amulet.name}">
+              <span class="tq-slot-tag">Reliq</span>
+              ${iconHTML(stats.amulet.iconKey, 36)}
+            </button>
+          </div>
+
+          <!-- Centro: Casco + Visor 3D Rotatorio del Héroe -->
+          <div class="tq-center-col">
+            <div class="tq-head-row">
+              <button type="button" class="tq-slot sm ${stats.helmet.id !== 'none' ? 'filled' : ''} ${activeSlot === 'helmet' ? 'active-slot' : ''}" data-open-slot="helmet" title="${stats.helmet.name}" style="width:52px;height:52px">
+                <span class="tq-slot-tag">Casco</span>
+                ${iconHTML(stats.helmet.iconKey, 38)}
+              </button>
+            </div>
+            <div class="tq-3d-stage">
+              <div id="tq-hero-3d-host" class="tq-hero-3d-host" title="Arrastra para rotar al héroe"></div>
+              <button type="button" class="tq-rot-btn left" id="tq-rot-left" title="Girar izquierda">⟲</button>
+              <button type="button" class="tq-rot-btn right" id="tq-rot-right" title="Girar derecha">⟳</button>
+            </div>
+          </div>
+
+          <!-- Columna Derecha: Escudo + Coraza + Piernas + Botas -->
+          <div class="tq-slot-col">
+            <div class="tq-set-toggle">
+              <button type="button" class="tq-set-orb ${stats.shield.id !== 'none' ? 'active' : ''}" data-open-slot="shield" title="Escudo">🛡</button>
+            </div>
+            <button type="button" class="tq-slot tall ${stats.shield.id !== 'none' ? 'filled' : ''} ${activeSlot === 'shield' ? 'active-slot' : ''}" data-open-slot="shield" title="${stats.shield.name}">
+              <span class="tq-slot-tag">Escudo</span>
+              ${iconHTML(stats.shield.iconKey, 42)}
+            </button>
+            <button type="button" class="tq-slot ${stats.armor.id !== 'tunica_viajero' ? 'filled' : ''} ${activeSlot === 'armor' ? 'active-slot' : ''}" data-open-slot="armor" title="${stats.armor.name}">
+              <span class="tq-slot-tag">Coraza</span>
+              ${iconHTML(stats.armor.iconKey, 38)}
+            </button>
+            <div style="display:flex;gap:4px">
+              <button type="button" class="tq-slot sm ${stats.legs.id !== 'none' ? 'filled' : ''} ${activeSlot === 'legs' ? 'active-slot' : ''}" data-open-slot="legs" title="${stats.legs.name}" style="width:44px;height:44px">
+                <span class="tq-slot-tag">Pier</span>
+                ${iconHTML(stats.legs.iconKey, 30)}
+              </button>
+              <button type="button" class="tq-slot sm ${stats.boots.id !== 'none' ? 'filled' : ''} ${activeSlot === 'boots' ? 'active-slot' : ''}" data-open-slot="boots" title="${stats.boots.name}" style="width:44px;height:44px">
+                <span class="tq-slot-tag">Bota</span>
+                ${iconHTML(stats.boots.iconKey, 30)}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        ${quickEquipHtml}
+
+        <!-- Barra de Oro y Bolsas estilo Titan Quest -->
+        <div class="tq-gold-bar">
+          <div class="tq-gold-readout">${iconHTML('gold_coin', 15)} <span>${state.gold.toLocaleString('es-AR')}</span></div>
+          <div class="tq-pouches">
+            <button type="button" class="tq-pouch-btn ${bagFilter === 'gear' ? 'active' : ''}" data-bag-filter="gear">🎒 Equipo</button>
+            <button type="button" class="tq-pouch-btn ${bagFilter === 'consumable_upg' ? 'active' : ''}" data-bag-filter="consumable_upg">🧪 Pociones</button>
+            <button type="button" class="tq-pouch-btn ${bagFilter === 'quest' ? 'active' : ''}" data-bag-filter="quest">📜 Misiones</button>
+            <button type="button" class="tq-pouch-btn ${bagFilter === 'material' ? 'active' : ''}" data-bag-filter="material">🪵 Recursos</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- DERECHA: ESTADÍSTICAS ESTILO TITAN QUEST -->
+      <div class="tq-stats-panel">
+        <div class="tq-stat-tabs">
+          <button type="button" class="tq-stat-tab ${statSubTab === 'primary' ? 'active' : ''}" data-tq-stat-tab="primary">Primarias</button>
+          <button type="button" class="tq-stat-tab ${statSubTab === 'secondary' ? 'active' : ''}" data-tq-stat-tab="secondary">Secundarias</button>
+        </div>
+        <div class="tq-stats-body">${rightPanelContent}</div>
+      </div>
     </div>
 
-    <div class="mu-filter-bar">
-      ${filters
-        .map((f) => `<button class="mu-filter-pill ${bagFilter === f.id ? 'active' : ''}" data-bag-filter="${f.id}">${f.label}</button>`)
-        .join('')}
+    <!-- ABAJO: GRILLA DE INVENTARIO TITAN QUEST -->
+    <div class="tq-bag-section">
+      <div class="tq-grid">${cellsHtml.join('')}</div>
+      <div class="tq-inspector">${inspectorHtml}</div>
     </div>
-
-    <div class="mu-grid">${cellsHtml.join('')}</div>
-
-    <div class="mu-tooltip">${tooltipHtml}</div>
   `;
 
-  layout.appendChild(leftCol);
-  layout.appendChild(rightCol);
-  bodyEl.appendChild(layout);
+  bodyEl.appendChild(wrap);
 
-  // ---- EVENTOS DE EQUIPO, ATRIBUTOS E INVENTARIO ----
-  leftCol.querySelectorAll('[data-open-slot]').forEach((btn) => {
+  // Montar visor 3D en vivo del héroe
+  const hostEl = wrap.querySelector('#tq-hero-3d-host');
+  if (hostEl) heroPreview3D.mount(hostEl);
+
+  wrap.querySelector('#tq-rot-left')?.addEventListener('click', () => heroPreview3D.rotateBy(-0.55));
+  wrap.querySelector('#tq-rot-right')?.addEventListener('click', () => heroPreview3D.rotateBy(0.55));
+
+  const applyEquipClick = (slot, id) => {
+    if (slot === 'weapon') crafting.equipWeapon(id);
+    else if (slot === 'armor') crafting.equipArmor(id);
+    else if (slot === 'amulet') crafting.equipAmulet(id);
+    else crafting.equipSlot(slot, id);
+    heroPreview3D.syncEquipment();
+    ui.refreshHUD();
+    ui.renderModal();
+  };
+
+  wrap.querySelectorAll('[data-open-slot]').forEach((btn) => {
     btn.onclick = () => {
       const slot = btn.dataset.openSlot;
       ui.activeEquipSlot = ui.activeEquipSlot === slot ? null : slot;
@@ -615,46 +601,65 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  const closeQuick = leftCol.querySelector('#btn-close-quick-eq');
-  if (closeQuick) {
-    closeQuick.onclick = () => {
-      ui.activeEquipSlot = null;
+  wrap.querySelector('#btn-close-quick-eq')?.addEventListener('click', () => {
+    ui.activeEquipSlot = null;
+    ui.renderModal();
+  });
+
+  wrap.querySelector('#btn-jump-vault')?.addEventListener('click', () => {
+    ui.charTab = 'vault';
+    ui.renderModal();
+  });
+
+  wrap.querySelector('#btn-empty-open-vault')?.addEventListener('click', () => {
+    ui.charTab = 'vault';
+    ui.renderModal();
+  });
+
+  wrap.querySelectorAll('[data-tq-stat-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      ui.tqStatTab = btn.dataset.tqStatTab;
       ui.renderModal();
     };
-  }
+  });
 
-  const applyEquipClick = (slot, id) => {
-    if (slot === 'weapon') crafting.equipWeapon(id);
-    else if (slot === 'armor') crafting.equipArmor(id);
-    else if (slot === 'amulet') crafting.equipAmulet(id);
-    else crafting.equipSlot(slot, id);
-    ui.refreshHUD();
-    ui.renderModal();
-  };
-
-  leftCol.querySelectorAll('[data-quick-eq]').forEach((btn) => {
+  wrap.querySelectorAll('[data-quick-eq]').forEach((btn) => {
     btn.onclick = () => {
       const [slot, id] = btn.dataset.quickEq.split(':');
       applyEquipClick(slot, id);
     };
   });
 
-  leftCol.querySelectorAll('[data-set-hand]').forEach((btn) => {
+  wrap.querySelectorAll('[data-set-hand]').forEach((btn) => {
     btn.onclick = () => {
       if (crafting.setActiveHand(btn.dataset.setHand)) {
+        heroPreview3D.syncEquipment();
         ui.refreshHUD();
         ui.renderModal();
       }
     };
   });
 
-  leftCol.querySelectorAll('[data-socket-gem]').forEach((btn) => {
+  wrap.querySelectorAll('[data-deposit-vault]').forEach((btn) => {
+    btn.onclick = () => {
+      const [kind, id] = btn.dataset.depositVault.split(':');
+      if (crafting.depositToVault(kind, id)) {
+        ui.toast('Guardado en el Baúl MU.');
+        heroPreview3D.syncEquipment();
+        ui.refreshHUD();
+        ui.renderModal();
+      }
+    };
+  });
+
+  wrap.querySelectorAll('[data-socket-gem]').forEach((btn) => {
     btn.onclick = () => {
       const gemId = btn.dataset.socketGem;
       const res = crafting.socketWeaponGem(state.equipment.weapon, gemId);
       if (res.ok) {
         const g = WEAPON_GEMS[gemId];
         ui.toast(`Gema engarzada: ${g?.name || gemId} (${g?.bonusLabel || ''})`);
+        heroPreview3D.syncEquipment();
         ui.refreshHUD();
         ui.renderModal();
       } else if (res.reason) {
@@ -663,18 +668,16 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  const unsocketBtn = leftCol.querySelector('#btn-unsocket-gem');
-  if (unsocketBtn) {
-    unsocketBtn.onclick = () => {
-      if (crafting.unsocketWeaponGem(state.equipment.weapon)) {
-        ui.toast('Gema retirada y devuelta a tu mochila.');
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  }
+  wrap.querySelector('#btn-unsocket-gem')?.addEventListener('click', () => {
+    if (crafting.unsocketWeaponGem(state.equipment.weapon)) {
+      ui.toast('Gema retirada y devuelta a tu mochila.');
+      heroPreview3D.syncEquipment();
+      ui.refreshHUD();
+      ui.renderModal();
+    }
+  });
 
-  leftCol.querySelectorAll('[data-attr]').forEach((btn) => {
+  wrap.querySelectorAll('[data-attr]').forEach((btn) => {
     btn.onclick = () => {
       if (allocateAttribute(btn.dataset.attr)) {
         audio.playUpgrade();
@@ -684,132 +687,257 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  rightCol.querySelectorAll('[data-bag-filter]').forEach((btn) => {
+  wrap.querySelectorAll('[data-bag-filter]').forEach((btn) => {
     btn.onclick = () => {
       ui.bagFilter = btn.dataset.bagFilter;
       ui.renderModal();
     };
   });
 
-  rightCol.querySelectorAll('[data-bag-eq]').forEach((btn) => {
+  wrap.querySelectorAll('[data-tq-sel]').forEach((btn) => {
     btn.onclick = () => {
-      const [slot, id] = btn.dataset.bagEq.split(':');
-      applyEquipClick(slot, id);
+      ui.tqSelectedKey = btn.dataset.tqSel;
+      ui.renderModal();
     };
   });
 
-  rightCol.querySelectorAll('[data-bag-hand]').forEach((btn) => {
-    btn.onclick = () => {
-      if (crafting.setActiveHand(btn.dataset.bagHand)) {
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  });
-
-  rightCol.querySelectorAll('[data-sel-bag]').forEach((btn) => {
+  wrap.querySelectorAll('[data-sel-bag]').forEach((btn) => {
     btn.onclick = () => {
       ui.selectedBagItemId = btn.dataset.selBag;
       ui.renderModal();
     };
   });
 
-  const placeBtn = rightCol.querySelector('#btn-bag-place');
-  if (placeBtn && selItem && selItem.category === 'building') {
-    placeBtn.onclick = () => {
-      ui.closeModal();
-      building.startPlacementFromInventory(selItem.id, ui.world);
-    };
+  const selItem = ui.selectedBagItemId ? GameData.itemMap[ui.selectedBagItemId] : null;
+  wrap.querySelector('#btn-bag-use')?.addEventListener('click', () => {
+    if (!selItem) return;
+    const res = useConsumable(selItem.id);
+    if (res) {
+      audio.playPotion();
+      ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} Energía`);
+      ui.refreshHUD();
+      ui.renderModal();
+    }
+  });
+
+  wrap.querySelector('#btn-bag-place')?.addEventListener('click', () => {
+    if (!selItem) return;
+    ui.closeModal();
+    building.startPlacementFromInventory(selItem.id, ui.world);
+  });
+
+  wrap.querySelector('#btn-bag-seed')?.addEventListener('click', () => {
+    if (!selItem) return;
+    state.activeSeedId = selItem.id;
+    audio.playPlant();
+    ui.toast(`Semilla equipada: ${selItem.name}`);
+    ui.renderModal();
+  });
+}
+
+// ============================================================================
+// TAB 2: BAÚL DE ARMERÍA DE PRUEBAS ESTILO MU ONLINE (GRILLA 8×8)
+// ============================================================================
+function renderMuVaultTab(ui, bodyEl) {
+  const vault = state.armoryVault || [];
+  if (ui.muVaultSelIdx === undefined || !vault[ui.muVaultSelIdx]) {
+    ui.muVaultSelIdx = vault.length > 0 ? 0 : -1;
+  }
+  const selEntry = ui.muVaultSelIdx >= 0 ? vault[ui.muVaultSelIdx] : null;
+  const selObj = selEntry ? getGearObject(selEntry.kind, selEntry.id) : null;
+
+  const vaultCells = [];
+  for (let i = 0; i < 64; i++) {
+    const entry = vault[i];
+    if (!entry) {
+      vaultCells.push('<div class="mu-vcell" aria-hidden="true"></div>');
+      continue;
+    }
+    const obj = getGearObject(entry.kind, entry.id);
+    if (!obj) {
+      vaultCells.push('<div class="mu-vcell" aria-hidden="true"></div>');
+      continue;
+    }
+    const sel = ui.muVaultSelIdx === i;
+    vaultCells.push(`
+      <button type="button" class="mu-vcell has-item ${sel ? 'selected' : ''}" data-vault-idx="${i}" title="${obj.name}">
+        <span class="tq-cell-badge">${SLOT_LABELS[entry.kind]?.slice(0, 3).toUpperCase() || ''}</span>
+        ${iconHTML(obj.iconKey, 30)}
+      </button>
+    `);
   }
 
-  const useBtn = rightCol.querySelector('#btn-bag-use');
-  if (useBtn && selItem) {
-    useBtn.onclick = () => {
-      const res = useConsumable(selItem.id);
-      if (res) {
-        audio.playPotion();
-        ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} Energía`);
+  // Panel derecho: equipo actual del héroe listo para guardar al Baúl MU
+  const ownedGear = getAllOwnedGearEntries().filter((e) => e.id !== 'tunica_viajero' && e.kind !== 'amulet');
+  const ownedCells = [];
+  const ownedTotal = Math.max(24, Math.ceil(ownedGear.length / 6) * 6);
+  for (let i = 0; i < ownedTotal; i++) {
+    const e = ownedGear[i];
+    if (!e) {
+      ownedCells.push('<div class="mu-vcell" aria-hidden="true"></div>');
+      continue;
+    }
+    const eq = isGearEquipped(e.kind, e.id);
+    ownedCells.push(`
+      <button type="button" class="mu-vcell has-item ${eq ? 'selected' : ''}" data-mu-deposit="${e.kind}:${e.id}" title="${e.item.name} — Toca para guardar en Baúl MU">
+        <span class="tq-cell-badge" style="color:${eq ? '#4ade80' : '#facc15'}">${eq ? 'ON' : 'BAG'}</span>
+        ${iconHTML(e.item.iconKey, 28)}
+      </button>
+    `);
+  }
+
+  let vaultTooltip = '<div class="card-sub">Toca una pieza del Baúl MU para sacarla y equiparla al instante en tu héroe.</div>';
+  if (selEntry && selObj) {
+    const statLine = [
+      selObj.atk ? `+${selObj.atk} ATK` : '',
+      selObj.def ? `+${selObj.def} DEF` : '',
+      selObj.bonusHp ? `+${selObj.bonusHp} HP` : '',
+      selObj.blockPct ? `+${selObj.blockPct}% Bloqueo` : ''
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    vaultTooltip = `
+      <div style="display:flex;align-items:center;gap:9px;flex:1;min-width:0">
+        ${iconHTML(selObj.iconKey, 36)}
+        <div style="min-width:0">
+          <div style="font-weight:800;font-size:12.5px;color:#e0f2fe">${selObj.name}</div>
+          <div style="font-size:10.5px;color:#86efac;font-weight:700">${SLOT_LABELS[selEntry.kind] || ''} ${statLine ? `· ${statLine}` : ''}</div>
+          <div class="card-sub" style="font-size:10px">${selObj.desc || ''}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap">
+        <button type="button" class="btn btn-gold btn-sm" id="btn-vault-equip">Sacar y Equipar</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-vault-take">Solo Sacar</button>
+      </div>
+    `;
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'mu-vault-wrap';
+  wrap.innerHTML = `
+    <!-- BAÚL 8x8 ESTILO MU ONLINE -->
+    <div class="mu-vault-box">
+      <div class="mu-vault-header">
+        <div class="mu-vault-title">${iconHTML('storage_chest', 20)} <span>Baúl MU · Armería (${vault.length}/64)</span></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <button type="button" class="btn btn-gold btn-sm" id="btn-vault-set-gl">Probar Set Guardia (7/7)</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-vault-open-tq">Ver en 3D</button>
+        </div>
+      </div>
+      <div class="mu-vault-grid">${vaultCells.join('')}</div>
+      <div class="tq-inspector" style="margin-top:8px;background:rgba(8,12,20,0.92);border-color:#4b678c">
+        ${vaultTooltip}
+      </div>
+      <div class="mu-zen-bar">
+        <span>Zen / Dracmas</span>
+        <strong style="color:#facc15;font-family:var(--font-display)">${state.gold.toLocaleString('es-AR')}</strong>
+      </div>
+    </div>
+
+    <!-- PANEL DERECHO: TU EQUIPO ACTUAL PARA GUARDAR AL BAÚL -->
+    <div class="mu-vault-box">
+      <div class="mu-vault-header">
+        <div class="mu-vault-title">${iconHTML('hero_shield', 20)} <span>Tu Equipo (${ownedGear.length})</span></div>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-vault-store-all" ${ownedGear.length === 0 ? 'disabled' : ''}>Guardar Todo</button>
+      </div>
+      <div class="card-sub" style="margin-bottom:7px;font-size:10.5px">Toca cualquier arma o pieza de armadura que tengas encima para devolverla al Baúl MU.</div>
+      <div class="mu-vault-grid" style="grid-template-columns:repeat(6, minmax(0, 1fr))">${ownedCells.join('')}</div>
+      <div class="mu-zen-bar" style="margin-top:8px">
+        <span>Sets cargados en el Baúl</span>
+        <strong style="color:#93c5fd">1 / 8 (Guardia de la Llanura)</strong>
+      </div>
+    </div>
+  `;
+
+  bodyEl.appendChild(wrap);
+
+  wrap.querySelectorAll('[data-vault-idx]').forEach((btn) => {
+    btn.onclick = () => {
+      ui.muVaultSelIdx = Number(btn.dataset.vaultIdx);
+      ui.renderModal();
+    };
+  });
+
+  wrap.querySelector('#btn-vault-equip')?.addEventListener('click', () => {
+    if (!selEntry) return;
+    if (crafting.withdrawFromVault(selEntry.kind, selEntry.id, true)) {
+      ui.toast(`Equipado: ${selObj?.name || selEntry.id}`);
+      ui.refreshHUD();
+      ui.renderModal();
+    }
+  });
+
+  wrap.querySelector('#btn-vault-take')?.addEventListener('click', () => {
+    if (!selEntry) return;
+    if (crafting.withdrawFromVault(selEntry.kind, selEntry.id, false)) {
+      ui.toast(`Enviado a tu Inventario: ${selObj?.name || selEntry.id}`);
+      ui.refreshHUD();
+      ui.renderModal();
+    }
+  });
+
+  wrap.querySelector('#btn-vault-set-gl')?.addEventListener('click', () => {
+    crafting.equipFullSetFromVault('set_guardia_llanura');
+    ui.toast('¡Set Guardia de la Llanura (7/7) equipado! Míralo en 3D.');
+    ui.charTab = 'hero';
+    ui.refreshHUD();
+    ui.renderModal();
+  });
+
+  wrap.querySelector('#btn-vault-open-tq')?.addEventListener('click', () => {
+    ui.charTab = 'hero';
+    ui.renderModal();
+  });
+
+  wrap.querySelectorAll('[data-mu-deposit]').forEach((btn) => {
+    btn.onclick = () => {
+      const [kind, id] = btn.dataset.muDeposit.split(':');
+      if (crafting.depositToVault(kind, id)) {
+        ui.toast('Guardado en el Baúl MU.');
         ui.refreshHUD();
         ui.renderModal();
       }
     };
-  }
+  });
 
-  const seedBtn = rightCol.querySelector('#btn-bag-seed');
-  if (seedBtn && selItem) {
-    seedBtn.onclick = () => {
-      state.activeSeedId = selItem.id;
-      audio.playPlant();
-      ui.toast(`Semilla equipada: ${selItem.name}`);
-      saveGame();
-      ui.renderModal();
-    };
-  }
+  wrap.querySelector('#btn-vault-store-all')?.addEventListener('click', () => {
+    crafting.depositAllTestGearToVault();
+    ui.toast('Todas las armaduras y armas volvieron al Baúl MU (Manos vacías).');
+    ui.refreshHUD();
+    ui.renderModal();
+  });
 }
 
-function renderArmoryTab(ui, bodyEl) {
-  const sections = [
-    {
-      heading: 'Armas Desbloqueadas (forja nuevas en Mesa de Crafteo)',
-      list: state.unlockedWeapons || [],
-      map: GameData.weapons,
-      eqKey: 'weapon',
-      attr: 'data-eq-w',
-      statLine: (x) => `+${x.atk} ATK · ${Math.round(x.crit * 100)}% Crítico · ${x.desc}`
-    },
-    {
-      heading: 'Armaduras Desbloqueadas',
-      list: state.unlockedArmors || [],
-      map: GameData.armors,
-      eqKey: 'armor',
-      attr: 'data-eq-a',
-      statLine: (x) => `+${x.def} DEF · +${x.bonusHp} HP Máx · ${x.desc}`
-    },
-    {
-      heading: 'Reliquias y Amuletos Desbloqueados',
-      list: state.unlockedAmulets || [],
-      map: GameData.amulets,
-      eqKey: 'amulet',
-      attr: 'data-eq-am',
-      statLine: (x) => x.desc
-    }
-  ];
-
-  for (const sec of sections) {
-    const h = document.createElement('div');
-    h.className = 'section-heading';
-    h.textContent = sec.heading;
-    bodyEl.appendChild(h);
-
-    for (const id of sec.list) {
-      const item = sec.map[id];
-      if (!item) continue;
-      const eq = state.equipment[sec.eqKey] === id;
-      const card = document.createElement('div');
-      card.className = `card ${eq ? 'highlight-card' : ''}`;
-      card.innerHTML = `
-        <div class="card-info">
-          <div class="card-ico rarity-${item.rarity || 'common'}">${iconHTML(item.iconKey, 34)}</div>
-          <div>
-            <div class="card-title rarity-text-${item.rarity || 'common'}">${item.name} ${eq ? '<span class="tag tag-up">EQUIPADO</span>' : ''}</div>
-            <div class="card-sub">${sec.statLine(item)}</div>
+// ============================================================================
+// TAB 3: CATÁLOGO DE LOS 8 SETS DE ARMADURA
+// ============================================================================
+function renderArmorySetsTab(ui, bodyEl) {
+  const wrap = document.createElement('div');
+  wrap.className = 'card-list';
+  wrap.innerHTML = Object.values(GameData.armorSets)
+    .map(
+      (s, idx) => `
+      <div class="game-card rarity-${s.rarity}" style="opacity:${s.enabled ? 1 : 0.72}">
+        <div class="card-head">
+          <div style="display:flex;align-items:center;gap:8px">
+            ${s.enabled ? iconHTML('gl_chest', 32) : iconHTML('hero_shield', 28)}
+            <div>
+              <div class="card-title">Set ${idx + 1}: ${s.name}</div>
+              <div class="card-sub">Tier ${s.tier} · ${s.origin}</div>
+            </div>
           </div>
+          <span class="tag ${s.enabled ? 'tag-up' : 'tag-gold'}">${s.enabled ? 'ACTIVO (3D)' : 'Próximamente'}</span>
         </div>
-        <div class="card-actions">
-          ${eq ? '' : `<button class="btn btn-gold btn-sm" ${sec.attr}="${id}">Equipar</button>`}
+        <div class="card-sub" style="margin-top:4px">${s.visualDesc}</div>
+        <div style="margin-top:5px;font-size:11px;color:#f5d27a">
+          DEF Total: <strong>${s.totalDef}</strong> · HP Total: <strong>+${s.totalHp}</strong> · Arma: <strong>${s.weaponAtk} ATK</strong>
         </div>
-      `;
-      bodyEl.appendChild(card);
-    }
-  }
+        <div class="card-sub" style="color:#86efac;margin-top:2px">Bono 6/6: ${s.bonusDesc}</div>
+      </div>
+    `
+    )
+    .join('');
 
-  bodyEl.querySelectorAll('[data-eq-w]').forEach((b) => {
-    b.onclick = () => { crafting.equipWeapon(b.dataset.eqW); ui.refreshHUD(); ui.renderModal(); };
-  });
-  bodyEl.querySelectorAll('[data-eq-a]').forEach((b) => {
-    b.onclick = () => { crafting.equipArmor(b.dataset.eqA); ui.refreshHUD(); ui.renderModal(); };
-  });
-  bodyEl.querySelectorAll('[data-eq-am]').forEach((b) => {
-    b.onclick = () => { crafting.equipAmulet(b.dataset.eqAm); ui.refreshHUD(); ui.renderModal(); };
-  });
+  bodyEl.appendChild(wrap);
 }
