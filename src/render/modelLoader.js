@@ -199,14 +199,6 @@ export const MODEL_MANIFEST = {
   }
 };
 
-/**
- * Configuración única y compartida de sockets 3D del héroe (mundo 3D + visor 3D del inventario).
- * - rightHand: posición/escala en unidades de mundo (compensadas por invScale del hueso) y rotación Euler XYZ.
- *   En Mixamo RightHand (Idle_9): +X=adelante, +Y=abajo, +Z=hacia adentro (palma).
- *   rot = [-1.57, 0.43, -1.35] proyecta la hoja/cabeza hacia adelante (+0.89), levemente elevada (+24°)
- *   y con despeje natural (~13° afuera de la túnica/pierna), manteniendo el filo en el plano vertical de corte.
- * - armor: posiciones/rotaciones/escalas en espacio local del hueso (metros del héroe 1.80m).
- */
 export const HERO_SOCKET_CONFIG = AUTO_FIT_SOCKETS;
 
 export const HERO_ANIM_CONFIG = {
@@ -309,7 +301,6 @@ class ModelLoaderManager {
       this.loader.load(
         cfg.url,
         (gltf) => {
-          // Normalizar escala y pivote al suelo (y = 0) automáticamente
           const root = gltf.scene;
           const box = new THREE.Box3().setFromObject(root);
           const size = new THREE.Vector3();
@@ -356,11 +347,13 @@ class ModelLoaderManager {
 
     const materials = [];
     clone.traverse((child) => {
+      if (child.isSkinnedMesh) {
+        child.frustumCulled = false;
+      }
       if (child.isMesh) {
         child.castShadow = true;
         child.receiveShadow = true;
         if (child.material) {
-          // Clonar material para hit-flash y brillo independiente por instancia
           child.material = Array.isArray(child.material)
             ? child.material.map((m) => m.clone())
             : child.material.clone();
@@ -373,7 +366,6 @@ class ModelLoaderManager {
     const wrapper = new THREE.Group();
     wrapper.add(clone);
 
-    // Mapa normalizado de huesos Mixamo (Three.js GLTFLoader quita ':' -> 'mixamorigRightHand')
     const normalizeBoneKey = (s) =>
       String(s || '')
         .toLowerCase()
@@ -420,7 +412,6 @@ class ModelLoaderManager {
       rightHandBone.add(handSocket);
     }
 
-    // Helper para clonar un GLB de pieza de armadura/arma (altura normalizada 1.0)
     const buildAttachmentGLB = (modelKey, refinePlus = 0, gemColorHex = null) => {
       const attEntry = this.cache.get(modelKey);
       if (!attEntry) return null;
@@ -430,6 +421,7 @@ class ModelLoaderManager {
       const rIdx = Math.max(0, Math.min(5, refinePlus | 0));
       attClone.traverse((ch) => {
         if (ch.isMesh) {
+          ch.frustumCulled = false;
           ch.castShadow = true;
           ch.receiveShadow = true;
           if (ch.material && (rIdx > 0 || gemColorHex)) {
@@ -487,7 +479,7 @@ class ModelLoaderManager {
       }
     };
 
-    const armorSlotsMounted = new Map(); // slot -> { sig, nodes: [] }
+    const armorSlotsMounted = new Map();
     const setArmorPieces = (pieceMap = {}, proceduralBuilder = null) => {
       for (const [slot, specs] of Object.entries(HERO_SOCKET_CONFIG.armor)) {
         const raw = pieceMap[slot] || null;
@@ -520,7 +512,7 @@ class ModelLoaderManager {
             piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
             piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
             piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
-            if (sp.scale[0] < 0) {
+            if (sp.scale[0] < 0 || slot === 'chest') {
               piece.traverse((ch) => {
                 if (ch.isMesh && ch.material) {
                   const fixSide = (m) => {
@@ -646,7 +638,6 @@ class ModelLoaderManager {
       }
     };
 
-    // Brillo progresivo para equipo refinado (+5 a +9)
     const setRefineGlow = (refineLevel = 0, timeSec = 0) => {
       if (refineLevel < 5) return;
       const pulse = 0.25 + Math.sin(timeSec * 4.5) * 0.12;

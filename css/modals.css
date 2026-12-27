@@ -750,7 +750,7 @@
   background: rgba(10, 8, 6, 0.65);
 }
 
-/* Rarity Frame Glows (applies to .rpg-slot, .mu-cell, .mu-equip-slot, .card-ico, .inspector-icon-pedestal) */
+/* Rarity Frame Glows */
 .rarity-common {
   border-color: var(--rarity-common);
 }
@@ -781,7 +781,6 @@
 .rarity-text-epic { color: #fcd34d; }
 .rarity-text-mythic { color: #67e8f9; }
 
-/* Subtle animated shimmer for Epic & Mythic slots */
 .mu-cell.rarity-epic::after,
 .mu-cell.rarity-mythic::after,
 .mu-equip-slot.rarity-epic::after,
@@ -1381,7 +1380,7 @@
 .modal-sheet.tq1-sheet {
   max-width: 720px;
   width: min(96vw, 720px);
-  max-height: 94vh;
+  max-height: 94dvh;
   background: linear-gradient(180deg, #1f1c18 0%, #141210 55%, #0e0c0a 100%);
   border: 1.5px solid #8c6d3b;
   border-radius: 4px;
@@ -1391,7 +1390,7 @@
 .modal-sheet.tq1-market-sheet {
   max-width: 860px;
   width: min(97vw, 860px);
-  max-height: 92vh;
+  max-height: 92dvh;
   background: linear-gradient(180deg, #1f1c18 0%, #141210 55%, #0e0c0a 100%);
   border: 1.5px solid #8c6d3b;
   border-radius: 4px;
@@ -1414,9 +1413,9 @@
 
 .modal-sheet.tq1-sheet .close-btn,
 .modal-sheet.tq1-market-sheet .close-btn {
-  width: 22px;
-  height: 22px;
-  font-size: 11px;
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
   border-radius: 2px;
   border: 1px solid #755b31;
   background: #171410;
@@ -1429,18 +1428,19 @@
   overflow-y: auto;
 }
 
-/* Contenedor principal de las 3 Zonas (siempre visibles a la vez) */
+/* Contenedor principal de las 3 Zonas */
 .tq1-window {
   display: flex;
   flex-direction: column;
   gap: 6px;
   user-select: none;
   -webkit-user-select: none;
+  padding-bottom: 4px;
 }
 
 .tq1-top-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.92fr);
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.88fr);
   gap: 6px;
   align-items: stretch;
 }
@@ -1453,13 +1453,13 @@
   padding: 6px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   gap: 5px;
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.72);
 }
 
 .tq1-doll-layout {
-  --u: 21px;
+  --u: 23px;
   display: grid;
   grid-template-columns: calc(var(--u) * 2 + 4px) minmax(0, 1fr) calc(var(--u) * 2 + 4px);
   gap: 6px;
@@ -1471,14 +1471,14 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tq1-col-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -1490,7 +1490,7 @@
 .tq1-lower-slots {
   display: flex;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 /* Ranuras proporcionales exactas (2×2, 2×3, 2×4) */
@@ -1544,14 +1544,15 @@
 
 .tq1-slot-lbl {
   position: absolute;
-  top: 1px;
-  left: 2px;
-  right: 2px;
-  font-size: 6.5px;
+  top: 2px;
+  left: 1px;
+  right: 1px;
+  text-align: center;
+  font-size: 7px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.01em;
-  color: rgba(196, 174, 132, 0.58);
+  letter-spacing: 0.02em;
+  color: rgba(214, 192, 148, 0.72);
   pointer-events: none;
   z-index: 2;
   line-height: 1;
@@ -1561,8 +1562,9 @@
 }
 
 .tq1-slot-art {
-  width: 88%;
-  height: 88%;
+  width: 84%;
+  height: 84%;
+  margin-top: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1587,16 +1589,16 @@
   text-shadow: 0 1px 2px #000;
 }
 
-/* Visor 3D central del Héroe */
+/* Visor 3D central del Héroe (proporción vertical saludable sin aplastar) */
 .tq1-hero-stage {
   position: relative;
   width: 100%;
-  min-width: 96px;
-  height: 122px;
-  border-radius: 2px;
+  min-width: 112px;
+  height: 186px;
+  border-radius: 3px;
   border: 1px solid #634f2e;
-  background: radial-gradient(ellipse at 50% 35%, rgba(68, 58, 44, 0.45), rgba(12, 10, 8, 0.96) 76%);
-  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85);
+  background: radial-gradient(ellipse at 50% 38%, rgba(76, 63, 46, 0.52), rgba(11, 9, 7, 0.98) 78%);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.88);
   overflow: hidden;
 }
 
@@ -1619,14 +1621,14 @@
 
 .tq1-rot-btn {
   position: absolute;
-  bottom: 3px;
-  width: 18px;
-  height: 18px;
+  bottom: 4px;
+  width: 22px;
+  height: 22px;
   border-radius: 2px;
   border: 1px solid #7a5e32;
-  background: rgba(14, 12, 10, 0.82);
+  background: rgba(14, 12, 10, 0.85);
   color: #dfc284;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -1635,8 +1637,8 @@
   z-index: 3;
 }
 
-.tq1-rot-btn.left { left: 3px; }
-.tq1-rot-btn.right { right: 3px; }
+.tq1-rot-btn.left { left: 4px; }
+.tq1-rot-btn.right { right: 4px; }
 
 .tq1-hand-strip {
   display: flex;
@@ -1801,13 +1803,13 @@
 }
 
 .tq1-plus {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 2px;
   border: 1px solid #b58d46;
   background: linear-gradient(180deg, #5e461d, #30220c);
   color: #f7e6b8;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   line-height: 1;
   cursor: pointer;
@@ -1852,10 +1854,10 @@
   background: linear-gradient(180deg, #171411 0%, #0d0b09 100%);
   border: 1px solid #755b31;
   border-radius: 3px;
-  padding: 5px;
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.85);
 }
 
@@ -2052,13 +2054,15 @@
   cursor: not-allowed;
 }
 
-/* Pie de la cuadrícula 12×5: Capacidad + Auto-ordenar + Oro */
+/* Pie de la cuadrícula 12×5: sin recortes en celular */
 .tq1-bag-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 2px 3px 0;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 8px;
+  padding: 2px 3px 4px;
 }
 
 .tq1-bag-meta {
@@ -2071,6 +2075,7 @@
 .tq1-cap-txt {
   font-size: 9.5px;
   color: #9e8e74;
+  line-height: 1.25;
 }
 
 .tq1-cap-txt b {
@@ -2079,7 +2084,7 @@
 
 .tq1-set-pill {
   font-size: 9px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 2px;
   background: rgba(24, 20, 15, 0.9);
   border: 1px solid #6e5732;
@@ -2423,54 +2428,54 @@
   color: #8f8068;
 }
 
-/* Mobile Portrait & Compact Landscape Tuning (Todo nítido y visible sin romper las 3 zonas) */
+/* Mobile Portrait & Compact Landscape Tuning */
 @media (max-width: 680px) {
   .modal-sheet.tq1-sheet {
     width: 98vw;
-    max-height: 96vh;
+    max-height: 95dvh;
   }
 
   .tq1-top-row {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-    gap: 4px;
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .tq1-paperdoll {
-    padding: 4px;
+    padding: 6px;
   }
 
   .tq1-doll-layout {
-    --u: 15px;
-    gap: 3px;
+    --u: 24px;
+    gap: 6px;
   }
 
   .tq1-hero-stage {
-    min-width: 64px;
-    height: 92px;
+    min-width: 120px;
+    height: 205px;
   }
 
   .tq1-stats {
-    padding: 4px 5px;
-    font-size: 9.5px;
-    gap: 3px;
+    padding: 6px 8px;
+    font-size: 10.5px;
+    gap: 4px;
   }
 
   .tq1-hero-name {
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .tq1-stat-line {
-    font-size: 9.2px;
+    font-size: 10.2px;
   }
 
   .tq1-armor-zones {
-    font-size: 8px;
-    padding: 1px 2px;
+    font-size: 9px;
+    padding: 2px 4px;
   }
 
   .tq1-res {
-    font-size: 8.5px;
-    padding: 1px 2px;
+    font-size: 8.8px;
+    padding: 2px 3px;
   }
 
   .tq1-market-split {
@@ -2487,17 +2492,13 @@
   }
 }
 
-@media (max-width: 440px) {
-  .tq1-top-row {
-    grid-template-columns: 1fr;
-  }
-
+@media (max-width: 390px) {
   .tq1-doll-layout {
-    --u: 17px;
+    --u: 21px;
+    gap: 4px;
   }
 
   .tq1-hero-stage {
-    height: 104px;
+    height: 190px;
   }
 }
-
