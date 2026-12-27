@@ -51,7 +51,13 @@ export const AUTO_FIT_SOCKETS = {
       { bone: 'Head', pos: [0, 0.125, 0.012], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     chest: [
-      { bone: 'Spine1', pos: [0, 0.105, 0.022], rot: [0, 0, 0], scale: [1, 1, 1] }
+      {
+        bone: 'Spine1',
+        fallbackBones: ['Spine2', 'Spine', 'Spine01', 'Spine02', 'Chest', 'UpperChest', 'Torso', 'Hips'],
+        pos: [0, 0.032, 0.048],
+        rot: [0.11, 0, 0],
+        scale: [1, 1, 1]
+      }
     ],
     gauntlets: [
       { bone: 'RightForeArm', pos: [0, 0.165, 0.0], rot: [0, 0, 0], scale: [1, 1, 1] },
@@ -81,12 +87,19 @@ const ARMOR_FIT_SPECS = {
     anchorY: 'center'
   },
   chest: {
-    h: 0.54,
-    minX: 0.46,
-    maxX: 0.56,
-    minZ: 0.34,
-    maxZ: 0.42,
-    anchorY: 'center'
+    h: 0.69,
+    minX: 0.75,
+    maxX: 0.80,
+    minZ: 0.48,
+    maxZ: 0.54,
+    anchorY: 'center',
+    procedural: {
+      h: 0.56,
+      minX: 0.57,
+      maxX: 0.62,
+      minZ: 0.43,
+      maxZ: 0.49
+    }
   },
   gauntlets: {
     h: 0.25,
@@ -283,11 +296,12 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = `AutoFitArmor_${slot}`;
 
-  const spec = ARMOR_FIT_SPECS[slot];
-  if (!spec) {
+  const baseSpec = ARMOR_FIT_SPECS[slot];
+  if (!baseSpec) {
     pivot.add(rawMesh);
     return pivot;
   }
+  const spec = !isGLB && baseSpec.procedural ? { ...baseSpec, ...baseSpec.procedural } : baseSpec;
 
   const orientGroup = new THREE.Group();
   orientGroup.add(rawMesh);

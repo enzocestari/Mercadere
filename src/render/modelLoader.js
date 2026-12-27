@@ -492,6 +492,15 @@ class ModelLoaderManager {
       }
     };
 
+    const resolveArmorBone = (sp) => {
+      if (!sp) return null;
+      const names = [];
+      if (Array.isArray(sp.bone)) names.push(...sp.bone);
+      else if (sp.bone) names.push(sp.bone);
+      if (Array.isArray(sp.fallbackBones)) names.push(...sp.fallbackBones);
+      return findBone(...names);
+    };
+
     const armorSlotsMounted = new Map();
     const setArmorPieces = (pieceMap = {}, proceduralBuilder = null) => {
       for (const [slot, specs] of Object.entries(HERO_SOCKET_CONFIG.armor)) {
@@ -517,7 +526,7 @@ class ModelLoaderManager {
         const mountedNodes = [];
         if (readyKey) {
           for (const sp of specs) {
-            const bone = findBone(sp.bone);
+            const bone = resolveArmorBone(sp);
             if (!bone) continue;
             const rawPiece = buildAttachmentGLB(readyKey, 0, null);
             if (!rawPiece) continue;
@@ -542,7 +551,7 @@ class ModelLoaderManager {
           }
         } else if (procSig && typeof proceduralBuilder === 'function') {
           for (const sp of specs) {
-            const bone = findBone(sp.bone);
+            const bone = resolveArmorBone(sp);
             if (!bone) continue;
             const rawPiece = proceduralBuilder(slot, pieceDef);
             if (!rawPiece) continue;
