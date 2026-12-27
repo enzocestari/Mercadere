@@ -54,7 +54,7 @@ export class UIController {
     this.craftTab = 'workbench';
     this.buildTab = 'station';
     this.charTab = 'hero';
-    this.bagFilter = 'all';
+    this.bagFilter = 'gear';
     this.activeEquipSlot = null;
     this.fishingAnim = null;
     this.isSailing = false;

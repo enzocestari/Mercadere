@@ -286,22 +286,30 @@ class ModelLoaderManager {
     const wrapper = new THREE.Group();
     wrapper.add(clone);
 
-    // Mapa rápido de huesos Mixamo del esqueleto
+    // Mapa normalizado de huesos Mixamo (Three.js GLTFLoader quita ':' -> 'mixamorigRightHand')
+    const normalizeBoneKey = (s) =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/^mixamorig[:_]?/, '')
+        .replace(/[^a-z0-9]/g, '');
+
     const boneByName = new Map();
     clone.traverse((child) => {
       if (child.isBone && child.name) {
         boneByName.set(child.name, child);
-        boneByName.set(child.name.replace(/^mixamorig:/i, ''), child);
+        boneByName.set(normalizeBoneKey(child.name), child);
       }
     });
     const findBone = (...names) => {
       for (const n of names) {
         if (boneByName.has(n)) return boneByName.get(n);
+        const norm = normalizeBoneKey(n);
+        if (boneByName.has(norm)) return boneByName.get(norm);
       }
       return null;
     };
 
-    const rightHandBone = findBone('mixamorig:RightHand', 'RightHand');
+    const rightHandBone = findBone('mixamorig:RightHand', 'mixamorigRightHand', 'RightHand');
 
     let handSocket = null;
     let currentHeldSig = '';
@@ -314,9 +322,9 @@ class ModelLoaderManager {
 
       handSocket = new THREE.Group();
       handSocket.name = 'RightHandSocket';
-      handSocket.scale.setScalar(invScale * 1.22);
-      handSocket.position.set(0, 2.2 * invScale, 0.8 * invScale);
-      handSocket.rotation.set(Math.PI * 0.48, 0.15, -0.18);
+      handSocket.scale.setScalar(invScale * 1.15);
+      handSocket.position.set(0, 2.4 * invScale, 1.2 * invScale);
+      handSocket.rotation.set(Math.PI * 0.52, 0.18, -0.05);
       rightHandBone.add(handSocket);
     }
 
@@ -350,6 +358,9 @@ class ModelLoaderManager {
 
     const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null, refinePlus = 0, gemColorHex = null, modelKey = null) => {
       if (!handSocket) return;
+      if (modelKey && !this.cache.has(modelKey)) {
+        this.load(modelKey);
+      }
       const readyKey = modelKey && this.cache.has(modelKey) ? modelKey : '';
       const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}|${refinePlus}|${gemColorHex || ''}|${readyKey}` : '';
       if (sig === currentHeldSig) return;
@@ -364,9 +375,8 @@ class ModelLoaderManager {
       if (readyKey) {
         const glbMesh = buildAttachmentGLB(readyKey, refinePlus, gemColorHex);
         if (glbMesh) {
-          // GLB tiene altura ~1.0 en [-0.5, +0.5]; en handSocket (unidades mundo), 28 unidades ≈ 82cm bien visibles
-          glbMesh.scale.setScalar(29);
-          glbMesh.position.set(0, 10.5, 0);
+          glbMesh.scale.setScalar(22);
+          glbMesh.position.set(0, 8.2, 0);
           handSocket.add(glbMesh);
           handSocket.visible = true;
           return;
@@ -385,28 +395,28 @@ class ModelLoaderManager {
       }
     };
 
-    // Sockets 3D de armadura en los huesos Mixamo (espacio local = metros del héroe 1.80m)
+    // Sockets 3D de armadura ajustados visualmente sobre hero_base.glb (espacio local = metros del héroe 1.80m)
     const ARMOR_MOUNT_SPECS = {
       helmet: [
-        { bone: 'mixamorig:Head', pos: [0, 0.11, 0.015], rot: [0, 0, 0], scale: [0.32, 0.31, 0.32] }
+        { bone: 'Head', pos: [0, 0.105, 0.015], rot: [0, 0, 0], scale: [0.34, 0.32, 0.34] }
       ],
       chest: [
-        { bone: 'mixamorig:Spine1', pos: [0, 0.09, 0.01], rot: [0, 0, 0], scale: [0.68, 0.62, 0.68] }
+        { bone: 'Spine1', pos: [0, 0.055, 0.032], rot: [0, 0, 0], scale: [0.84, 0.72, 0.94] }
       ],
       gauntlets: [
-        { bone: 'mixamorig:RightForeArm', pos: [0, 0.14, 0], rot: [0, 0, 0], scale: [0.30, 0.31, 0.30] },
-        { bone: 'mixamorig:LeftForeArm', pos: [0, 0.14, 0], rot: [0, 0, 0], scale: [-0.30, 0.31, 0.30] }
+        { bone: 'RightForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [0.44, 0.36, 0.44] },
+        { bone: 'LeftForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [-0.44, 0.36, 0.44] }
       ],
       legs: [
-        { bone: 'mixamorig:RightUpLeg', pos: [0, 0.22, 0.01], rot: [0, 0, Math.PI], scale: [0.34, 0.42, 0.34] },
-        { bone: 'mixamorig:LeftUpLeg', pos: [0, 0.22, 0.01], rot: [0, 0, Math.PI], scale: [-0.34, 0.42, 0.34] }
+        { bone: 'RightUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [0.58, 0.48, 0.58] },
+        { bone: 'LeftUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [-0.58, 0.48, 0.58] }
       ],
       boots: [
-        { bone: 'mixamorig:RightLeg', pos: [0, 0.24, 0.02], rot: [0, 0, Math.PI], scale: [0.33, 0.38, 0.33] },
-        { bone: 'mixamorig:LeftLeg', pos: [0, 0.24, 0.02], rot: [0, 0, Math.PI], scale: [-0.33, 0.38, 0.33] }
+        { bone: 'RightLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [0.46, 0.44, 0.48] },
+        { bone: 'LeftLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [-0.46, 0.44, 0.48] }
       ],
       shield: [
-        { bone: 'mixamorig:LeftForeArm', pos: [0.09, 0.17, 0.05], rot: [0.18, Math.PI * 0.48, 0], scale: [0.64, 0.64, 0.64] }
+        { bone: 'LeftForeArm', pos: [-0.08, 0.16, 0.08], rot: [0.06, -0.55, 0], scale: [0.70, 0.70, 0.70] }
       ]
     };
 
@@ -414,6 +424,9 @@ class ModelLoaderManager {
     const setArmorPieces = (pieceMap = {}) => {
       for (const [slot, specs] of Object.entries(ARMOR_MOUNT_SPECS)) {
         const modelKey = pieceMap[slot] || null;
+        if (modelKey && !this.cache.has(modelKey)) {
+          this.load(modelKey);
+        }
         const readyKey = modelKey && this.cache.has(modelKey) ? modelKey : '';
         const prev = armorSlotsMounted.get(slot);
         if (prev && prev.sig === readyKey) continue;
@@ -426,14 +439,13 @@ class ModelLoaderManager {
         const mountedNodes = [];
         if (readyKey) {
           for (const sp of specs) {
-            const bone = findBone(sp.bone, sp.bone.replace(/^mixamorig:/i, ''));
+            const bone = findBone(sp.bone);
             if (!bone) continue;
             const piece = buildAttachmentGLB(readyKey, 0, null);
             if (!piece) continue;
             piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
             piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
             piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
-            // Si el eje X está espejado (-scale), usar DoubleSide para evitar normales invertidas
             if (sp.scale[0] < 0) {
               piece.traverse((ch) => {
                 if (ch.isMesh && ch.material) {
