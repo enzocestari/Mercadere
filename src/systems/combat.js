@@ -19,11 +19,13 @@ export class CombatSystem {
     this.projectiles = [];
     this.meleeCd = 0;
     this.whirlwindCd = 0;
+    this.pendingAttack = null;
   }
 
   spawnIslandEnemies(island) {
     this.enemies = [];
     this.projectiles = [];
+    this.pendingAttack = null;
     const spawns = island.enemySpawns || [];
     spawns.forEach((sp, i) => {
       const def = GameData.enemies[sp.type];
@@ -73,6 +75,15 @@ export class CombatSystem {
     if (this.whirlwindCd > 0) this.whirlwindCd = Math.max(0, this.whirlwindCd - dt);
 
     if (paused || !world.island) return;
+
+    if (this.pendingAttack) {
+      this.pendingAttack.timer -= dt;
+      if (this.pendingAttack.timer <= 0) {
+        const atk = this.pendingAttack;
+        this.pendingAttack = null;
+        this.resolvePendingMeleeAttack(world, atk);
+      }
+    }
 
     const p = world.player;
     const tc = world.island.townCenter || { x: 800, y: 520 };
@@ -336,17 +347,44 @@ export class CombatSystem {
     const angle = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.angle;
     p.angle = angle;
     if (Math.cos(angle) !== 0) p.facing = Math.cos(angle) >= 0 ? 1 : -1;
-    p.swingTimer = 0.24;
+
+    const swingDur = CONFIG.PLAYER.MELEE_SWING_DURATION;
+    p.swingDuration = swingDur;
+    p.swingTimer = swingDur;
     p.swingType = 'sword';
+    p.swingSeq = (p.swingSeq || 0) + 1;
     this.meleeCd = CONFIG.PLAYER.MELEE_COOLDOWN;
+
+    // Pequeño paso/impulso natural de peso corporal hacia el golpe
+    p.vx += Math.cos(angle) * 32;
+    p.vy += Math.sin(angle) * 32;
 
     const stats = getPlayerStats();
     const isBareHand = !stats.hasWeaponEquipped;
     if (!isBareHand) {
-      world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 6, stats.weapon.bladeColor || '#f5c85b', 'arc');
       audio.playSlash();
     } else {
       audio.playChop();
+    }
+
+    // El impacto se aplica exactamente en la mitad del tajo (coincidiendo con la animación)
+    this.pendingAttack = {
+      timer: CONFIG.PLAYER.MELEE_HIT_DELAY,
+      angle,
+      isBareHand,
+      bladeColor: stats.weapon?.bladeColor || '#f5c85b'
+    };
+    return true;
+  }
+
+  resolvePendingMeleeAttack(world, atk) {
+    const p = world.player;
+    const stats = getPlayerStats();
+    const angle = atk.angle;
+    const isBareHand = atk.isBareHand || !stats.hasWeaponEquipped;
+
+    if (!isBareHand) {
+      world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 6, atk.bladeColor, 'arc');
     }
 
     let hitAny = false;
@@ -354,11 +392,11 @@ export class CombatSystem {
     for (const en of this.enemies) {
       if (en.dead) continue;
       const d = Math.hypot(en.x - p.x, en.y - p.y);
-      if (d <= CONFIG.PLAYER.MELEE_RANGE + en.radius) {
+      if (d <= CONFIG.PLAYER.MELEE_RANGE + en.radius + 6) {
         const angToEn = Math.atan2(en.y - p.y, en.x - p.x);
         let diff = Math.abs(angToEn - angle);
         if (diff > Math.PI) diff = Math.PI * 2 - diff;
-        if (diff <= 1.25 || d < 36) {
+        if (diff <= 1.32 || d < 40) {
           const def = GameData.enemies[en.type];
           const enemyTier = def?.tier || 1;
           if (isBareHand) {
@@ -382,9 +420,8 @@ export class CombatSystem {
 
     if (hitAny) {
       world.renderer.triggerShake(landedCrit ? 6 : isBareHand ? 2.4 : 4.2);
-      world.triggerHitStop(landedCrit ? 0.04 : 0.018);
+      world.triggerHitStop(landedCrit ? 0.04 : 0.02);
     }
-    return true;
   }
 
   performWhirlwind(world) {

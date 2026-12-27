@@ -52,17 +52,17 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   modeBar.className = 'card highlight-card';
   modeBar.innerHTML = `
     <div>
-      <div class="card-title">${iconHTML('storage_chest', 18)} Almacén Privado (estilo MU)</div>
-      <div class="card-sub">Toca cualquier casilla para transferir al instante sin ocupar tu bodega de viaje.</div>
+      <div class="card-title">${iconHTML('storage_chest', 18)} Baúl ↔ Mochila</div>
+      <div class="card-sub">Toca cualquier ítem para guardarlo en el baúl o retirarlo a tu mochila.</div>
     </div>
     <div style="display:flex;gap:6px;align-items:center">
-      <button class="btn ${ui.chestTransferMode === 'one' ? 'btn-gold' : 'btn-ghost'} btn-sm" id="ch-mode-1">Transferir ×1</button>
-      <button class="btn ${ui.chestTransferMode === 'all' ? 'btn-gold' : 'btn-ghost'} btn-sm" id="ch-mode-all">Transferir Todo</button>
+      <button class="btn ${ui.chestTransferMode === 'one' ? 'btn-gold' : 'btn-ghost'} btn-sm" id="ch-mode-1">Mover ×1</button>
+      <button class="btn ${ui.chestTransferMode === 'all' ? 'btn-gold' : 'btn-ghost'} btn-sm" id="ch-mode-all">Mover Todo</button>
     </div>
   `;
   bodyEl.appendChild(modeBar);
 
-  // Split 2 columnas oscuras estilo MU Online: Baúl (izquierda) | Mochila de viaje (derecha)
+  // Split 2 paneles limpios: Baúl (izquierda) ↔ Mochila del jugador (derecha)
   const split = document.createElement('div');
   split.className = 'workbench-split';
 
@@ -76,7 +76,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
       const [id, qty] = entry;
       const item = GameData.itemMap[id];
       chestSlotCells.push(`
-        <button class="rpg-slot rarity-${item?.rarity || 'common'}" data-chest-withdraw="${id}" title="${item?.name || id} — Toca para retirar">
+        <button class="rpg-slot rarity-${item?.rarity || 'common'}" data-chest-withdraw="${id}" title="${item?.name || id} — Toca para sacar a tu mochila">
           ${iconHTML(item?.iconKey || 'roble', 34)}
           <span class="slot-qty">×${qty}</span>
         </button>
@@ -87,22 +87,22 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   }
   chestCol.innerHTML = `
     <div class="section-heading">
-      <span>Baúl (${usedSlots}/${cap} casillas)</span>
+      <span>Baúl (${usedSlots}/${cap})</span>
       <span class="tag tag-gold">${'★'.repeat(lv)} Nv.${lv}</span>
     </div>
     <div class="slot-grid">${chestSlotCells.join('')}</div>
   `;
 
-  // ---- MOCHILA DE VIAJE ----
+  // ---- MOCHILA DEL JUGADOR ----
   const bagCol = document.createElement('div');
   bagCol.className = 'recipe-book-panel';
   const bagHtml = bagEntries.length === 0
-    ? '<div class="card-sub" style="grid-column:1/-1;padding:8px">Tu mochila de viaje está vacía.</div>'
+    ? '<div class="card-sub" style="grid-column:1/-1;padding:8px">Tu mochila está vacía.</div>'
     : bagEntries.map(([id, qty]) => {
         const item = GameData.itemMap[id];
         if (!item) return '';
         return `
-          <button class="rpg-slot rarity-${item.rarity || 'common'}" data-chest-deposit="${id}" title="${item.name} — Toca para depositar">
+          <button class="rpg-slot rarity-${item.rarity || 'common'}" data-chest-deposit="${id}" title="${item.name} — Toca para guardar en el baúl">
             ${iconHTML(item.iconKey, 34)}
             <span class="slot-qty">×${qty}</span>
           </button>
@@ -111,7 +111,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
 
   bagCol.innerHTML = `
     <div class="section-heading">
-      <span>Tu Bodega de Viaje</span>
+      <span>Mochila del Jugador</span>
       <span class="tag tag-aegean">${getCargoUsed()}/${getMaxCargo()}</span>
     </div>
     <div class="slot-grid">${bagHtml}</div>
@@ -121,9 +121,9 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   split.appendChild(bagCol);
   bodyEl.appendChild(split);
 
-  // Gestión física: Mejora por depósito de materiales / Recoger (solo si vacío)
+  // Gestión física: Mejora por depósito de materiales / Recoger (solo si no es fijo y está vacío)
   const isEmpty = usedSlots === 0;
-  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, true, isEmpty ? '' : 'Vacía para recoger');
+  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, !c.fixed, isEmpty ? '' : 'Vacía para recoger');
 
   // Events
   modeBar.querySelector('#ch-mode-1').onclick = () => {

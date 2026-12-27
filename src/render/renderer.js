@@ -5,7 +5,7 @@ import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
 import { refuge } from '../systems/refuge.js';
 import { bakeIslandTerrain } from './textures.js';
-import { modelLoader } from './modelLoader.js';
+import { modelLoader, HERO_ANIM_CONFIG, syncHeroVisualEquipment } from './modelLoader.js';
 import {
   createHeroRig3D,
   createEnemyRig3D,
@@ -464,51 +464,52 @@ export class GameRenderer {
     if (this.heroRig.isGLB) {
       const p = world.player;
       const targetRot = Math.PI / 2 - (p.angle ?? Math.PI / 2);
+      const turnRate = p.locoMode === 'run' ? 9.5 : 11.5;
       this.heroRig.root.position.set(p.x, 0, p.y);
-      this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * 14);
-      this.heroRig.setAnimation(p.swingTimer > 0 ? 'attack' : p.moving ? 'walk' : 'idle');
+      this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * turnRate);
 
-      // Herramienta / arma visible en mano derecha (vacía si no hay nada equipado)
-      if (this.heroRig.setHeldItem) {
-        let heldKind = null;
-        let heldTier = 1;
-        let heldColor = null;
-        let heldModelKey = null;
-        const activeHand = state.equipment?.activeHand || 'none';
-
-        if (activeHand === 'none') {
-          heldKind = null;
-        } else if (building.isBuildMode() && (state.tools.hammer || 0) > 0) {
-          heldKind = 'hammer';
-          heldTier = state.tools.hammer;
-        } else if (activeHand === 'weapon') {
-          if (state.equipment?.weapon && state.equipment.weapon !== 'none' && stats.weapon) {
-            heldKind = 'sword';
-            heldTier = Math.max(1, stats.weapon.tier || 1);
-            heldColor = stats.weapon.bladeColor || null;
-            heldModelKey = stats.weapon.modelKey || null;
-          }
-        } else if ((state.tools[activeHand] || 0) > 0) {
-          heldKind = activeHand;
-          heldTier = state.tools[activeHand];
-        }
-
-        const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
-        const heldGemHex = heldKind === 'sword' ? (stats.weaponGem?.hex || null) : null;
-        this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex, heldModelKey);
-      }
-
-      // Piezas de armadura 3D equipadas (casco, coraza, guanteletes, piernas, botas, escudo)
-      if (this.heroRig.setArmorPieces) {
-        this.heroRig.setArmorPieces({
-          helmet: stats.helmet?.modelKey || null,
-          chest: stats.armor?.modelKey || null,
-          gauntlets: stats.gauntlets?.modelKey || null,
-          legs: stats.legs?.modelKey || null,
-          boots: stats.boots?.modelKey || null,
-          shield: stats.shield?.modelKey || null
+      // Animación analógica progresiva: Idle_9 <-> Walking (timeScale 0.45..1.0) <-> Running (0.86..1.02) y Right_Hand_Sword_Slash
+      if (p.swingTimer > 0) {
+        const isNewSwing = p.swingSeq !== this.heroRig._lastSwingSeq;
+        this.heroRig._lastSwingSeq = p.swingSeq;
+        this.heroRig.setAnimation('attack', isNewSwing, {
+          timeScale: HERO_ANIM_CONFIG.ATTACK_TIMESCALE,
+          fadeDuration: 0.08
         });
+      } else {
+        const mag = p.moveMagnitude || 0;
+        if (mag < HERO_ANIM_CONFIG.IDLE_DEADZONE) {
+          p.locoMode = 'idle';
+          this.heroRig.setAnimation('idle', false, { timeScale: 1.0, fadeDuration: 0.22 });
+        } else {
+          // Histéresis entre caminar (0.08..0.60) y correr (>0.60..1.0)
+          if (p.locoMode === 'run') {
+            if (mag < HERO_ANIM_CONFIG.RUN_TO_WALK) p.locoMode = 'walk';
+          } else {
+            p.locoMode = mag > HERO_ANIM_CONFIG.WALK_TO_RUN ? 'run' : 'walk';
+          }
+
+          if (p.locoMode === 'run') {
+            const runT = Math.max(0, Math.min(1, (mag - HERO_ANIM_CONFIG.RUN_TO_WALK) / (1.0 - HERO_ANIM_CONFIG.RUN_TO_WALK)));
+            const runScale =
+              HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN +
+              runT * (HERO_ANIM_CONFIG.RUN_TIMESCALE_MAX - HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN);
+            this.heroRig.setAnimation('run', false, { timeScale: runScale, fadeDuration: 0.22 });
+          } else {
+            const walkT = Math.max(
+              0,
+              Math.min(1, (mag - HERO_ANIM_CONFIG.IDLE_DEADZONE) / (HERO_ANIM_CONFIG.WALK_TO_RUN - HERO_ANIM_CONFIG.IDLE_DEADZONE))
+            );
+            const walkScale =
+              HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN +
+              walkT * (HERO_ANIM_CONFIG.WALK_TIMESCALE_MAX - HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN);
+            this.heroRig.setAnimation('walk', false, { timeScale: walkScale, fadeDuration: 0.18 });
+          }
+        }
       }
+
+      // Equipamiento 3D unificado con el visor del inventario
+      syncHeroVisualEquipment(this.heroRig, state, stats, createHeldItemMesh3D, building.isBuildMode());
 
       if (p.hitFlash > 0) {
         this.heroRig.setTint(0xff4433, 0.8);

@@ -21,11 +21,32 @@ export class InputManager {
     const kbX = (this.keys['d'] || this.keys['arrowright'] ? 1 : 0) - (this.keys['a'] || this.keys['arrowleft'] ? 1 : 0);
     const kbY = (this.keys['s'] || this.keys['arrowdown'] ? 1 : 0) - (this.keys['w'] || this.keys['arrowup'] ? 1 : 0);
     const joyOn = this.joyTouchId !== null || this.mouseJoyActive;
-    return {
-      x: joyOn ? this.joyVec.x : kbX,
-      y: joyOn ? this.joyVec.y : kbY,
-      manual: joyOn || kbX !== 0 || kbY !== 0
-    };
+
+    if (joyOn) {
+      const mag = Math.min(1, Math.hypot(this.joyVec.x, this.joyVec.y));
+      if (mag < 0.08) {
+        return { x: 0, y: 0, magnitude: 0, manual: true };
+      }
+      return {
+        x: this.joyVec.x,
+        y: this.joyVec.y,
+        magnitude: mag,
+        manual: true
+      };
+    }
+
+    if (kbX !== 0 || kbY !== 0) {
+      const len = Math.hypot(kbX, kbY) || 1;
+      const kbMag = this.keys['shift'] ? 0.45 : 1.0;
+      return {
+        x: (kbX / len) * kbMag,
+        y: (kbY / len) * kbMag,
+        magnitude: kbMag,
+        manual: true
+      };
+    }
+
+    return { x: 0, y: 0, magnitude: 0, manual: false };
   }
 
   bindJoystick() {
@@ -129,8 +150,6 @@ export class InputManager {
         this.callbacks.onWhirlwind?.();
       } else if (k === 'c' || k === 'i') {
         this.callbacks.onOpenModal?.('character');
-      } else if (k === 'h') {
-        this.callbacks.onOpenModal?.('handcraft');
       } else if (k === 'j') {
         this.callbacks.onOpenModal?.('diary');
       }

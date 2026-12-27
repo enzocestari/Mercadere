@@ -140,7 +140,7 @@ export const RECIPES_DATA = [
     rarity: 'common',
     name: 'Baúl de Almacenamiento',
     iconKey: 'storage_chest',
-    desc: 'Va a Inventario > Edificios. Almacén privado estilo MU (18 casillas).',
+    desc: 'Va a Inventario > Edificios. Baúl de madera con herrajes metálicos para guardar ítems (18 casillas).',
     inputs: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 1 }],
     output: { type: 'item', id: 'kit_storage_chest', qty: 1 },
     goldCost: 0,

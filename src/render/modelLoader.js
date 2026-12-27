@@ -191,6 +191,110 @@ export const MODEL_MANIFEST = {
   }
 };
 
+/**
+ * Configuración única y compartida de sockets 3D del héroe (mundo 3D + visor 3D del inventario).
+ * - rightHand: posición/escala en unidades de mundo (compensadas por invScale del hueso) y rotación Euler XYZ.
+ *   En Mixamo RightHand (Idle_9): +X=adelante, +Y=abajo, +Z=hacia adentro (palma).
+ *   rot = [-1.57, 0.43, -1.35] proyecta la hoja/cabeza hacia adelante (+0.89), levemente elevada (+24°)
+ *   y con despeje natural (~13° afuera de la túnica/pierna), manteniendo el filo en el plano vertical de corte.
+ * - armor: posiciones/rotaciones/escalas en espacio local del hueso (metros del héroe 1.80m).
+ */
+export const HERO_SOCKET_CONFIG = {
+  rightHand: {
+    bone: 'mixamorig:RightHand',
+    pos: [0.8, 2.5, -0.3],
+    rot: [-1.57, 0.43, -1.35],
+    scale: 1.08,
+    glbWeapon: {
+      pos: [0, 8.0, 0],
+      rot: [0, 0, 0],
+      scale: 21
+    }
+  },
+  armor: {
+    helmet: [
+      { bone: 'Head', pos: [0, 0.105, 0.015], rot: [0, 0, 0], scale: [0.34, 0.32, 0.34] }
+    ],
+    chest: [
+      { bone: 'Spine1', pos: [0, 0.055, 0.032], rot: [0, 0, 0], scale: [0.84, 0.72, 0.94] }
+    ],
+    gauntlets: [
+      { bone: 'RightForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [0.44, 0.36, 0.44] },
+      { bone: 'LeftForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [-0.44, 0.36, 0.44] }
+    ],
+    legs: [
+      { bone: 'RightUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [0.58, 0.48, 0.58] },
+      { bone: 'LeftUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [-0.58, 0.48, 0.58] }
+    ],
+    boots: [
+      { bone: 'RightLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [0.46, 0.44, 0.48] },
+      { bone: 'LeftLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [-0.46, 0.44, 0.48] }
+    ],
+    shield: [
+      { bone: 'LeftForeArm', pos: [-0.09, 0.14, 0.07], rot: [0.04, -0.25, -0.10], scale: [0.68, 0.68, 0.68] }
+    ]
+  }
+};
+
+export const HERO_ANIM_CONFIG = {
+  IDLE_DEADZONE: 0.08,
+  WALK_TO_RUN: 0.60,
+  RUN_TO_WALK: 0.54,
+  WALK_TIMESCALE_MIN: 0.45,
+  WALK_TIMESCALE_MAX: 1.00,
+  RUN_TIMESCALE_MIN: 0.86,
+  RUN_TIMESCALE_MAX: 1.02,
+  ATTACK_TIMESCALE: 0.90
+};
+
+/**
+ * Sincroniza arma/herramienta en mano derecha y piezas de armadura 3D usando la misma lógica
+ * tanto en el mundo 3D como en el visor 3D del inventario.
+ */
+export function syncHeroVisualEquipment(heroRig, stateObj, stats, createHeldItemMesh3D, isBuildMode = false) {
+  if (!heroRig) return;
+
+  if (heroRig.setHeldItem) {
+    let heldKind = null;
+    let heldTier = 1;
+    let heldColor = null;
+    let heldModelKey = null;
+    const activeHand = stateObj.equipment?.activeHand || 'none';
+
+    if (activeHand === 'none') {
+      heldKind = null;
+    } else if (isBuildMode && (stateObj.tools?.hammer || 0) > 0) {
+      heldKind = 'hammer';
+      heldTier = stateObj.tools.hammer;
+    } else if (activeHand === 'weapon') {
+      if (stateObj.equipment?.weapon && stateObj.equipment.weapon !== 'none' && stats.weapon) {
+        heldKind = 'sword';
+        heldTier = Math.max(1, stats.weapon.tier || 1);
+        heldColor = stats.weapon.bladeColor || null;
+        heldModelKey = stats.weapon.modelKey || null;
+      }
+    } else if ((stateObj.tools?.[activeHand] || 0) > 0) {
+      heldKind = activeHand;
+      heldTier = stateObj.tools[activeHand];
+    }
+
+    const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
+    const heldGemHex = heldKind === 'sword' ? (stats.weaponGem?.hex || null) : null;
+    heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex, heldModelKey);
+  }
+
+  if (heroRig.setArmorPieces) {
+    heroRig.setArmorPieces({
+      helmet: stats.helmet?.modelKey || null,
+      chest: stats.armor?.modelKey || null,
+      gauntlets: stats.gauntlets?.modelKey || null,
+      legs: stats.legs?.modelKey || null,
+      boots: stats.boots?.modelKey || null,
+      shield: stats.shield?.modelKey || null
+    });
+  }
+}
+
 class ModelLoaderManager {
   constructor() {
     this.loader = new GLTFLoader();
@@ -273,7 +377,7 @@ class ModelLoaderManager {
         child.castShadow = true;
         child.receiveShadow = true;
         if (child.material) {
-          // Clonar material para hit-flash y brillo +7/+9 independiente por instancia
+          // Clonar material para hit-flash y brillo independiente por instancia
           child.material = Array.isArray(child.material)
             ? child.material.map((m) => m.clone())
             : child.material.clone();
@@ -309,7 +413,8 @@ class ModelLoaderManager {
       return null;
     };
 
-    const rightHandBone = findBone('mixamorig:RightHand', 'mixamorigRightHand', 'RightHand');
+    const rhSpec = HERO_SOCKET_CONFIG.rightHand;
+    const rightHandBone = findBone(rhSpec.bone, 'mixamorigRightHand', 'RightHand');
 
     let handSocket = null;
     let currentHeldSig = '';
@@ -322,12 +427,13 @@ class ModelLoaderManager {
 
       handSocket = new THREE.Group();
       handSocket.name = 'RightHandSocket';
-      handSocket.scale.setScalar(invScale * 1.12);
-      handSocket.position.set(1.2 * invScale, 2.2 * invScale, -0.6 * invScale);
-      // En Mixamo RightHand (Idle_9): +Y=abajo, +Z=hacia cadera izquierda, +X=hacia ADELANTE.
-      // Rotar en Z = -0.40*PI apunta el eje +Y del arma hacia ADELANTE y levemente hacia abajo,
-      // y rot.x = -0.22 la abre levemente hacia afuera (lejos de la pierna derecha).
-      handSocket.rotation.set(-0.22, Math.PI * 0.5, -Math.PI * 0.40);
+      handSocket.scale.setScalar(invScale * rhSpec.scale);
+      handSocket.position.set(
+        rhSpec.pos[0] * invScale,
+        rhSpec.pos[1] * invScale,
+        rhSpec.pos[2] * invScale
+      );
+      handSocket.rotation.set(rhSpec.rot[0], rhSpec.rot[1], rhSpec.rot[2]);
       rightHandBone.add(handSocket);
     }
 
@@ -378,8 +484,10 @@ class ModelLoaderManager {
       if (readyKey) {
         const glbMesh = buildAttachmentGLB(readyKey, refinePlus, gemColorHex);
         if (glbMesh) {
-          glbMesh.scale.setScalar(22);
-          glbMesh.position.set(0, 8.2, 0);
+          const gw = rhSpec.glbWeapon;
+          glbMesh.scale.setScalar(gw.scale);
+          glbMesh.position.set(gw.pos[0], gw.pos[1], gw.pos[2]);
+          glbMesh.rotation.set(gw.rot[0], gw.rot[1], gw.rot[2]);
           handSocket.add(glbMesh);
           handSocket.visible = true;
           return;
@@ -398,34 +506,9 @@ class ModelLoaderManager {
       }
     };
 
-    // Sockets 3D de armadura ajustados visualmente sobre hero_base.glb (espacio local = metros del héroe 1.80m)
-    const ARMOR_MOUNT_SPECS = {
-      helmet: [
-        { bone: 'Head', pos: [0, 0.105, 0.015], rot: [0, 0, 0], scale: [0.34, 0.32, 0.34] }
-      ],
-      chest: [
-        { bone: 'Spine1', pos: [0, 0.055, 0.032], rot: [0, 0, 0], scale: [0.84, 0.72, 0.94] }
-      ],
-      gauntlets: [
-        { bone: 'RightForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [0.44, 0.36, 0.44] },
-        { bone: 'LeftForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [-0.44, 0.36, 0.44] }
-      ],
-      legs: [
-        { bone: 'RightUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [0.58, 0.48, 0.58] },
-        { bone: 'LeftUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [-0.58, 0.48, 0.58] }
-      ],
-      boots: [
-        { bone: 'RightLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [0.46, 0.44, 0.48] },
-        { bone: 'LeftLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [-0.46, 0.44, 0.48] }
-      ],
-      shield: [
-        { bone: 'LeftForeArm', pos: [-0.09, 0.14, 0.07], rot: [0.04, -0.25, -0.10], scale: [0.68, 0.68, 0.68] }
-      ]
-    };
-
     const armorSlotsMounted = new Map(); // slot -> { sig, nodes: [] }
     const setArmorPieces = (pieceMap = {}) => {
-      for (const [slot, specs] of Object.entries(ARMOR_MOUNT_SPECS)) {
+      for (const [slot, specs] of Object.entries(HERO_SOCKET_CONFIG.armor)) {
         const modelKey = pieceMap[slot] || null;
         if (modelKey && !this.cache.has(modelKey)) {
           this.load(modelKey);
@@ -481,15 +564,17 @@ class ModelLoaderManager {
         return clip ? mixer.clipAction(clip) : null;
       };
       actions.idle = mapClip(/idle|stand|breath|wait/i, 0);
-      actions.walk = mapClip(/walk/i, null) || mapClip(/jog|move|locomotion|run/i, gltf.animations.length > 1 ? 1 : 0);
-      if (actions.walk) {
-        actions.walk.timeScale = 1.12;
-      }
-      actions.attack = mapClip(/attack|slash|hit|swing|punch|strike|chop/i, null);
+      actions.walk = mapClip(/walk/i, null);
+      actions.run = mapClip(/run|sprint|jog/i, null);
+      if (!actions.walk && actions.run) actions.walk = actions.run;
+      if (!actions.run && actions.walk) actions.run = actions.walk;
+      actions.attack = mapClip(/slash|attack|hit|swing|punch|strike|chop/i, null);
       actions.death = mapClip(/death|die|fall|defeat/i, null);
+
       if (actions.attack) {
         actions.attack.setLoop(THREE.LoopOnce, 1);
         actions.attack.clampWhenFinished = false;
+        actions.attack.timeScale = HERO_ANIM_CONFIG.ATTACK_TIMESCALE;
       }
       if (actions.death) {
         actions.death.setLoop(THREE.LoopOnce, 1);
@@ -497,15 +582,55 @@ class ModelLoaderManager {
       }
     }
 
-    const setAnimation = (name, force = false) => {
+    const setAnimation = (name, force = false, options = {}) => {
       if (!mixer) return;
       const next = actions[name] || actions.idle;
       if (!next) return;
-      if (!force && activeName === name && next.isRunning()) return;
-      if (activeAction && activeAction !== next) {
-        activeAction.fadeOut(0.12);
+
+      const targetScale =
+        options.timeScale !== undefined
+          ? options.timeScale
+          : name === 'attack'
+            ? HERO_ANIM_CONFIG.ATTACK_TIMESCALE
+            : 1.0;
+
+      if (!force && activeName === name && next.isRunning()) {
+        next.setEffectiveTimeScale(targetScale);
+        return;
       }
-      next.reset().fadeIn(0.12).play();
+
+      const isWalkRunSwap =
+        (activeName === 'walk' && name === 'run') || (activeName === 'run' && name === 'walk');
+      const fadeDur =
+        options.fadeDuration !== undefined
+          ? options.fadeDuration
+          : name === 'attack'
+            ? 0.08
+            : isWalkRunSwap
+              ? 0.22
+              : 0.18;
+
+      if (activeAction && activeAction !== next) {
+        next.enabled = true;
+        next.setEffectiveTimeScale(targetScale);
+        next.setEffectiveWeight(1);
+        if (isWalkRunSwap) {
+          const prevDur = activeAction.getClip()?.duration || 1;
+          const nextDur = next.getClip()?.duration || 1;
+          next.time = ((activeAction.time % prevDur) / prevDur) * nextDur;
+        } else {
+          next.reset();
+        }
+        next.play();
+        activeAction.crossFadeTo(next, fadeDur, false);
+      } else {
+        next.reset();
+        next.enabled = true;
+        next.setEffectiveTimeScale(targetScale);
+        next.setEffectiveWeight(1);
+        next.play();
+      }
+
       activeAction = next;
       activeName = name;
     };
@@ -520,7 +645,7 @@ class ModelLoaderManager {
       }
     };
 
-    // Brillo progresivo estilo MU Online (+5 a +9)
+    // Brillo progresivo para equipo refinado (+5 a +9)
     const setRefineGlow = (refineLevel = 0, timeSec = 0) => {
       if (refineLevel < 5) return;
       const pulse = 0.25 + Math.sin(timeSec * 4.5) * 0.12;
@@ -536,6 +661,7 @@ class ModelLoaderManager {
       root: wrapper,
       handSocket,
       mixer,
+      actions,
       setAnimation,
       setHeldItem,
       setArmorPieces,

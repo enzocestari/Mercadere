@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { state, getPlayerStats } from '../core/state.js';
-import { modelLoader } from './modelLoader.js';
+import { modelLoader, syncHeroVisualEquipment } from './modelLoader.js';
 import { createHeldItemMesh3D } from './meshes3d.js';
 
 /**
- * Visor 3D interactivo en vivo del héroe para el panel estilo Titan Quest.
- * Reutiliza un único WebGLRenderer para no filtrar contextos WebGL en móviles.
+ * Visor 3D interactivo en vivo del héroe para el modal de Personaje.
+ * Comparte exactamente los mismos sockets y equipamiento 3D que el mundo principal.
  */
 class HeroPreview3D {
   constructor() {
@@ -15,10 +15,11 @@ class HeroPreview3D {
     this.heroRig = null;
     this.pedestal = null;
     this.hostEl = null;
+    this.resizeObserver = null;
     this.rafId = 0;
     this.running = false;
     this.lastTs = 0;
-    this.yaw = 0.25;
+    this.yaw = 0.28;
     this.dragging = false;
     this.lastX = 0;
     this.initialized = false;
@@ -32,27 +33,30 @@ class HeroPreview3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.24;
     this.renderer.domElement.className = 'tq-hero-canvas';
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(32, 0.68, 1, 400);
-    this.camera.position.set(0, 35, 132);
+    this.camera = new THREE.PerspectiveCamera(34, 0.72, 1, 500);
+    this.camera.position.set(0, 32, 150);
     this.camera.lookAt(0, 30, 0);
 
-    const hemi = new THREE.HemisphereLight(0xfff5e0, 0x3b2f26, 1.35);
-    const key = new THREE.DirectionalLight(0xffebc2, 2.2);
-    key.position.set(48, 86, 68);
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 0.9);
-    rim.position.set(-55, 50, -50);
-    this.scene.add(hemi, key, rim);
+    // Iluminación equilibrada para ver detalles de armadura, rostro y arma con nitidez
+    const hemi = new THREE.HemisphereLight(0xfff6e5, 0x3b2f26, 1.45);
+    const key = new THREE.DirectionalLight(0xffefc8, 2.3);
+    key.position.set(52, 90, 74);
+    const fill = new THREE.DirectionalLight(0xffe6c2, 0.85);
+    fill.position.set(-40, 42, 65);
+    const rim = new THREE.DirectionalLight(0x7dd3fc, 0.95);
+    rim.position.set(-55, 52, -55);
+    this.scene.add(hemi, key, fill, rim);
 
-    // Pedestal de piedra clásica
-    const pedGeo = new THREE.CylinderGeometry(20, 23, 5, 24);
+    // Pedestal clásico centrado bajo los pies (y = 0)
+    const pedGeo = new THREE.CylinderGeometry(19, 22, 4.5, 24);
     const pedMat = new THREE.MeshStandardMaterial({ color: 0x3c3329, roughness: 0.78, metalness: 0.18 });
     this.pedestal = new THREE.Mesh(pedGeo, pedMat);
-    this.pedestal.position.y = -2.5;
-    const ringGeo = new THREE.TorusGeometry(20.6, 0.75, 8, 32);
+    this.pedestal.position.y = -2.25;
+    const ringGeo = new THREE.TorusGeometry(19.6, 0.7, 8, 32);
     const ringMat = new THREE.MeshStandardMaterial({ color: 0xc99c4e, roughness: 0.35, metalness: 0.82 });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = Math.PI / 2;
@@ -77,6 +81,10 @@ class HeroPreview3D {
     };
     dom.addEventListener('pointerup', endDrag);
     dom.addEventListener('pointercancel', endDrag);
+
+    window.addEventListener('resize', () => {
+      if (this.running) this.resize();
+    });
 
     modelLoader.onModelReady((key) => {
       if (key === 'hero' && !this.heroRig && this.running) {
@@ -103,39 +111,7 @@ class HeroPreview3D {
   syncEquipment() {
     if (!this.heroRig) return;
     const stats = getPlayerStats();
-
-    if (this.heroRig.setHeldItem) {
-      let heldKind = null;
-      let heldTier = 1;
-      let heldColor = null;
-      let heldModelKey = null;
-      const activeHand = state.equipment?.activeHand || 'none';
-
-      if (activeHand === 'weapon' && state.equipment?.weapon && state.equipment.weapon !== 'none' && stats.weapon) {
-        heldKind = 'sword';
-        heldTier = Math.max(1, stats.weapon.tier || 1);
-        heldColor = stats.weapon.bladeColor || null;
-        heldModelKey = stats.weapon.modelKey || null;
-      } else if (activeHand && activeHand !== 'none' && activeHand !== 'weapon' && (state.tools[activeHand] || 0) > 0) {
-        heldKind = activeHand;
-        heldTier = state.tools[activeHand];
-      }
-
-      const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
-      const heldGemHex = heldKind === 'sword' ? (stats.weaponGem?.hex || null) : null;
-      this.heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex, heldModelKey);
-    }
-
-    if (this.heroRig.setArmorPieces) {
-      this.heroRig.setArmorPieces({
-        helmet: stats.helmet?.modelKey || null,
-        chest: stats.armor?.modelKey || null,
-        gauntlets: stats.gauntlets?.modelKey || null,
-        legs: stats.legs?.modelKey || null,
-        boots: stats.boots?.modelKey || null,
-        shield: stats.shield?.modelKey || null
-      });
-    }
+    syncHeroVisualEquipment(this.heroRig, state, stats, createHeldItemMesh3D, false);
   }
 
   rotateBy(deltaRad) {
@@ -150,7 +126,15 @@ class HeroPreview3D {
       hostEl.innerHTML = '';
       hostEl.appendChild(this.renderer.domElement);
     }
+    if (typeof ResizeObserver !== 'undefined') {
+      if (this.resizeObserver) this.resizeObserver.disconnect();
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.running) this.resize();
+      });
+      this.resizeObserver.observe(hostEl);
+    }
     this.resize();
+    requestAnimationFrame(() => this.resize());
     this.ensureHeroRig();
     this.syncEquipment();
     this.start();
@@ -159,11 +143,21 @@ class HeroPreview3D {
   resize() {
     if (!this.hostEl || !this.renderer) return;
     const rect = this.hostEl.getBoundingClientRect();
-    const w = Math.max(110, Math.round(rect.width || 160));
-    const h = Math.max(160, Math.round(rect.height || 230));
+    const w = Math.max(120, Math.round(rect.width || 168));
+    const h = Math.max(170, Math.round(rect.height || 230));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+
+    const aspect = w / h;
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+
+    // Encuadre adaptativo para que el héroe entero (de pies a cabeza, con arma y escudo al rotar) nunca se recorte
+    const vHalfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const distForHeight = 39 / vHalfTan; // 78u verticales (pedestal + altura 61.6u + margen casco)
+    const distForWidth = 37 / (vHalfTan * Math.max(0.52, aspect)); // 74u horizontales (arma + escudo al girar)
+    const dist = Math.min(215, Math.max(138, distForHeight, distForWidth));
+    this.camera.position.set(0, 32, dist);
+    this.camera.lookAt(0, 30, 0);
   }
 
   start() {
@@ -195,6 +189,10 @@ class HeroPreview3D {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
     }
   }
 }

@@ -83,7 +83,7 @@ function boot() {
     last = now;
 
     const paused = ui.isBlockingOverlay();
-    const moveVec = paused ? { x: 0, y: 0, manual: false } : input.getMoveVector();
+    const moveVec = paused ? { x: 0, y: 0, magnitude: 0, manual: false } : input.getMoveVector();
 
     world.update(dt, moveVec, paused);
     renderer.render(world, now / 1000);

@@ -4,14 +4,6 @@ import { audio } from '../core/audio.js';
 import { iconHTML } from './icons.js';
 import { renderPhysicalUpgradeCard } from './modalStation.js';
 
-const HAND_CRAFT_RECIPE_IDS = [
-  'craft_kit_workbench',
-  'craft_pickaxe_prim',
-  'craft_axe_prim',
-  'craft_hoe_prim',
-  'craft_pan_dorado'
-];
-
 function initWorkbenchState(ui) {
   if (!ui.workbenchSlots) ui.workbenchSlots = [null, null, null];
 }
@@ -67,67 +59,6 @@ function loadRecipeIntoBench(ui, recipe) {
   ui.selectedMatchRecipeId = recipe.id;
   ui.craftTab = 'workbench';
   audio.playPlant();
-}
-
-// ============================================================================
-// 1. CRAFTEO PRIMITIVO A MANO (Único crafteo disponible desde el dock "Manos")
-// ============================================================================
-export function renderHandCraftModal(ui, titleEl, tabsEl, bodyEl) {
-  titleEl.textContent = 'Manos — Crafteo Primitivo';
-
-  const banner = document.createElement('div');
-  banner.className = 'card highlight-card';
-  banner.innerHTML = `
-    <div>
-      <div class="card-title">${iconHTML('hand_craft', 20)} Supervivencia Básica a Mano</div>
-      <div class="card-sub">Solo permite fabricar lo indispensable con madera y piedra. Fabrica tu <strong>Mesa de Crafteo</strong>, colócala en tu <strong>Isla Refugio</strong> desde <em>Inventario → Edificios</em> y experimenta combinaciones allí.</div>
-    </div>
-  `;
-  bodyEl.appendChild(banner);
-
-  for (const rId of HAND_CRAFT_RECIPE_IDS) {
-    const r = GameData.recipeMap[rId];
-    if (!r) continue;
-    const check = crafting.canCraft(r.id);
-    const owned = crafting.isRecipeOwnedGear(r);
-    const matsHtml = r.inputs.map((inp) => {
-      const it = GameData.itemMap[inp.id];
-      const have = state.inventory[inp.id] || 0;
-      return `<span class="mat-chip ${have >= inp.qty ? 'ok' : 'missing'}">${iconHTML(it?.iconKey || 'roble', 14)} ${it?.name || inp.id}: ${have}/${inp.qty}</span>`;
-    }).join('');
-
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = `
-      <div class="card-info">
-        <div class="card-ico">${iconHTML(r.iconKey, 36)}</div>
-        <div>
-          <div class="card-title">${r.name} ${owned ? '<span class="tag tag-up">Ya fabricado</span>' : ''}</div>
-          <div class="card-sub">${r.desc}</div>
-          <div class="mat-list">${matsHtml}</div>
-        </div>
-      </div>
-      <div class="card-actions">
-        <button class="btn btn-gold" data-hand-craft="${r.id}" ${check.ok ? '' : 'disabled'}>
-          ${owned ? 'Listo' : check.ok ? 'Fabricar' : check.reason}
-        </button>
-      </div>
-    `;
-    bodyEl.appendChild(card);
-  }
-
-  bodyEl.querySelectorAll('[data-hand-craft]').forEach((btn) => {
-    btn.onclick = () => {
-      const res = crafting.craft(btn.dataset.handCraft);
-      if (res.ok) {
-        ui.toast(res.message);
-        ui.refreshHUD();
-        ui.renderModal();
-      } else {
-        ui.toast(res.reason);
-      }
-    };
-  });
 }
 
 // ============================================================================
@@ -230,7 +161,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   }
 
   if (ui.craftTab === 'upgrade' && placedBench) {
-    renderPhysicalUpgradeCard(ui, islandId, placedBench, bodyEl, true);
+    renderPhysicalUpgradeCard(ui, islandId, placedBench, bodyEl, !placedBench.fixed);
     return;
   }
 

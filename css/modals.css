@@ -1801,20 +1801,24 @@
   color: #4ade80;
 }
 
-/* Bottom Full-Width Titan Quest Grid */
+/* Bag Section inside Equipo Tab */
 .tq-bag-section {
-  margin-top: 8px;
+  margin-top: 0;
   background: #0d0a08;
   border: 1.5px solid #9b7d48;
-  border-radius: 4px;
-  padding: 6px;
+  border-radius: 5px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.85);
 }
 
 .tq-grid {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 3px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
 }
 
 .tq-cell {
@@ -1871,7 +1875,7 @@
 }
 
 .tq-inspector {
-  margin-top: 7px;
+  margin-top: 2px;
   padding: 8px 10px;
   background: rgba(18, 14, 10, 0.95);
   border: 1px solid rgba(198, 159, 89, 0.38);
@@ -1919,144 +1923,33 @@
 }
 .modal-tabs .tab-btn {
   flex-shrink: 0;
-  padding: 6px 10px;
+  padding: 6px 12px;
   font-size: 11.5px;
-}
-
-/* Desktop side-by-side stats in Equipo tab; hidden on mobile since Stats has its own clean tab */
-.tq-desktop-stats {
-  display: flex;
-}
-
-/* ==========================================================================
-   MU ONLINE 8x8 ARMORY VAULT THEME (Dark Cobalt Iron + Glowing Slots)
-   ========================================================================== */
-.mu-vault-wrap {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
-  gap: 10px;
-}
-
-.mu-vault-box {
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(56, 130, 200, 0.18), transparent 60%),
-    linear-gradient(180deg, #161d28 0%, #0d121a 60%, #080b10 100%);
-  border: 2px solid #5c7596;
-  border-radius: 6px;
-  padding: 8px;
-  box-shadow:
-    inset 0 0 0 1px rgba(186, 218, 255, 0.18),
-    inset 0 0 24px rgba(0, 0, 0, 0.85),
-    0 12px 30px rgba(0, 0, 0, 0.78);
-}
-
-.mu-vault-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-bottom: 6px;
-  margin-bottom: 7px;
-  border-bottom: 1px solid rgba(125, 165, 215, 0.35);
-}
-
-.mu-vault-title {
-  font-family: var(--font-display);
-  font-size: 12.5px;
-  font-weight: 800;
-  color: #dbeafe;
-  letter-spacing: 0.04em;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mu-vault-grid {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 3px;
-  background: #06080d;
-  padding: 4px;
-  border: 1px solid #3a4f6b;
-  border-radius: 4px;
-}
-
-.mu-vcell {
-  position: relative;
-  aspect-ratio: 1 / 1;
-  border-radius: 3px;
-  border: 1px solid #223044;
-  background: linear-gradient(180deg, #101722, #090d14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 2px;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.08s ease;
-}
-
-.mu-vcell.has-item {
-  background: radial-gradient(circle at 50% 45%, rgba(44, 86, 148, 0.45), rgba(10, 16, 28, 0.96));
-  border-color: #5b89c4;
-}
-
-.mu-vcell.has-item:hover {
-  border-color: #93c5fd;
-  box-shadow: 0 0 10px rgba(96, 165, 250, 0.48);
-}
-
-.mu-vcell.selected {
-  border-color: #facc15;
-  box-shadow: 0 0 12px rgba(250, 204, 21, 0.55);
-}
-
-.mu-vcell:active:not([aria-hidden="true"]) {
-  transform: scale(0.92);
-}
-
-.mu-zen-bar {
-  margin-top: 7px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  background: #070a10;
-  border: 1px solid #384e6e;
-  border-radius: 4px;
-  font-size: 11px;
-  color: #cbd5e1;
 }
 
 /* Responsive Mobile Portrait Adjustments */
 @media (max-width: 859px) {
-  .tq-top-grid,
-  .mu-vault-wrap {
+  .tq-top-grid {
     grid-template-columns: 1fr;
   }
 
-  .tq-desktop-stats {
-    display: none;
-  }
-
   .tq-doll-grid {
-    grid-template-columns: 52px minmax(0, 1fr) 52px;
-    gap: 5px;
+    grid-template-columns: 56px minmax(0, 1fr) 56px;
+    gap: 6px;
   }
 
   .tq-slot {
-    width: 50px;
-    height: 48px;
+    width: 54px;
+    height: 52px;
   }
 
   .tq-slot.tall {
-    height: 60px;
+    height: 68px;
   }
 
   .tq-3d-stage {
     min-width: 0;
-    height: 210px;
+    height: 230px;
   }
 
   .tq-grid {

@@ -214,7 +214,7 @@ export function createHeroRig3D() {
           armR.rotation.x = -1.2;
           armR.rotation.z = -0.8;
         } else {
-          const prog = 1 - Math.min(1, p.swingTimer / 0.24);
+          const prog = 1 - Math.min(1, p.swingTimer / (p.swingDuration || 0.70));
           const slash = Math.sin(prog * Math.PI);
           upper.rotation.y = -0.55 + prog * 1.1;
           armR.rotation.x = -1.6 + prog * 2.6;
@@ -716,22 +716,50 @@ export function createConstructionMesh3D(c, def) {
     g.userData.isFurnace = true;
     g.userData.labelY = lv >= 2 ? 68 : 60;
   } else if (c.type === 'storage_chest') {
-    const bodyMat = lv >= 2 ? stdMat(0x475569, 0.44, 0.72) : stdMat(0x7c4a21, 0.86, 0.06);
-    const bandMat = lv >= 2 ? stdMat(0xf5c85b, 0.34, 0.82) : stdMat(0xb67b36, 0.42, 0.7);
-    const box = addShadow(new THREE.Mesh(new THREE.BoxGeometry(36, 18, 24), bodyMat));
-    box.position.y = 9;
-    const lid = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 36, 10, 1, false, 0, Math.PI), bodyMat));
-    lid.rotation.z = Math.PI / 2;
-    lid.rotation.y = Math.PI / 2;
-    lid.position.y = 18;
-    const lock = new THREE.Mesh(new THREE.BoxGeometry(6, 7, 3), bandMat);
-    lock.position.set(0, 17, 12.5);
-    const bandL = new THREE.Mesh(new THREE.BoxGeometry(4, 19, 25), bandMat);
-    bandL.position.set(-11, 9.5, 0);
-    const bandR = new THREE.Mesh(new THREE.BoxGeometry(4, 19, 25), bandMat);
-    bandR.position.set(11, 9.5, 0);
-    g.add(box, lid, lock, bandL, bandR);
-    g.userData.labelY = 38;
+    // Baúl físico 3D cuadrado (estilo Minecraft): caja de madera con herrajes metálicos y tapa definida
+    const woodMat = lv >= 2 ? stdMat(0x475569, 0.44, 0.68) : stdMat(0x8a562a, 0.84, 0.06);
+    const lidMat = lv >= 2 ? stdMat(0x3b4757, 0.42, 0.72) : stdMat(0x74441e, 0.82, 0.06);
+    const seamMat = stdMat(0x21150c, 0.95, 0.05);
+    const ironMat = lv >= 2 ? stdMat(0xe5b84b, 0.32, 0.85) : stdMat(0x525b66, 0.42, 0.78);
+    const latchMat = stdMat(0xe5b84b, 0.3, 0.86);
+
+    // Base sólida de madera (caja cuadrada/rectangular)
+    const body = addShadow(new THREE.Mesh(new THREE.BoxGeometry(34, 18, 30), woodMat));
+    body.position.y = 9;
+    // Ranura oscura que separa caja y tapa
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(34.6, 1.4, 30.6), seamMat);
+    seam.position.y = 18.4;
+    // Tapa cuadrada plana y bien definida
+    const lid = addShadow(new THREE.Mesh(new THREE.BoxGeometry(36, 9, 32), lidMat));
+    lid.position.y = 23.4;
+    const lidTopTrim = addShadow(new THREE.Mesh(new THREE.BoxGeometry(31, 1.4, 27), woodMat));
+    lidTopTrim.position.y = 28.4;
+
+    // Herrajes metálicos en las 4 esquinas y bandas laterales
+    for (const sx of [-16.6, 16.6]) {
+      for (const sz of [-14.6, 14.6]) {
+        const corner = addShadow(new THREE.Mesh(new THREE.BoxGeometry(2.6, 27.6, 2.6), ironMat));
+        corner.position.set(sx, 14, sz);
+        g.add(corner);
+      }
+    }
+    const strapL = new THREE.Mesh(new THREE.BoxGeometry(3.2, 28.2, 32.8), ironMat);
+    strapL.position.set(-10.5, 14.2, 0);
+    const strapR = new THREE.Mesh(new THREE.BoxGeometry(3.2, 28.2, 32.8), ironMat);
+    strapR.position.set(10.5, 14.2, 0);
+    const rimFront = new THREE.Mesh(new THREE.BoxGeometry(36.4, 2.2, 1.2), ironMat);
+    rimFront.position.set(0, 18.8, 15.8);
+    const rimBack = new THREE.Mesh(new THREE.BoxGeometry(36.4, 2.2, 1.2), ironMat);
+    rimBack.position.set(0, 18.8, -15.8);
+
+    // Cerradura / pestillo metálico frontal sobre la unión de la tapa
+    const claspPlate = addShadow(new THREE.Mesh(new THREE.BoxGeometry(6.4, 8.2, 2.4), latchMat));
+    claspPlate.position.set(0, 18.6, 16.2);
+    const keyhole = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3.0, 0.8), seamMat);
+    keyhole.position.set(0, 18.0, 17.3);
+
+    g.add(body, seam, lid, lidTopTrim, strapL, strapR, rimFront, rimBack, claspPlate, keyhole);
+    g.userData.labelY = 40;
   } else if (c.type === 'refuge_house') {
     const wallMat = lv === 1 ? stdMat(0x8c5a2b, 0.88, 0.04) : lv === 2 ? stdMat(0xb8aea0, 0.84, 0.06) : stdMat(0xf0e9da, 0.74, 0.06);
     const roofMat = lv === 1 ? stdMat(0x7c4a21, 0.88, 0.04) : lv === 2 ? stdMat(0x9e4228, 0.76, 0.1) : stdMat(0xb84b2c, 0.7, 0.14);

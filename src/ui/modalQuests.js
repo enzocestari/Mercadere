@@ -102,7 +102,7 @@ export function renderNewsModal(ui, titleEl, bodyEl) {
   controlsHint.className = 'card';
   controlsHint.innerHTML = `
     <div class="card-sub">
-      <strong>Controles físicos:</strong> Clic/toque para mover o interactuar · <strong>WASD / Joystick</strong> mover · <strong>Espacio / E</strong> atacar o interactuar · <strong>1</strong> Curar · <strong>2</strong> Torbellino · <strong>C</strong> Héroe · <strong>H</strong> Manos · <strong>J</strong> Diario.
+      <strong>Controles físicos:</strong> Clic/toque para mover o interactuar · <strong>WASD / Joystick</strong> mover · <strong>Espacio / E</strong> atacar o interactuar · <strong>1</strong> Curar · <strong>2</strong> Torbellino · <strong>C</strong> Héroe · <strong>J</strong> Diario.
     </div>
   `;
   bodyEl.appendChild(controlsHint);

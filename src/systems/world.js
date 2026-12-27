@@ -31,17 +31,25 @@ export class WorldSystem {
     this.nearestTarget = null;
     this.moveTarget = null;
     this.hitStopTimer = 0;
+    this.pendingGather = null;
 
     this.player = {
       x: 800,
       y: 635,
       vx: 0,
       vy: 0,
+      moveVx: 0,
+      moveVy: 0,
+      currentSpeed: 0,
+      moveMagnitude: 0,
+      locoMode: 'idle',
       angle: Math.PI / 2,
       facing: 1,
       moving: false,
       walkCycle: 0,
       swingTimer: 0,
+      swingDuration: CONFIG.PLAYER.MELEE_SWING_DURATION,
+      swingSeq: 0,
       swingType: 'sword',
       swingIcon: '⚔️',
       hitFlash: 0,
@@ -65,7 +73,15 @@ export class WorldSystem {
     this.player.y = isl.spawn.y;
     this.player.vx = 0;
     this.player.vy = 0;
+    this.player.moveVx = 0;
+    this.player.moveVy = 0;
+    this.player.currentSpeed = 0;
+    this.player.moveMagnitude = 0;
+    this.player.locoMode = 'idle';
+    this.player.moving = false;
+    this.player.swingTimer = 0;
     this.player.invulnTimer = 0;
+    this.pendingGather = null;
     this.clearMoveTarget();
     this.particles.length = 0;
     this.floatingTexts.length = 0;
@@ -181,17 +197,55 @@ export class WorldSystem {
       }
     }
 
+    // Toque directo sobre un baúl, mesa de crafteo u otra estación física del mapa
+    for (const c of getIslandConstructions(this.island.id)) {
+      const def = GameData.buildingMap[c.type];
+      if (!def || def.isFarmPlot) continue;
+      const hitR = Math.max(36, Math.max(def.w, def.h) * 0.55);
+      if (Math.hypot(worldX - c.x, worldY - c.y) <= hitR) {
+        const interactR = Math.max(82, Math.max(def.w, def.h) * 0.65 + 48);
+        if (Math.hypot(c.x - this.player.x, c.y - this.player.y) <= interactR) {
+          this.interactWithConstruction(c);
+          this.clearMoveTarget();
+          return;
+        }
+        this.moveTarget = { x: c.x, y: c.y, ripple: 1.0, enemyRef: null, npcRef: null, constructionRef: c };
+        return;
+      }
+    }
+
     this.moveTarget = {
       x: Math.max(150, Math.min(this.island.size.w - 150, worldX)),
       y: Math.max(150, Math.min(this.island.size.h - 140, worldY)),
       ripple: 1.0,
       enemyRef: null,
-      npcRef: null
+      npcRef: null,
+      constructionRef: null
     };
   }
 
   clearMoveTarget() {
     this.moveTarget = null;
+  }
+
+  interactWithConstruction(c) {
+    if (!c || !this.island) return;
+    const def = GameData.buildingMap[c.type];
+    if (!def) return;
+    audio.playPlant();
+    if (c.type === 'furnace') {
+      bus.emit('open_modal', { type: 'furnace', uid: c.uid, islandId: this.island.id });
+    } else if (c.type === 'storage_chest') {
+      bus.emit('open_modal', { type: 'chest', uid: c.uid, islandId: this.island.id });
+    } else if (c.type === 'workbench') {
+      bus.emit('open_modal', { type: 'craft', uid: c.uid, islandId: this.island.id });
+    } else if (c.type === 'build_table') {
+      bus.emit('open_modal', { type: 'build', uid: c.uid, islandId: this.island.id });
+    } else if (def.dailyYield) {
+      building.collectProduction(this, c);
+    } else {
+      bus.emit('open_modal', { type: 'station', uid: c.uid, islandId: this.island.id });
+    }
   }
 
   interactWithNpc(npc) {
@@ -228,8 +282,17 @@ export class WorldSystem {
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
+    if (!paused && this.pendingGather) {
+      this.pendingGather.timer -= dt;
+      if (this.pendingGather.timer <= 0) {
+        const g = this.pendingGather;
+        this.pendingGather = null;
+        this.resolvePendingGather(g);
+      }
+    }
+
     if (!paused && this.island) {
-      // Empuje físico del héroe al recibir golpes
+      // Empuje físico del héroe al recibir golpes o dar un paso de golpe
       if (Math.abs(p.vx) > 4 || Math.abs(p.vy) > 4) {
         const kx = p.x + p.vx * dt;
         const ky = p.y + p.vy * dt;
@@ -243,15 +306,18 @@ export class WorldSystem {
         p.vy = 0;
       }
 
-      let vx = 0;
-      let vy = 0;
+      let dirX = 0;
+      let dirY = 0;
+      let desiredMag = 0;
 
       if (input.manual) {
         this.clearMoveTarget();
-        const mag = Math.hypot(input.x, input.y);
-        if (mag > 0.08) {
-          vx = input.x / Math.max(1, mag);
-          vy = input.y / Math.max(1, mag);
+        const rawMag = input.magnitude !== undefined ? input.magnitude : Math.min(1, Math.hypot(input.x, input.y));
+        if (rawMag >= 0.08) {
+          const len = Math.hypot(input.x, input.y) || 1;
+          dirX = input.x / len;
+          dirY = input.y / len;
+          desiredMag = Math.min(1, rawMag);
         }
       } else if (this.moveTarget) {
         if (this.moveTarget.enemyRef) {
@@ -266,17 +332,31 @@ export class WorldSystem {
           const dx = this.moveTarget.x - p.x;
           const dy = this.moveTarget.y - p.y;
           const dist = Math.hypot(dx, dy);
-          const stopDist = this.moveTarget.enemyRef ? CONFIG.PLAYER.MELEE_RANGE - 10 : this.moveTarget.npcRef ? 68 : 12;
+          let stopDist = 12;
+          if (this.moveTarget.enemyRef) {
+            stopDist = CONFIG.PLAYER.MELEE_RANGE - 10;
+          } else if (this.moveTarget.npcRef) {
+            stopDist = 68;
+          } else if (this.moveTarget.constructionRef) {
+            const cDef = GameData.buildingMap[this.moveTarget.constructionRef.type];
+            stopDist = Math.max(66, (cDef ? Math.max(cDef.w, cDef.h) * 0.55 + 32 : 70));
+          }
+
           if (dist <= stopDist) {
             if (this.moveTarget.enemyRef) {
               combat.performMeleeAttack(this, this.moveTarget.enemyRef);
             } else if (this.moveTarget.npcRef) {
               this.interactWithNpc(this.moveTarget.npcRef);
+            } else if (this.moveTarget.constructionRef) {
+              this.interactWithConstruction(this.moveTarget.constructionRef);
             }
             this.clearMoveTarget();
           } else {
-            vx = dx / dist;
-            vy = dy / dist;
+            dirX = dx / dist;
+            dirY = dy / dist;
+            // Desaceleración progresiva al acercarse al destino para llegada natural sin frenazo brusco
+            const rem = dist - stopDist;
+            desiredMag = rem < 70 ? 0.25 + (rem / 70) * 0.75 : 1.0;
           }
         }
       }
@@ -285,36 +365,93 @@ export class WorldSystem {
         this.moveTarget.ripple = Math.max(0, this.moveTarget.ripple - dt * 1.4);
       }
 
-      if (vx !== 0 || vy !== 0) {
-        const nextX = p.x + vx * stats.speed * dt;
-        const nextY = p.y + vy * stats.speed * dt;
-        const prevX = p.x;
-        const prevY = p.y;
+      // Curva analógica de velocidad: 0.08..0.60 caminata progresiva, >0.60..1.0 carrera suave
+      const walkMax = stats.walkSpeed || CONFIG.PLAYER.WALK_SPEED;
+      const runMax = stats.speed || CONFIG.PLAYER.BASE_SPEED;
+      const minWalkSpeed = 14;
+      let targetSpeed = 0;
+      if (desiredMag >= 0.08) {
+        if (desiredMag <= 0.60) {
+          const t = (desiredMag - 0.08) / (0.60 - 0.08);
+          targetSpeed = minWalkSpeed + t * (walkMax - minWalkSpeed);
+        } else {
+          const t = (desiredMag - 0.60) / (1.0 - 0.60);
+          targetSpeed = walkMax + t * (runMax - walkMax);
+        }
+      }
+
+      // Peso físico durante un golpe: reduce deslizamiento lateral mientras ejecuta el tajo
+      if (p.swingTimer > 0 && p.swingType !== 'whirlwind') {
+        targetSpeed *= 0.35;
+      }
+
+      const targetVx = dirX * targetSpeed;
+      const targetVy = dirY * targetSpeed;
+      const smoothingRate = targetSpeed > 1 ? 8.5 : 11.5;
+      const blend = 1 - Math.exp(-smoothingRate * dt);
+      p.moveVx += (targetVx - p.moveVx) * blend;
+      p.moveVy += (targetVy - p.moveVy) * blend;
+
+      if (targetSpeed === 0 && Math.hypot(p.moveVx, p.moveVy) < 2.2) {
+        p.moveVx = 0;
+        p.moveVy = 0;
+      }
+
+      const prevX = p.x;
+      const prevY = p.y;
+      const curVelMag = Math.hypot(p.moveVx, p.moveVy);
+
+      if (curVelMag > 0.5) {
+        const nextX = p.x + p.moveVx * dt;
+        const nextY = p.y + p.moveVy * dt;
 
         if (!this.collidesPoint(nextX, p.y)) p.x = nextX;
+        else p.moveVx *= 0.25;
         if (!this.collidesPoint(p.x, nextY)) p.y = nextY;
+        else p.moveVy *= 0.25;
 
-        p.angle = Math.atan2(vy, vx);
-        if (Math.abs(vx) > 0.1) p.facing = vx > 0 ? 1 : -1;
-        p.moving = Math.hypot(p.x - prevX, p.y - prevY) > 0.2;
-        if (p.moving) {
-          p.walkCycle += dt;
-          if (Math.random() < dt * 6 && this.particles.length < MAX_PARTICLES) {
-            this.particles.push({
-              x: p.x + (Math.random() - 0.5) * 10,
-              y: p.y + 4,
-              vx: -vx * 18 + (Math.random() - 0.5) * 14,
-              vy: -10 - Math.random() * 14,
-              size: 2.5 + Math.random() * 2,
-              color: 'rgba(215, 195, 155, 0.7)',
-              shape: 'circle',
-              life: 0.45,
-              gravity: 25
-            });
-          }
+        if (desiredMag >= 0.08 && p.swingTimer <= 0) {
+          p.angle = Math.atan2(dirY, dirX);
+          if (Math.abs(dirX) > 0.1) p.facing = dirX > 0 ? 1 : -1;
         }
-      } else {
-        p.moving = false;
+      }
+
+      const actualSpeed = dt > 0.0001 ? Math.hypot(p.x - prevX, p.y - prevY) / dt : 0;
+      p.currentSpeed = actualSpeed;
+
+      // Mapear velocidad real desplazada -> magnitud normalizada 0..1 para sincronizar pies con el suelo
+      let effectiveMag = 0;
+      if (actualSpeed >= 4) {
+        if (actualSpeed <= walkMax) {
+          const t = Math.max(0, Math.min(1, (actualSpeed - minWalkSpeed) / Math.max(1, walkMax - minWalkSpeed)));
+          effectiveMag = 0.08 + t * (0.60 - 0.08);
+        } else {
+          const t = Math.max(0, Math.min(1, (actualSpeed - walkMax) / Math.max(1, runMax - walkMax)));
+          effectiveMag = 0.60 + t * (1.0 - 0.60);
+        }
+      }
+      const magBlend = 1 - Math.exp(-12 * dt);
+      p.moveMagnitude += (effectiveMag - p.moveMagnitude) * magBlend;
+      if (effectiveMag === 0 && p.moveMagnitude < 0.03) p.moveMagnitude = 0;
+
+      p.moving = p.moveMagnitude >= 0.08;
+      if (p.moving) {
+        p.walkCycle += dt * (actualSpeed / Math.max(1, walkMax));
+        // Polvo sutil en los pies solo al trotar/correr
+        if (actualSpeed > walkMax * 0.72 && Math.random() < dt * 4.5 && this.particles.length < MAX_PARTICLES) {
+          const ndx = (p.x - prevX) / Math.max(0.001, Math.hypot(p.x - prevX, p.y - prevY));
+          this.particles.push({
+            x: p.x + (Math.random() - 0.5) * 10,
+            y: p.y + 4,
+            vx: -ndx * 14 + (Math.random() - 0.5) * 12,
+            vy: -8 - Math.random() * 12,
+            size: 2.2 + Math.random() * 1.8,
+            color: 'rgba(215, 195, 155, 0.65)',
+            shape: 'circle',
+            life: 0.42,
+            gravity: 25
+          });
+        }
       }
 
       if (building.isBuildMode() && input.manual) {
@@ -333,6 +470,10 @@ export class WorldSystem {
         bus.emit('day_rollover');
       }
     } else {
+      p.moveVx = 0;
+      p.moveVy = 0;
+      p.currentSpeed = 0;
+      p.moveMagnitude = 0;
       p.moving = false;
     }
 
@@ -472,7 +613,8 @@ export class WorldSystem {
       if (!def || def.isFarmPlot) continue;
       const hw = def.w / 2;
       const hh = def.h / 2;
-      if (x > c.x - hw - 6 && x < c.x + hw + 6 && y > c.y - hh + 8 && y < c.y + hh + 4) return true;
+      const topPad = c.type === 'storage_chest' || c.type === 'workbench' ? -4 : 8;
+      if (x > c.x - hw - 6 && x < c.x + hw + 6 && y > c.y - hh + topPad && y < c.y + hh + 6) return true;
     }
 
     for (const n of this.nodes) {
@@ -579,8 +721,9 @@ export class WorldSystem {
     for (const c of getIslandConstructions(this.island.id)) {
       const def = GameData.buildingMap[c.type];
       if (!def || def.isFarmPlot) continue;
-      const d = Math.hypot(c.x - p.x, c.y + def.h / 2 - p.y);
-      if (d < 92) {
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      const interactR = Math.max(82, Math.max(def.w, def.h) * 0.65 + 48);
+      if (d < interactR) {
         const storedQty = Object.values(c.storedLoot || {}).reduce((s, v) => s + v, 0);
         if (c.type === 'furnace') {
           const outQty = refuge.getFurnaceOutputTotal(c.uid);
@@ -812,12 +955,29 @@ export class WorldSystem {
 
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
-    // Cadencia realista: más lento a mano vacía, más ágil con herramienta adecuada
-    this.player.swingTimer = effectiveLevel > 0 ? 0.44 : 0.62;
+    // Cadencia realista sincronizada con el tajo: impacto exacto a mitad de la animación
+    const swingDur = effectiveLevel > 0 ? CONFIG.PLAYER.GATHER_SWING_TOOL : CONFIG.PLAYER.GATHER_SWING_HAND;
+    this.player.swingDuration = swingDur;
+    this.player.swingTimer = swingDur;
+    this.player.swingSeq = (this.player.swingSeq || 0) + 1;
     this.player.swingType = isTree ? 'axe' : 'pick';
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
 
     const hitPower = TOOL_DAMAGE_TABLE[Math.max(0, Math.min(TOOL_DAMAGE_TABLE.length - 1, effectiveLevel))] || 5;
+    this.pendingGather = {
+      timer: swingDur * 0.45,
+      node,
+      isTree,
+      effectiveLevel,
+      hitPower
+    };
+    bus.emit('state_changed');
+  }
+
+  resolvePendingGather(g) {
+    const { node, isTree, effectiveLevel, hitPower } = g;
+    if (!node || node.depleted) return;
+
     node.hp = Math.max(0, node.hp - hitPower);
     node.hitFlash = 0.22;
 

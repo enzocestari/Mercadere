@@ -16,7 +16,7 @@ import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
 import { refreshHUD as renderHUD } from './hudView.js';
 import { renderMarketModal } from './modalMarket.js';
-import { renderCraftModal, renderHandCraftModal, renderAlchemyModal } from './modalCraft.js';
+import { renderCraftModal, renderAlchemyModal } from './modalCraft.js';
 import { renderBuildModal } from './modalBuild.js';
 import { renderCharacterModal } from './modalCharacter.js';
 import { heroPreview3D } from '../render/heroPreview3d.js';
@@ -30,7 +30,6 @@ import { renderBlacksmithModal } from './modalBlacksmith.js';
 const MODAL_HEADER_ICONS = {
   market: 'market_scales',
   craft: 'workbench',
-  handcraft: 'hand_craft',
   blacksmith: 'craft_anvil',
   alchemy: 'pocion_ambrosia',
   build: 'build_temple',
@@ -227,18 +226,20 @@ export class UIController {
   }
 
   openModal(payload) {
+    if (payload === 'vault' || payload === 'handcraft') return;
     if (typeof payload === 'object' && payload !== null) {
+      if (payload.type === 'vault' || payload.type === 'handcraft') return;
       this.currentModal = payload.type;
       this.modalContext = payload;
       if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
       if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
-      if (payload.type === 'character' && payload.tab) this.charTab = payload.tab;
-    } else if (payload === 'vault') {
-      this.currentModal = 'character';
-      this.charTab = 'vault';
-      this.modalContext = null;
+      if (payload.type === 'character' && (payload.tab === 'hero' || payload.tab === 'stats')) {
+        this.charTab = payload.tab;
+      }
     } else {
-      if (payload === 'character' && this.charTab === 'vault') this.charTab = 'hero';
+      if (payload === 'character' && this.charTab !== 'hero' && this.charTab !== 'stats') {
+        this.charTab = 'hero';
+      }
       this.currentModal = payload;
       this.modalContext = null;
     }
@@ -294,7 +295,6 @@ export class UIController {
 
     if (this.currentModal === 'market') renderMarketModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'craft') renderCraftModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'handcraft') renderHandCraftModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'blacksmith') renderBlacksmithModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'alchemy') renderAlchemyModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'build') renderBuildModal(this, titleEl, tabsEl, bodyEl);
