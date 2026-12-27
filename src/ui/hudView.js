@@ -194,16 +194,6 @@ export function refreshHUD(world) {
   const potEl = document.getElementById('hud-potion-count');
   if (potEl) potEl.textContent = potionQty;
 
-  const whirlEl = document.getElementById('hud-whirl-cd');
-  if (whirlEl) {
-    if (combat.whirlwindCd > 0.05) {
-      whirlEl.classList.remove('hidden');
-      whirlEl.textContent = combat.whirlwindCd.toFixed(1);
-    } else {
-      whirlEl.classList.add('hidden');
-    }
-  }
-
   syncEnemyTargetBar();
   syncProximityLabels(world);
   renderMinimap(world);
@@ -231,6 +221,6 @@ export function refreshHUD(world) {
 
   if (desiredIconKey !== lastActionIconKey) {
     lastActionIconKey = desiredIconKey;
-    iconEl.innerHTML = iconHTML(desiredIconKey, 22);
+    iconEl.innerHTML = iconHTML(desiredIconKey, 28);
   }
 }

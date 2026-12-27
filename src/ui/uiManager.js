@@ -66,12 +66,33 @@ export class UIController {
   }
 
   bindDOM() {
-    document.getElementById('btn-hero-plate')?.addEventListener('click', () => {
-      if (!this.isSailing) {
-        audio.unlock();
-        building.cancelBuildMode();
-        if (this.currentModal === 'character') this.closeModal();
-        else this.openModal('character');
+    document.getElementById('btn-hud-inventory')?.addEventListener('click', () => {
+      if (this.isSailing) return;
+      audio.unlock();
+      building.cancelBuildMode();
+      if (this.currentModal === 'character' && (!this.bagView || this.bagView === 'grid')) {
+        this.closeModal();
+      } else {
+        this.openModal({ type: 'character', bagView: 'grid' });
+      }
+    });
+
+    document.getElementById('btn-hud-craft')?.addEventListener('click', () => {
+      if (this.isSailing) return;
+      audio.unlock();
+      building.cancelBuildMode();
+      if (this.currentModal === 'craft') this.closeModal();
+      else this.openModal('craft');
+    });
+
+    document.getElementById('btn-hud-buildings')?.addEventListener('click', () => {
+      if (this.isSailing) return;
+      audio.unlock();
+      building.cancelBuildMode();
+      if (this.currentModal === 'character' && this.bagView === 'buildings') {
+        this.closeModal();
+      } else {
+        this.openModal({ type: 'character', bagView: 'buildings' });
       }
     });
 
@@ -94,37 +115,29 @@ export class UIController {
       if (!this.isBlockingOverlay()) this.advanceDay();
     });
 
-    document.getElementById('btn-action').addEventListener('click', () => {
+    document.getElementById('btn-action')?.addEventListener('click', () => {
       if (this.isBlockingOverlay()) return;
       audio.unlock();
       this.world.performAction();
       this.refreshHUD();
     });
 
-    document.getElementById('btn-potion').addEventListener('click', () => {
+    document.getElementById('btn-potion')?.addEventListener('click', () => {
       if (!this.isBlockingOverlay()) this.quickDrinkPotion();
     });
 
-    document.getElementById('btn-whirlwind').addEventListener('click', () => {
-      if (!this.isBlockingOverlay()) {
-        audio.unlock();
-        combat.performWhirlwind(this.world);
-        this.refreshHUD();
-      }
-    });
-
-    document.getElementById('btn-build-confirm').addEventListener('click', () => {
+    document.getElementById('btn-build-confirm')?.addEventListener('click', () => {
       building.confirmPlacement(this.world);
       this.refreshHUD();
     });
 
-    document.getElementById('btn-build-cancel').addEventListener('click', () => {
+    document.getElementById('btn-build-cancel')?.addEventListener('click', () => {
       building.cancelBuildMode();
       this.refreshHUD();
     });
 
-    document.getElementById('btn-fish-pull').addEventListener('click', () => this.pullFish());
-    document.getElementById('btn-fish-cancel').addEventListener('click', () => this.stopFishing());
+    document.getElementById('btn-fish-pull')?.addEventListener('click', () => this.pullFish());
+    document.getElementById('btn-fish-cancel')?.addEventListener('click', () => this.stopFishing());
   }
 
   bindBus() {
@@ -223,6 +236,7 @@ export class UIController {
       this.modalContext = payload;
       if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
       if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
+      if (payload.type === 'character' && payload.bagView) this.bagView = payload.bagView;
     } else {
       this.currentModal = payload;
       this.modalContext = null;

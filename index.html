@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#14110e" />
-  <meta name="description" content="Mercadere — ARPG 3D isométrico del Egeo estilo Titan Quest con inventario 12×5, botín físico y combate táctico." />
+  <meta name="description" content="Mercadere — ARPG 3D isométrico del Egeo con inventario 12×5, botín físico y combate táctico." />
   <title>Mercadere — Crónicas del Egeo ARPG</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
@@ -28,14 +28,37 @@
   <h1 class="sr-only">Mercadere — Crónicas del Egeo ARPG</h1>
   <canvas id="gameCanvas" aria-label="Mundo 3D de Mercadere"></canvas>
 
-  <!-- HUD Superior Minimalista: Objetivo Enemigo (centro) + Utilidades discretas (derecha) -->
+  <!-- Pantalla de Carga Inicial -->
+  <div id="boot-screen" class="boot-screen" role="dialog" aria-modal="true" aria-label="Mercadere">
+    <div class="boot-panel">
+      <div class="boot-emblem" data-icon="hero_shield" data-size="42"></div>
+      <div class="boot-title">MERCADERE</div>
+      <div class="boot-progress-wrap">
+        <div class="boot-progress-track">
+          <div id="boot-progress-bar" class="boot-progress-fill" style="width:0%"></div>
+        </div>
+        <div class="boot-progress-meta">
+          <span id="boot-status-text">Cargando personaje...</span>
+          <span id="boot-progress-pct">0%</span>
+        </div>
+      </div>
+      <button id="btn-start-game" class="boot-start-btn" type="button" disabled>Iniciar</button>
+    </div>
+  </div>
+
+  <!-- HUD Superior Minimalista -->
   <div class="hud-stack">
     <header class="hud-top">
       <div class="hud-left-spacer">
         <span id="hud-day" class="hud-chip-day">Día 1 ☀</span>
+        <span class="hud-chip-stat" title="Nivel">Nv.<strong id="hud-level">1</strong></span>
+        <span class="hud-chip-stat hud-chip-gold" title="Oro">
+          <span data-icon="gold_coin" data-size="11"></span>
+          <span id="hud-gold">180</span>
+        </span>
       </div>
 
-      <!-- Barra Clásica de Objetivo Enemigo estilo Titan Quest 1 (arriba al centro) -->
+      <!-- Barra de Objetivo Enemigo (arriba al centro) -->
       <div id="hud-enemy-target" class="tq-enemy-bar hidden" aria-live="polite">
         <div class="tq-enemy-head">
           <span id="hud-enemy-star" class="tq-enemy-star hidden">★</span>
@@ -79,7 +102,7 @@
     </div>
   </div>
 
-  <!-- Etiqueta flotante contextual (solo visible en rango de interacción física en el mundo) -->
+  <!-- Etiqueta flotante contextual -->
   <div id="hud-proximity-tag" class="proximity-tag hidden" aria-live="polite">
     <span id="hud-proximity-icon" class="proximity-tag-ico"></span>
     <span id="hud-proximity-name" class="proximity-tag-name"></span>
@@ -97,7 +120,7 @@
     </div>
   </div>
 
-  <!-- HUD Inferior Minimalista estilo Titan Quest 1 (SIN quick-dock de botones móviles) -->
+  <!-- Controles Táctiles en Layout Horizontal -->
   <div class="controls-layer">
     <div id="joystick-zone" class="joystick-zone" aria-label="Joystick de movimiento">
       <div id="joystick-base" class="joystick-base">
@@ -105,57 +128,51 @@
       </div>
     </div>
 
-    <!-- Barra Delgada Titan Quest: Vida, Energía, Habilidades chicas, Acceso único Héroe/Inventario (I/C) y Barra fina de XP -->
-    <div class="tq-hud-bar" role="region" aria-label="Barra del Héroe">
-      <div class="tq-hud-main-row">
-        <div class="tq-hud-vitals">
-          <div class="tq-bar-row">
-            <div class="tq-bar-track hp" title="Vida">
-              <div id="hud-hp-bar" class="tq-bar-fill hp" style="width:100%"></div>
-              <span id="hud-hp-text" class="tq-bar-text">100/100</span>
-            </div>
+    <div class="hud-center-dock" role="region" aria-label="Barra del Héroe">
+      <div class="hud-vitals-strip">
+        <div class="hud-vitals-bars">
+          <div class="tq-bar-track hp" title="Vida">
+            <div id="hud-hp-bar" class="tq-bar-fill hp" style="width:100%"></div>
+            <span id="hud-hp-text" class="tq-bar-text">100/100</span>
           </div>
-          <div class="tq-bar-row">
-            <div class="tq-bar-track en" title="Energía">
-              <div id="hud-energy-bar" class="tq-bar-fill en" style="width:100%"></div>
-              <span id="hud-energy-text" class="tq-bar-text">100/100</span>
-            </div>
+          <div class="tq-bar-track en" title="Energía">
+            <div id="hud-energy-bar" class="tq-bar-fill en" style="width:100%"></div>
+            <span id="hud-energy-text" class="tq-bar-text">100/100</span>
           </div>
         </div>
-
-        <div class="tq-hud-slots">
-          <button id="btn-potion" class="tq-hud-slot" type="button" title="Beber Poción (1)">
-            <span class="tq-hud-key">1</span>
-            <span data-icon="pocion_ambrosia" data-size="18"></span>
-            <span id="hud-potion-count" class="tq-hud-count">2</span>
-          </button>
-          <button id="btn-whirlwind" class="tq-hud-slot" type="button" title="Torbellino (2)">
-            <span class="tq-hud-key">2</span>
-            <span data-icon="whirlwind_skill" data-size="18"></span>
-            <span id="hud-whirl-cd" class="tq-hud-cd hidden"></span>
-          </button>
-          <button id="btn-hero-plate" class="tq-hud-slot tq-hero-toggle" type="button" title="Héroe e Inventario (I / C)">
-            <span class="tq-hud-key">I</span>
-            <span data-icon="hero_shield" data-size="18"></span>
-            <span id="hud-level" class="tq-hud-lv">1</span>
-            <span id="hud-attr-dot" class="tq-attr-dot hidden"></span>
-          </button>
-        </div>
-
-        <div class="tq-hud-gold-mini" title="Oro">
-          <span data-icon="gold_coin" data-size="12"></span>
-          <span id="hud-gold">180</span>
+        <div class="tq-hud-xp-track" title="Experiencia">
+          <div id="hud-xp-bar" class="tq-hud-xp-fill" style="width:0%"></div>
         </div>
       </div>
 
-      <div class="tq-hud-xp-track" title="Experiencia">
-        <div id="hud-xp-bar" class="tq-hud-xp-fill" style="width:0%"></div>
-      </div>
+      <nav class="hud-dock-row" aria-label="Accesos rápidos">
+        <button id="btn-hud-inventory" class="hud-sq-btn" type="button" title="Inventario (I / C)">
+          <span class="hud-sq-ico" data-icon="bag_cargo" data-size="20"></span>
+          <span class="hud-sq-label">Inventario</span>
+          <span id="hud-attr-dot" class="tq-attr-dot hidden"></span>
+        </button>
+        <button id="btn-hud-skills" class="hud-sq-btn is-disabled" type="button" disabled aria-disabled="true" title="Habilidades">
+          <span class="hud-sq-ico" data-icon="whirlwind_skill" data-size="20"></span>
+          <span class="hud-sq-label">Habilidades</span>
+        </button>
+        <button id="btn-hud-craft" class="hud-sq-btn" type="button" title="Crafteo">
+          <span class="hud-sq-ico" data-icon="craft_anvil" data-size="20"></span>
+          <span class="hud-sq-label">Crafteo</span>
+        </button>
+        <button id="btn-hud-buildings" class="hud-sq-btn" type="button" title="Edificios">
+          <span class="hud-sq-ico" data-icon="build_temple" data-size="20"></span>
+          <span class="hud-sq-label">Edificios</span>
+        </button>
+      </nav>
     </div>
 
     <div class="action-cluster">
+      <button id="btn-potion" class="potion-action-btn" type="button" title="Poción de Vida (1)">
+        <span data-icon="pocion_ambrosia" data-size="22"></span>
+        <span id="hud-potion-count" class="potion-count-badge">2</span>
+      </button>
       <button id="btn-action" class="primary-action idle-mode" type="button" title="Atacar / Interactuar (Espacio / E)">
-        <span id="action-icon" data-icon="espada_bronce" data-size="22"></span>
+        <span id="action-icon" data-icon="espada_bronce" data-size="28"></span>
         <small id="action-label">Atacar</small>
       </button>
     </div>
