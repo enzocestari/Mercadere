@@ -251,6 +251,23 @@ class RefugeSystem {
   }
 
   // ---------------- BAÚLES DE ALMACENAMIENTO ----------------
+  getGearSlotMeta(kind) {
+    return {
+      weapon: { unlock: 'unlockedWeapons', dict: GameData.weapons, fallback: 'none', short: 'ARM' },
+      armor: { unlock: 'unlockedArmors', dict: GameData.armors, fallback: 'tunica_viajero', short: 'COR' },
+      helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets, fallback: 'none', short: 'CAS' },
+      gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets, fallback: 'none', short: 'MAN' },
+      legs: { unlock: 'unlockedLegs', dict: GameData.legs, fallback: 'none', short: 'PIE' },
+      boots: { unlock: 'unlockedBoots', dict: GameData.boots, fallback: 'none', short: 'BOT' },
+      shield: { unlock: 'unlockedShields', dict: GameData.shields, fallback: 'none', short: 'ESC' }
+    }[kind] || null;
+  }
+
+  getGearObject(kind, id) {
+    const meta = this.getGearSlotMeta(kind);
+    return meta ? (meta.dict?.[id] || null) : null;
+  }
+
   getChestCapacity(construction) {
     const lv = construction?.level || 1;
     const base = lv >= 2 ? 30 : 18;
@@ -264,13 +281,76 @@ class RefugeSystem {
     return state.chests[uid];
   }
 
+  getChestGear(uid) {
+    if (!state.chestGear) state.chestGear = {};
+    if (!Array.isArray(state.chestGear[uid])) state.chestGear[uid] = [];
+    return state.chestGear[uid];
+  }
+
   getChestUsedSlots(uid) {
     const items = this.getChestItems(uid);
-    return Object.values(items).filter((q) => q > 0).length;
+    const gear = this.getChestGear(uid);
+    return Object.values(items).filter((q) => q > 0).length + gear.length;
   }
 
   isChestEmpty(uid) {
     return this.getChestUsedSlots(uid) === 0;
+  }
+
+  depositGearToChest(uid, construction, kind, id) {
+    if (!id || id === 'none' || id === 'tunica_viajero') {
+      return { ok: false, reason: 'Esta prenda base no se puede guardar' };
+    }
+    const meta = this.getGearSlotMeta(kind);
+    const obj = meta?.dict?.[id];
+    if (!meta || !obj) return { ok: false, reason: 'Pieza inválida' };
+
+    const cap = this.getChestCapacity(construction);
+    if (this.getChestUsedSlots(uid) >= cap) {
+      audio.playError();
+      return { ok: false, reason: `Baúl lleno (${cap}/${cap} casillas)` };
+    }
+
+    if (state.equipment[kind] === id) {
+      state.equipment[kind] = meta.fallback;
+      if (kind === 'weapon' && state.equipment.activeHand === 'weapon') {
+        state.equipment.activeHand = 'none';
+      }
+    }
+    if (Array.isArray(state[meta.unlock])) {
+      state[meta.unlock] = state[meta.unlock].filter((x) => x !== id);
+    }
+
+    const gearList = this.getChestGear(uid);
+    if (!gearList.some((g) => g.kind === kind && g.id === id)) {
+      gearList.push({ kind, id });
+    }
+
+    audio.playPlant();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, item: obj };
+  }
+
+  withdrawGearFromChest(uid, kind, id) {
+    const meta = this.getGearSlotMeta(kind);
+    const obj = meta?.dict?.[id];
+    if (!meta || !obj) return { ok: false, reason: 'Pieza inválida' };
+
+    const gearList = this.getChestGear(uid);
+    const idx = gearList.findIndex((g) => g.kind === kind && g.id === id);
+    if (idx === -1) return { ok: false, reason: 'No está en el baúl' };
+    gearList.splice(idx, 1);
+
+    if (!Array.isArray(state[meta.unlock])) state[meta.unlock] = [];
+    if (!state[meta.unlock].includes(id)) state[meta.unlock].push(id);
+    if (kind === 'weapon' && !state.gearLevels.weapon[id]) state.gearLevels.weapon[id] = 1;
+    if (kind === 'armor' && !state.gearLevels.armor[id]) state.gearLevels.armor[id] = 1;
+
+    audio.playCoin();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, item: obj };
   }
 
   depositToChest(uid, construction, itemId, qty = 1) {
@@ -316,6 +396,7 @@ class RefugeSystem {
 
   cleanupStationData(uid) {
     if (state.chests && state.chests[uid]) delete state.chests[uid];
+    if (state.chestGear && state.chestGear[uid]) delete state.chestGear[uid];
     if (state.furnaces && state.furnaces[uid]) delete state.furnaces[uid];
   }
 }

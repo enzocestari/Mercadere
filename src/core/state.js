@@ -53,9 +53,22 @@ function makeStarterStation(uid, type, x, y) {
   };
 }
 
+const STARTER_CHEST_ARMOR = [
+  { kind: 'helmet', id: 'gl_helmet' },
+  { kind: 'armor', id: 'gl_chest' },
+  { kind: 'gauntlets', id: 'gl_gauntlets' },
+  { kind: 'legs', id: 'gl_legs' },
+  { kind: 'boots', id: 'gl_boots' },
+  { kind: 'shield', id: 'gl_shield' },
+  { kind: 'weapon', id: 'gl_mace' }
+];
+
 function ensureStarterBaseStations(targetState) {
   if (!targetState.constructions || typeof targetState.constructions !== 'object') {
     targetState.constructions = {};
+  }
+  if (!targetState.chestGear || typeof targetState.chestGear !== 'object') {
+    targetState.chestGear = {};
   }
 
   // Base del jugador en Isla Refugio: Mesa de Crafteo + Baúl físico 3D al lado
@@ -80,6 +93,36 @@ function ensureStarterBaseStations(targetState) {
   }
   if (!agoraList.some((c) => c.type === 'storage_chest')) {
     agoraList.push(makeStarterStation('agora_chest', 'storage_chest', 1008, 648));
+  }
+
+  // Colocar el set de armadura Guardia de la Llanura (7 piezas) en el baúl físico de madera
+  if (!targetState.starterArmorSeeded) {
+    const targetChestUid =
+      targetState.currentIslandId === 'isla_refugio'
+        ? (refList.find((c) => c.type === 'storage_chest')?.uid || 'base_refugio_chest')
+        : (agoraList.find((c) => c.type === 'storage_chest')?.uid || 'agora_chest');
+
+    if (!Array.isArray(targetState.chestGear[targetChestUid])) {
+      targetState.chestGear[targetChestUid] = [];
+    }
+    const unlockMap = {
+      weapon: targetState.unlockedWeapons || [],
+      armor: targetState.unlockedArmors || [],
+      helmet: targetState.unlockedHelmets || [],
+      gauntlets: targetState.unlockedGauntlets || [],
+      legs: targetState.unlockedLegs || [],
+      boots: targetState.unlockedBoots || [],
+      shield: targetState.unlockedShields || []
+    };
+    const allStoredGear = Object.values(targetState.chestGear).flat();
+    for (const pc of STARTER_CHEST_ARMOR) {
+      const owned = (unlockMap[pc.kind] || []).includes(pc.id);
+      const inAnyChest = allStoredGear.some((g) => g.kind === pc.kind && g.id === pc.id);
+      if (!owned && !inAnyChest) {
+        targetState.chestGear[targetChestUid].push({ ...pc });
+      }
+    }
+    targetState.starterArmorSeeded = true;
   }
 }
 
@@ -146,6 +189,8 @@ export function createInitialState() {
     farms: {},
     constructions: {},
     chests: {},
+    chestGear: {},
+    starterArmorSeeded: false,
     furnaces: {},
     questsClaimed: [],
     stats: {
@@ -169,6 +214,12 @@ export let state = createInitialState();
 function hydrateState(parsed) {
   const base = createInitialState();
   const parsedTools = parsed.tools || {};
+  const parsedChestGear = {};
+  if (parsed.chestGear && typeof parsed.chestGear === 'object') {
+    for (const [uid, arr] of Object.entries(parsed.chestGear)) {
+      if (Array.isArray(arr)) parsedChestGear[uid] = arr.map((e) => ({ ...e }));
+    }
+  }
   const merged = {
     ...base,
     ...parsed,
@@ -206,6 +257,8 @@ function hydrateState(parsed) {
     farms: { ...(parsed.farms || {}) },
     constructions: { ...(parsed.constructions || {}) },
     chests: { ...(parsed.chests || {}) },
+    chestGear: parsedChestGear,
+    starterArmorSeeded: Boolean(parsed.starterArmorSeeded),
     furnaces: { ...(parsed.furnaces || {}) },
     questsClaimed: Array.isArray(parsed.questsClaimed) ? parsed.questsClaimed : [],
     visitedIslands: Array.isArray(parsed.visitedIslands) ? parsed.visitedIslands : base.visitedIslands,
