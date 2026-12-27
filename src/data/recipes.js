@@ -159,12 +159,24 @@ export const RECIPES_DATA = [
     xp: 16
   },
   {
+    id: 'craft_kit_stone_cottage',
+    category: 'building',
+    rarity: 'common',
+    name: 'Casita de Piedra (con Cama)',
+    iconKey: 'refuge_house',
+    desc: 'Va a tu Inventario de Edificios. Primera casita con cama para descansar gratis (100% HP/EN) en tu isla privada.',
+    inputs: [{ id: 'piedra', qty: 50 }],
+    output: { type: 'item', id: 'kit_stone_cottage', qty: 1 },
+    goldCost: 0,
+    xp: 45
+  },
+  {
     id: 'craft_kit_house',
     category: 'building',
     rarity: 'uncommon',
     name: 'Refugio Personal (Cabaña)',
     iconKey: 'refuge_house',
-    desc: 'Va a tu cuadrícula 12×5. Descanso gratis (100% HP/EN) y +20 Energía máx.',
+    desc: 'Va a tu Inventario de Edificios. Descanso gratis (100% HP/EN) y +20 Energía máx.',
     inputs: [{ id: 'roble', qty: 6 }, { id: 'piedra', qty: 4 }],
     output: { type: 'item', id: 'kit_refuge_house', qty: 1 },
     goldCost: 0,

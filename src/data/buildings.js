@@ -138,6 +138,25 @@ export const BUILDINGS_DATA = [
     desc: 'Inventario privado persistente (Nv.1: 18 casillas → Nv.2: 30 casillas) sin ocupar tu bodega de viaje.'
   },
   {
+    id: 'stone_cottage',
+    name: 'Casita de Piedra',
+    levelNames: ['Casita de Piedra', 'Casa de Mampostería', 'Casona del Refugio'],
+    iconKey: 'refuge_house',
+    icon: '🏡',
+    category: 'building',
+    refugeOnly: true,
+    w: 88,
+    h: 72,
+    roofColor: '#8d5b3e',
+    accentColor: '#d9cbb3',
+    goldCost: 0,
+    materials: [{ id: 'piedra', qty: 50 }],
+    maxLevel: 3,
+    energyBonus: 15,
+    interactAction: 'station_menu',
+    desc: 'Primera casita pequeña con cama en tu isla privada (50 piedras). Permite descansar gratis al 100% HP/Energía.'
+  },
+  {
     id: 'refuge_house',
     name: 'Refugio Personal',
     levelNames: ['Cabaña de Madera', 'Casa de Piedra', 'Villa Helénica'],

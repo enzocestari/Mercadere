@@ -1,42 +1,43 @@
+// ============================================================================
+// Mercadere — Modal de Baúl Físico (Caja Portátil ↔ Mochila 12×5)
+// - Solo muestra objetos que están en tu inventario (nunca equipo ya puesto).
+// - Si el baúl está vacío, permite recogerlo intacto al Inventario de Herramientas.
+// ============================================================================
+
 import {
   GameData,
   state,
   getIslandConstructions,
-  getCargoUsed,
-  getMaxCargo
+  getGridUsedCells,
+  getGridTotalCells
 } from '../core/state.js';
+import { GEAR_SLOT_META } from '../systems/inventoryGrid.js';
 import { refuge } from '../systems/refuge.js';
+import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
 import { renderPhysicalUpgradeCard } from './modalStation.js';
 
-function getOwnedStorableGear() {
+function getBagStorableGear() {
   const out = [];
-  const kinds = ['helmet', 'armor', 'gauntlets', 'legs', 'boots', 'shield', 'weapon'];
-  for (const kind of kinds) {
-    const meta = refuge.getGearSlotMeta(kind);
-    if (!meta) continue;
-    for (const id of state[meta.unlock] || []) {
-      if (!id || id === 'none' || id === 'tunica_viajero') continue;
-      const obj = meta.dict?.[id];
-      if (!obj) continue;
-      const equipped =
-        kind === 'weapon'
-          ? state.equipment.weapon === id && state.equipment.activeHand === 'weapon'
-          : state.equipment[kind] === id;
-      out.push({ kind, id, item: obj, short: meta.short, equipped });
-    }
+  for (const entry of state.bagGrid || []) {
+    if (!GEAR_SLOT_META[entry.kind]) continue;
+    const meta = refuge.getGearSlotMeta(entry.kind);
+    const obj = meta?.dict?.[entry.id];
+    if (!obj) continue;
+    out.push({ uid: entry.uid, kind: entry.kind, id: entry.id, item: obj, short: meta.short });
   }
   return out;
 }
 
 export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
+  tabsEl.innerHTML = '';
   const ctx = ui.modalContext || {};
   const islandId = ctx.islandId || state.currentIslandId;
   const placed = getIslandConstructions(islandId);
   const c = placed.find((x) => x.uid === ctx.uid);
 
   if (!c) {
-    titleEl.textContent = 'Baúl de Almacenamiento';
+    titleEl.textContent = 'Baúl de Madera';
     bodyEl.innerHTML = `<div class="card"><div class="card-sub">Este baúl ya no está disponible.</div></div>`;
     return;
   }
@@ -50,7 +51,8 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   const chestItemEntries = Object.entries(chestItems).filter(([, q]) => q > 0);
   const usedSlots = chestGear.length + chestItemEntries.length;
   const bagEntries = Object.entries(state.inventory).filter(([, q]) => q > 0);
-  const ownedGear = getOwnedStorableGear();
+  const bagGear = getBagStorableGear();
+  const isEmpty = usedSlots === 0;
 
   titleEl.textContent = `${lvName} — ${usedSlots}/${cap} casillas`;
 
@@ -60,17 +62,20 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   modeBar.className = 'card highlight-card';
   modeBar.innerHTML = `
     <div>
-      <div class="card-title">${iconHTML('storage_chest', 18)} Baúl ↔ Mochila</div>
-      <div class="card-sub">Toca cualquier ítem o pieza de equipo para moverlo entre el baúl y tu mochila.</div>
+      <div class="card-title">${iconHTML('storage_chest', 18)} Baúl ↔ Inventario</div>
+      <div class="card-sub">Toca cualquier objeto para moverlo. Lo que llevas equipado en tu personaje no aparece aquí.</div>
     </div>
-    <div style="display:flex;gap:6px;align-items:center">
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <button class="btn ${ui.chestTransferMode === 'one' ? 'btn-gold' : 'btn-ghost'} btn-sm" id="ch-mode-1">Mover ×1</button>
       <button class="btn ${ui.chestTransferMode === 'all' ? 'btn-gold' : 'btn-ghost'} btn-sm" id="ch-mode-all">Mover Todo</button>
+      <button class="btn ${isEmpty ? 'btn-primary' : 'btn-ghost'} btn-sm" id="ch-pickup-box" ${isEmpty ? '' : 'disabled'} title="${isEmpty ? 'Guardar este baúl vacío en tu Inventario de Herramientas' : 'Vacía el baúl primero para poder recogerlo'}">
+        ${isEmpty ? 'Recoger Baúl → Herramientas' : 'Vacía el baúl para recogerlo'}
+      </button>
     </div>
   `;
   bodyEl.appendChild(modeBar);
 
-  // Split 2 paneles limpios: Baúl (izquierda) ↔ Mochila del jugador (derecha)
+  // Split 2 paneles: Baúl (izquierda) ↔ Inventario del jugador (derecha)
   const split = document.createElement('div');
   split.className = 'workbench-split';
 
@@ -84,7 +89,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     const obj = meta?.dict?.[g.id];
     if (!obj) continue;
     chestSlotCells.push(`
-      <button class="rpg-slot rarity-${obj.rarity || 'common'}" data-chest-gear-withdraw="${g.kind}:${g.id}" title="${obj.name} — Toca para retirar a tu equipo">
+      <button class="rpg-slot rarity-${obj.rarity || 'common'}" data-chest-gear-withdraw="${g.kind}:${g.id}" title="${obj.name} — Toca para pasar a tu inventario">
         <span class="slot-badge-top" style="color:#f5d27a">${meta.short}</span>
         ${iconHTML(obj.iconKey, 34)}
       </button>
@@ -94,7 +99,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   for (const [id, qty] of chestItemEntries) {
     const item = GameData.itemMap[id];
     chestSlotCells.push(`
-      <button class="rpg-slot rarity-${item?.rarity || 'common'}" data-chest-withdraw="${id}" title="${item?.name || id} — Toca para sacar a tu mochila">
+      <button class="rpg-slot rarity-${item?.rarity || 'common'}" data-chest-withdraw="${id}" title="${item?.name || id} — Toca para pasar a tu inventario">
         ${iconHTML(item?.iconKey || 'roble', 34)}
         <span class="slot-qty">×${qty}</span>
       </button>
@@ -113,13 +118,13 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     <div class="slot-grid">${chestSlotCells.join('')}</div>
   `;
 
-  // ---- MOCHILA Y EQUIPO DEL JUGADOR ----
+  // ---- INVENTARIO DEL JUGADOR (SOLO LO QUE ESTÁ EN LA MOCHILA, NUNCA LO EQUIPADO) ----
   const bagCol = document.createElement('div');
   bagCol.className = 'recipe-book-panel';
 
-  const bagGearCells = ownedGear.map((g) => `
-    <button class="rpg-slot rarity-${g.item.rarity || 'common'}" data-chest-gear-deposit="${g.kind}:${g.id}" title="${g.item.name} — Toca para guardar en el baúl">
-      <span class="slot-badge-top" style="color:${g.equipped ? '#4ade80' : '#f5d27a'}">${g.equipped ? 'ON' : g.short}</span>
+  const bagGearCells = bagGear.map((g) => `
+    <button class="rpg-slot rarity-${g.item.rarity || 'common'}" data-chest-gear-deposit="${g.kind}:${g.id}:${g.uid}" title="${g.item.name} — Toca para guardar en el baúl">
+      <span class="slot-badge-top" style="color:#f5d27a">${g.short}</span>
       ${iconHTML(g.item.iconKey, 34)}
     </button>
   `);
@@ -138,13 +143,13 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   const bagCombined = [...bagGearCells, ...bagItemCells].filter(Boolean);
   const bagHtml =
     bagCombined.length === 0
-      ? '<div class="card-sub" style="grid-column:1/-1;padding:8px">Tu mochila está vacía.</div>'
+      ? '<div class="card-sub" style="grid-column:1/-1;padding:8px">Tu inventario está vacío.</div>'
       : bagCombined.join('');
 
   bagCol.innerHTML = `
     <div class="section-heading">
-      <span>Mochila del Jugador</span>
-      <span class="tag tag-aegean">${getCargoUsed()}/${getMaxCargo()}</span>
+      <span>Tu Inventario</span>
+      <span class="tag tag-aegean">Celdas ${getGridUsedCells()}/${getGridTotalCells()}</span>
     </div>
     <div class="slot-grid">${bagHtml}</div>
   `;
@@ -153,9 +158,8 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   split.appendChild(bagCol);
   bodyEl.appendChild(split);
 
-  // Gestión física: Mejora por depósito de materiales / Recoger (solo si no es fijo y está vacío)
-  const isEmpty = usedSlots === 0;
-  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, !c.fixed, isEmpty ? '' : 'Vacía para recoger');
+  // Gestión física: Mejora por depósito de materiales
+  renderPhysicalUpgradeCard(ui, islandId, c, bodyEl, false, '');
 
   // Events
   modeBar.querySelector('#ch-mode-1').onclick = () => {
@@ -167,12 +171,26 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     ui.renderModal();
   };
 
+  const pickupBtn = modeBar.querySelector('#ch-pickup-box');
+  if (pickupBtn && isEmpty) {
+    pickupBtn.onclick = () => {
+      const res = building.pickupStationToInventory(islandId, c.uid);
+      if (res.ok) {
+        ui.closeModal();
+        ui.toast('Baúl recogido y guardado en tu Inventario de Herramientas.');
+        ui.refreshHUD();
+      } else {
+        ui.toast(res.reason || 'No se pudo recoger el baúl.');
+      }
+    };
+  }
+
   chestCol.querySelectorAll('[data-chest-gear-withdraw]').forEach((btn) => {
     btn.onclick = () => {
       const [kind, id] = btn.dataset.chestGearWithdraw.split(':');
       const res = refuge.withdrawGearFromChest(c.uid, kind, id);
       if (res.ok) {
-        ui.toast(`Retiraste ${res.item?.name || id} (disponible en Héroe → Equipo).`);
+        ui.toast(`Retiraste ${res.item?.name || id} a tu inventario.`);
       } else {
         ui.toast(res.reason);
       }
@@ -183,8 +201,8 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
 
   bagCol.querySelectorAll('[data-chest-gear-deposit]').forEach((btn) => {
     btn.onclick = () => {
-      const [kind, id] = btn.dataset.chestGearDeposit.split(':');
-      const res = refuge.depositGearToChest(c.uid, c, kind, id);
+      const [kind, id, entryUid] = btn.dataset.chestGearDeposit.split(':');
+      const res = refuge.depositGearToChest(c.uid, c, kind, id, entryUid);
       if (res.ok) {
         ui.toast(`Guardaste ${res.item?.name || id} en el baúl.`);
       } else {

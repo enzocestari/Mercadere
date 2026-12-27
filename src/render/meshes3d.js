@@ -888,9 +888,10 @@ export function createConstructionMesh3D(c, def) {
 
     g.add(body, seam, lid, lidTopTrim, strapL, strapR, rimFront, rimBack, claspPlate, keyhole);
     g.userData.labelY = 40;
-  } else if (c.type === 'refuge_house') {
-    const wallMat = lv === 1 ? stdMat(0x8c5a2b, 0.88, 0.04) : lv === 2 ? stdMat(0xb8aea0, 0.84, 0.06) : stdMat(0xf0e9da, 0.74, 0.06);
-    const roofMat = lv === 1 ? stdMat(0x7c4a21, 0.88, 0.04) : lv === 2 ? stdMat(0x9e4228, 0.76, 0.1) : stdMat(0xb84b2c, 0.7, 0.14);
+  } else if (c.type === 'refuge_house' || c.type === 'stone_cottage') {
+    const isStone = c.type === 'stone_cottage';
+    const wallMat = isStone ? stdMat(0x9e978b, 0.88, 0.06) : lv === 1 ? stdMat(0x8c5a2b, 0.88, 0.04) : lv === 2 ? stdMat(0xb8aea0, 0.84, 0.06) : stdMat(0xf0e9da, 0.74, 0.06);
+    const roofMat = isStone ? stdMat(0x8f4329, 0.80, 0.08) : lv === 1 ? stdMat(0x7c4a21, 0.88, 0.04) : lv === 2 ? stdMat(0x9e4228, 0.76, 0.1) : stdMat(0xb84b2c, 0.7, 0.14);
     const base = addShadow(new THREE.Mesh(new THREE.BoxGeometry(w, 8, h), stdMat(0xbdb29c, 0.84, 0.05)));
     base.position.y = 4;
     const wallH = lv === 1 ? 30 : lv === 2 ? 38 : 44;

@@ -244,7 +244,7 @@ export class UIController {
     if (this.currentModal === 'market') return `${this.marketTab}:${this.marketShopGroup}`;
     if (this.currentModal === 'craft') return this.craftTab;
     if (this.currentModal === 'build') return this.buildTab;
-    if (this.currentModal === 'character') return 'unified';
+    if (this.currentModal === 'character') return this.bagView || 'grid';
     if (this.currentModal === 'diary') return this.diaryTab || 'quests';
     if (this.currentModal === 'blacksmith') return this.blacksmithTab || 'chaos';
     if (this.currentModal === 'furnace' || this.currentModal === 'chest' || this.currentModal === 'station') {

@@ -196,8 +196,8 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
   actionsCard.style.gap = '8px';
 
   const quickButtons = [];
-  if (c.type === 'refuge_house') {
-    quickButtons.push(`<button class="btn btn-success" id="st-rest">Descansar Gratis (100% HP/EN · Día +1)</button>`);
+  if (c.type === 'refuge_house' || c.type === 'stone_cottage') {
+    quickButtons.push(`<button class="btn btn-success" id="st-rest">Dormir en la Cama (100% HP/EN · Día +1)</button>`);
   } else if (c.type === 'alchemy_tower') {
     quickButtons.push(`<button class="btn btn-success" id="st-open-alchemy">Abrir Alquimia</button>`);
   } else if (c.type === 'private_shipyard') {

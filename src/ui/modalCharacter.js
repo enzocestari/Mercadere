@@ -483,8 +483,12 @@ function quickActivateGridEntry(ui, entry, meta) {
 
 export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   hideTQTooltip();
-  // CERO pestañas en la ventana del Héroe/Inventario
+  // CERO pestañas superiores en la ventana del Héroe/Inventario
   tabsEl.innerHTML = '';
+
+  if (!ui.bagView || !['grid', 'tools', 'buildings'].includes(ui.bagView)) {
+    ui.bagView = 'grid';
+  }
 
   const stats = getPlayerStats();
   const xpNeeded = state.level * 120;
@@ -495,22 +499,16 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
   titleEl.textContent = `Héroe e Inventario — Nv.${state.level}`;
 
-  const ownedTools = Object.entries(state.tools || {}).filter(([, lv]) => lv > 0);
-  const activeHand = state.equipment?.activeHand || 'none';
-  const handBarHtml = ownedTools.length > 0
-    ? `
-      <div class="tq1-hand-strip" title="Alternar mano derecha (Arma / Herramienta)">
-        <button type="button" class="tq1-mini-btn ${activeHand === 'weapon' ? 'active' : ''}" data-hand-key="weapon">Arma</button>
-        ${ownedTools
-          .map(([tk, lv]) => `<button type="button" class="tq1-mini-btn ${activeHand === tk ? 'active' : ''}" data-hand-key="${tk}">${tk === 'axe' ? 'Hacha' : tk === 'pickaxe' ? 'Pico' : tk === 'hoe' ? 'Azada' : tk === 'rod' ? 'Caña' : 'Mart.'} ${lv}</button>`)
-          .join('')}
-      </div>
-    `
-    : '';
-
   const activeSetPill = (stats.activeSets || [])
     .map((s) => `<span class="tq1-set-pill ${s.active ? 'active' : ''}" title="${s.bonusDesc}">${s.name} ${s.count}/${s.needed}</span>`)
     .join('');
+
+  // Contadores de kits portátiles en Herramientas y Edificios
+  const toolKitItems = GameData.items.filter((i) => i.category === 'building' && i.invGroup === 'tools');
+  const bldKitItems = GameData.items.filter((i) => i.category === 'building' && i.invGroup === 'buildings');
+  const ownedToolsCount = Object.values(state.tools || {}).filter((lv) => lv > 0).length +
+    toolKitItems.reduce((s, it) => s + (state.inventory[it.id] || 0), 0);
+  const ownedBldsCount = bldKitItems.reduce((s, it) => s + (state.inventory[it.id] || 0), 0);
 
   const wrap = document.createElement('div');
   wrap.className = 'tq1-window';
@@ -548,7 +546,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
             ${buildPaperSlotHTML('armor', 'sz-2x3', stats.armor)}
           </div>
         </div>
-        ${handBarHtml}
       </section>
 
       <!-- 2. ARRIBA A LA DERECHA: ESTADÍSTICAS COMPACTAS SIEMPRE VISIBLES -->
@@ -607,26 +604,53 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       </section>
     </div>
 
-    <!-- 3. ABAJO (ANCHO COMPLETO): INVENTARIO EN CUADRÍCULA REAL 12×5 ESTILO TITAN QUEST -->
-    <section class="tq1-bag-panel" aria-label="Inventario en Cuadrícula 12 por 5">
-      <div id="tq1-grid-host"></div>
-      <div class="tq1-bag-footer">
-        <div class="tq1-bag-meta">
-          <span class="tq1-cap-txt">Celdas ${usedCells}/${totalCells}</span>
-          ${activeSetPill}
+    <!-- 3. ABAJO (ANCHO COMPLETO): MOCHILA 12×5 + INVENTARIO DE HERRAMIENTAS + INVENTARIO DE EDIFICIOS -->
+    <section class="tq1-bag-panel" aria-label="Inventario">
+      <div class="tq1-bag-switchbar">
+        <div class="tq1-seg-tabs">
+          <button type="button" class="tq1-seg-btn ${ui.bagView === 'grid' ? 'active' : ''}" data-bag-view="grid">Mochila 12×5</button>
+          <button type="button" class="tq1-seg-btn ${ui.bagView === 'tools' ? 'active' : ''}" data-bag-view="tools">Herramientas${ownedToolsCount > 0 ? ` (${ownedToolsCount})` : ''}</button>
+          <button type="button" class="tq1-seg-btn ${ui.bagView === 'buildings' ? 'active' : ''}" data-bag-view="buildings">Edificios${ownedBldsCount > 0 ? ` (${ownedBldsCount})` : ''}</button>
         </div>
         <div class="tq1-bag-right">
-          <button type="button" class="tq1-sort-btn" id="tq1-btn-sort" title="Auto-ordenar cuadrícula 12×5">⇅</button>
+          ${ui.bagView === 'grid' ? '<button type="button" class="tq1-sort-btn" id="tq1-btn-sort" title="Auto-ordenar cuadrícula 12×5">⇅</button>' : ''}
           <div class="tq1-gold-box" title="Oro (no ocupa casillas)">
             ${iconHTML('gold_coin', 13)}
             <span>${state.gold.toLocaleString('es-AR')}</span>
           </div>
         </div>
       </div>
+
+      <div id="tq1-grid-host" class="${ui.bagView === 'grid' ? '' : 'hidden'}"></div>
+      <div id="tq1-tools-host" class="tq1-craft-inv-grid ${ui.bagView === 'tools' ? '' : 'hidden'}"></div>
+      <div id="tq1-buildings-host" class="tq1-craft-inv-grid ${ui.bagView === 'buildings' ? '' : 'hidden'}"></div>
+
+      <div class="tq1-bag-footer">
+        <div class="tq1-bag-meta">
+          <span class="tq1-cap-txt">Celdas ${usedCells}/${totalCells}</span>
+          ${activeSetPill}
+        </div>
+        <span class="tq1-cap-txt">
+          ${ui.bagView === 'tools'
+            ? 'Herramientas de mano y estaciones portátiles (Mesa, Baúl, Horno)'
+            : ui.bagView === 'buildings'
+              ? 'Edificios crafteables para tu Isla Privada (Casita con Cama: 50 Piedras)'
+              : 'Arrastra ítems al cuerpo o clic derecho para equipar/usar'}
+        </span>
+      </div>
     </section>
   `;
 
   bodyEl.appendChild(wrap);
+
+  // Switcher de Inventario (Mochila 12×5 / Herramientas / Edificios)
+  wrap.querySelectorAll('[data-bag-view]').forEach((btn) => {
+    btn.onclick = () => {
+      ui.bagView = btn.dataset.bagView;
+      hideTQTooltip();
+      ui.renderModal();
+    };
+  });
 
   // Montar visor 3D en vivo del héroe
   const host3d = wrap.querySelector('#tq-hero-3d-host');
@@ -645,17 +669,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  // Alternar mano derecha si tiene herramientas
-  wrap.querySelectorAll('[data-hand-key]').forEach((btn) => {
-    btn.onclick = () => {
-      if (crafting.setActiveHand(btn.dataset.handKey)) {
-        heroPreview3D.syncEquipment();
-        ui.refreshHUD();
-        ui.renderModal();
-      }
-    };
-  });
-
   // Auto-ordenar
   wrap.querySelector('#tq1-btn-sort')?.addEventListener('click', () => {
     hideTQTooltip();
@@ -665,6 +678,192 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     }
   });
+
+  // ---- RENDER INVENTARIO DE HERRAMIENTAS (Herramientas + Estaciones Portátiles) ----
+  if (ui.bagView === 'tools') {
+    const toolsHost = wrap.querySelector('#tq1-tools-host');
+    const activeHand = state.equipment?.activeHand || 'none';
+    const toolDefs = [
+      { key: 'axe', name: 'Hacha de Leñador', iconKey: 'tool_axe', recipeId: 'craft_axe_1', desc: 'Tala árboles más rápido.' },
+      { key: 'pickaxe', name: 'Pico de Minero', iconKey: 'tool_pickaxe', recipeId: 'craft_pick_1', desc: 'Pica piedra y minerales.' },
+      { key: 'hoe', name: 'Azada Agrícola', iconKey: 'tool_hoe', recipeId: 'craft_hoe_1', desc: 'Siembra y cosecha en parcelas.' },
+      { key: 'rod', name: 'Caña de Pescar', iconKey: 'tool_rod', recipeId: 'craft_rod_1', desc: 'Pesca en muelles y costas.' },
+      { key: 'hammer', name: 'Martillo de Obra', iconKey: 'tool_hammer', recipeId: 'craft_hammer_1', desc: 'Construye y mejora estructuras.' }
+    ];
+
+    // 1) Herramientas de mano
+    for (const td of toolDefs) {
+      const lv = state.tools?.[td.key] || 0;
+      const isActive = activeHand === td.key;
+      const rec = GameData.recipes.find((r) => r.id === td.recipeId);
+      const canCraft = rec ? crafting.canCraft(rec.id) : { ok: false, reason: 'No disponible' };
+      const costStr = rec
+        ? rec.inputs.map((inp) => {
+            const it = GameData.itemMap[inp.id];
+            const have = state.inventory[inp.id] || 0;
+            return `<span class="${have >= inp.qty ? 'c-ok' : 'c-miss'}">${it?.name || inp.id} ${have}/${inp.qty}</span>`;
+          }).join(' · ')
+        : '';
+
+      const card = document.createElement('div');
+      card.className = `tq1-ci-card ${isActive ? 'active' : ''}`;
+      card.innerHTML = `
+        <div class="tq1-ci-ico">${iconHTML(td.iconKey, 26)}</div>
+        <div class="tq1-ci-info">
+          <div class="tq1-ci-name">${td.name} ${lv > 0 ? `<small class="c-ok">Nv.${lv}</small>` : ''}</div>
+          <div class="tq1-ci-sub">${lv > 0 ? td.desc : costStr}</div>
+        </div>
+        <div class="tq1-ci-act">
+          ${lv > 0
+            ? `<button type="button" class="tq1-mini-btn ${isActive ? 'active' : ''}" data-equip-tool="${td.key}">${isActive ? 'En mano' : 'Usar'}</button>`
+            : `<button type="button" class="tq1-mini-btn" data-craft-rec="${td.recipeId}" ${canCraft.ok ? '' : 'disabled'}>Craftear</button>`}
+        </div>
+      `;
+      toolsHost.appendChild(card);
+    }
+
+    // 2) Estaciones portátiles (Mesa de Crafteo, Baúl de Madera, Horno, Mesa de Construcción, Parcela)
+    for (const kit of toolKitItems) {
+      const owned = state.inventory[kit.id] || 0;
+      const rec = GameData.recipes.find((r) => r.output?.id === kit.id);
+      const canCraft = rec ? crafting.canCraft(rec.id) : { ok: false };
+      const costStr = rec
+        ? rec.inputs.map((inp) => {
+            const it = GameData.itemMap[inp.id];
+            const have = state.inventory[inp.id] || 0;
+            return `<span class="${have >= inp.qty ? 'c-ok' : 'c-miss'}">${it?.name || inp.id} ${have}/${inp.qty}</span>`;
+          }).join(' · ')
+        : '';
+
+      const card = document.createElement('div');
+      card.className = 'tq1-ci-card';
+      card.innerHTML = `
+        <div class="tq1-ci-ico">${iconHTML(kit.iconKey, 26)}</div>
+        <div class="tq1-ci-info">
+          <div class="tq1-ci-name">${kit.name} ${owned > 0 ? `<small class="c-ok">×${owned}</small>` : ''}</div>
+          <div class="tq1-ci-sub">${costStr || kit.desc}</div>
+        </div>
+        <div class="tq1-ci-act">
+          ${owned > 0 ? `<button type="button" class="tq1-mini-btn active" data-place-kit="${kit.id}">Colocar</button>` : ''}
+          ${rec ? `<button type="button" class="tq1-mini-btn" data-craft-rec="${rec.id}" ${canCraft.ok ? '' : 'disabled'}>Craftear</button>` : ''}
+        </div>
+      `;
+      toolsHost.appendChild(card);
+    }
+
+    toolsHost.querySelectorAll('[data-equip-tool]').forEach((btn) => {
+      btn.onclick = () => {
+        if (crafting.setActiveHand(btn.dataset.equipTool)) {
+          heroPreview3D.syncEquipment();
+          ui.refreshHUD();
+          ui.renderModal();
+        }
+      };
+    });
+    toolsHost.querySelectorAll('[data-craft-rec]').forEach((btn) => {
+      btn.onclick = () => {
+        const res = crafting.craft(btn.dataset.craftRec);
+        ui.toast(res.ok ? res.message : res.reason);
+        ui.refreshHUD();
+        ui.renderModal();
+      };
+    });
+    toolsHost.querySelectorAll('[data-place-kit]').forEach((btn) => {
+      btn.onclick = () => {
+        ui.closeModal();
+        building.startPlacementFromInventory(btn.dataset.placeKit, ui.world);
+      };
+    });
+  }
+
+  // ---- RENDER INVENTARIO DE EDIFICIOS (CRAFTEABLES PARA TU ISLA PRIVADA) ----
+  if (ui.bagView === 'buildings') {
+    const bldHost = wrap.querySelector('#tq1-buildings-host');
+    // Lista ordenada: Casita de Piedra (50 piedras) primero, luego los demás edificios
+    const orderedIds = [
+      'stone_cottage',
+      'refuge_house',
+      'healing_shrine',
+      'alchemy_tower',
+      'private_shipyard',
+      'treasure_vault',
+      'hephaestus_anvil',
+      'bronze_brazier',
+      'market_stall',
+      'stone_warehouse',
+      'artisan_forge',
+      'watchtower'
+    ];
+
+    for (const bId of orderedIds) {
+      const def = GameData.buildingMap[bId];
+      if (!def) continue;
+      const kit = GameData.items.find((i) => i.category === 'building' && i.buildingId === bId);
+      const owned = kit ? (state.inventory[kit.id] || 0) : 0;
+      const alreadyUnique = def.unique && building.hasUniqueBuilt(bId);
+      const canAfford = building.canAfford(bId);
+      const canPlaceHere = building.canBuildHere(bId, state.currentIslandId);
+
+      const matParts = (def.materials || []).map((m) => {
+        const it = GameData.itemMap[m.id];
+        const have = state.inventory[m.id] || 0;
+        return `<span class="${have >= m.qty ? 'c-ok' : 'c-miss'}">${it?.name || m.id} ${have}/${m.qty}</span>`;
+      });
+      if ((def.goldCost || 0) > 0) {
+        matParts.push(`<span class="${state.gold >= def.goldCost ? 'c-ok' : 'c-miss'}">${def.goldCost} Oro</span>`);
+      }
+
+      const card = document.createElement('div');
+      card.className = `tq1-ci-card ${bId === 'stone_cottage' ? 'featured' : ''}`;
+      card.innerHTML = `
+        <div class="tq1-ci-ico">${iconHTML(def.iconKey, 26)}</div>
+        <div class="tq1-ci-info">
+          <div class="tq1-ci-name">
+            ${def.name}
+            ${owned > 0 ? `<small class="c-ok">×${owned}</small>` : ''}
+            ${def.refugeOnly ? '<small class="c-dim">· Isla Privada</small>' : ''}
+          </div>
+          <div class="tq1-ci-sub">${matParts.join(' · ')}</div>
+        </div>
+        <div class="tq1-ci-act">
+          ${owned > 0
+            ? `<button type="button" class="tq1-mini-btn active" data-place-kit="${kit.id}" ${canPlaceHere.ok ? '' : `title="${canPlaceHere.reason}"`}>Colocar</button>`
+            : ''}
+          ${alreadyUnique
+            ? `<span class="c-ok" style="font-size:9px;font-weight:700">Construido</span>`
+            : kit
+              ? `<button type="button" class="tq1-mini-btn" data-craft-bld="${bId}" ${canAfford ? '' : 'disabled'}>Craftear</button>`
+              : `<button type="button" class="tq1-mini-btn" data-direct-bld="${bId}" ${canAfford && canPlaceHere.ok ? '' : 'disabled'}>Construir</button>`}
+        </div>
+      `;
+      bldHost.appendChild(card);
+    }
+
+    bldHost.querySelectorAll('[data-craft-bld]').forEach((btn) => {
+      btn.onclick = () => {
+        const res = building.craftBuildingKit(btn.dataset.craftBld);
+        if (res.ok) {
+          ui.toast(`¡Fabricaste ${res.kitItem.name}! Ahora puedes colocarlo en tu isla.`);
+        } else {
+          ui.toast(res.reason);
+        }
+        ui.refreshHUD();
+        ui.renderModal();
+      };
+    });
+    bldHost.querySelectorAll('[data-place-kit]').forEach((btn) => {
+      btn.onclick = () => {
+        ui.closeModal();
+        building.startPlacementFromInventory(btn.dataset.placeKit, ui.world);
+      };
+    });
+    bldHost.querySelectorAll('[data-direct-bld]').forEach((btn) => {
+      btn.onclick = () => {
+        ui.closeModal();
+        building.startBuildMode(btn.dataset.directBld, ui.world);
+      };
+    });
+  }
 
   // Render cuadrícula 12×5 con Drag & Drop completo (mouse y touch)
   const gridHost = wrap.querySelector('#tq1-grid-host');

@@ -396,6 +396,44 @@ export class BuildingSystem {
     return this.completeDepositedUpgrade(islandId, uid);
   }
 
+  /**
+   * Recoge un baúl vacío o estación portátil del mundo y devuelve su kit 100%
+   * intacto al Inventario de Herramientas / Edificios (sin pérdida de materiales).
+   */
+  pickupStationToInventory(islandId, uid) {
+    const list = getIslandConstructions(islandId);
+    const idx = list.findIndex((x) => x.uid === uid);
+    if (idx === -1) return { ok: false, reason: 'Estructura no encontrada' };
+
+    const target = list[idx];
+    if (target.type === 'storage_chest' && !refuge.isChestEmpty(uid)) {
+      audio.playError();
+      return { ok: false, reason: 'Vacía el baúl antes de recogerlo.' };
+    }
+
+    const kitItem = GameData.items.find((i) => i.category === 'building' && i.buildingId === target.type);
+    if (!kitItem) {
+      return this.demolishConstruction(islandId, uid);
+    }
+
+    const added = addItem(kitItem.id, 1);
+    if (added <= 0) {
+      audio.playError();
+      return { ok: false, reason: 'Tu inventario está lleno. Libera 1 celda para recogerlo.' };
+    }
+
+    list.splice(idx, 1);
+    refuge.cleanupStationData(uid);
+    if (state.farms[islandId]?.[`c_${uid}`]) {
+      delete state.farms[islandId][`c_${uid}`];
+    }
+
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, kitItem };
+  }
+
   demolishConstruction(islandId, uid) {
     const list = getIslandConstructions(islandId);
     const idx = list.findIndex((x) => x.uid === uid);

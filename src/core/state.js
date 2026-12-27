@@ -158,7 +158,7 @@ export function createInitialState() {
     },
     equipment: {
       weapon: 'none',
-      armor: 'tunica_viajero',
+      armor: 'none',
       helmet: 'none',
       gauntlets: 'none',
       legs: 'none',
@@ -169,7 +169,7 @@ export function createInitialState() {
     },
     weaponGems: {},
     unlockedWeapons: [],
-    unlockedArmors: ['tunica_viajero'],
+    unlockedArmors: [],
     unlockedHelmets: [],
     unlockedGauntlets: [],
     unlockedLegs: [],
@@ -196,7 +196,7 @@ export function createInitialState() {
     },
     gearLevels: {
       weapon: {},
-      armor: { tunica_viajero: 1 }
+      armor: {}
     },
     discoveredRecipes: [],
     ship: {
@@ -304,7 +304,11 @@ function hydrateState(parsed) {
   if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
     merged.equipment.activeHand = 'none';
   }
-  if (!GameData.armors[merged.equipment.armor]) merged.equipment.armor = 'none';
+  if (!GameData.armors[merged.equipment.armor] || merged.equipment.armor === 'tunica_viajero') {
+    merged.equipment.armor = 'none';
+  }
+  merged.unlockedArmors = (merged.unlockedArmors || []).filter((id) => id !== 'tunica_viajero');
+  merged.bagGrid = (merged.bagGrid || []).filter((e) => !(e.kind === 'armor' && e.id === 'tunica_viajero'));
   if (!GameData.helmets[merged.equipment.helmet]) merged.equipment.helmet = 'none';
   if (!GameData.gauntlets[merged.equipment.gauntlets]) merged.equipment.gauntlets = 'none';
   if (!GameData.legs[merged.equipment.legs]) merged.equipment.legs = 'none';
@@ -339,7 +343,7 @@ export function getRefugeBonuses() {
   for (const c of all) {
     const lv = c.level || 1;
     if (c.type === 'workbench') workbenchLevel = Math.max(workbenchLevel, lv);
-    else if (c.type === 'refuge_house') houseLevel = Math.max(houseLevel, lv);
+    else if (c.type === 'refuge_house' || c.type === 'stone_cottage') houseLevel = Math.max(houseLevel, lv);
     else if (c.type === 'healing_shrine') asclepiusLevel = Math.max(asclepiusLevel, lv);
     else if (c.type === 'alchemy_tower') alchemyTowerLevel = Math.max(alchemyTowerLevel, lv);
     else if (c.type === 'private_shipyard') shipyardLevel = Math.max(shipyardLevel, lv);

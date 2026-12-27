@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import {
+  AUTO_FIT_SOCKETS,
+  autoFitWeaponMesh,
+  autoFitArmorPieceMesh,
+  registerArmorSetModels
+} from './equipmentAutoFit.js';
+
+export { registerArmorSetModels };
 
 /**
  * Registro de modelos .glb exportados desde Meshy.ai.
@@ -199,42 +207,7 @@ export const MODEL_MANIFEST = {
  *   y con despeje natural (~13° afuera de la túnica/pierna), manteniendo el filo en el plano vertical de corte.
  * - armor: posiciones/rotaciones/escalas en espacio local del hueso (metros del héroe 1.80m).
  */
-export const HERO_SOCKET_CONFIG = {
-  rightHand: {
-    bone: 'mixamorig:RightHand',
-    pos: [0.8, 2.5, -0.3],
-    rot: [-1.57, 0.43, -1.35],
-    scale: 1.08,
-    glbWeapon: {
-      pos: [0, 8.0, 0],
-      rot: [0, 0, 0],
-      scale: 21
-    }
-  },
-  armor: {
-    helmet: [
-      { bone: 'Head', pos: [0, 0.105, 0.015], rot: [0, 0, 0], scale: [0.34, 0.32, 0.34] }
-    ],
-    chest: [
-      { bone: 'Spine1', pos: [0, 0.055, 0.032], rot: [0, 0, 0], scale: [0.84, 0.72, 0.94] }
-    ],
-    gauntlets: [
-      { bone: 'RightForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [0.44, 0.36, 0.44] },
-      { bone: 'LeftForeArm', pos: [0, 0.145, 0], rot: [0, 0, 0], scale: [-0.44, 0.36, 0.44] }
-    ],
-    legs: [
-      { bone: 'RightUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [0.58, 0.48, 0.58] },
-      { bone: 'LeftUpLeg', pos: [0, 0.27, 0.02], rot: [0, 0, Math.PI], scale: [-0.58, 0.48, 0.58] }
-    ],
-    boots: [
-      { bone: 'RightLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [0.46, 0.44, 0.48] },
-      { bone: 'LeftLeg', pos: [0, 0.25, 0.035], rot: [0, 0, Math.PI], scale: [-0.46, 0.44, 0.48] }
-    ],
-    shield: [
-      { bone: 'LeftForeArm', pos: [-0.09, 0.14, 0.07], rot: [0.04, -0.25, -0.10], scale: [0.68, 0.68, 0.68] }
-    ]
-  }
-};
+export const HERO_SOCKET_CONFIG = AUTO_FIT_SOCKETS;
 
 export const HERO_ANIM_CONFIG = {
   IDLE_DEADZONE: 0.08,
@@ -275,7 +248,7 @@ export function syncHeroVisualEquipment(
       heldTier = stateObj.tools.hammer;
     } else if (activeHand === 'weapon') {
       if (stateObj.equipment?.weapon && stateObj.equipment.weapon !== 'none' && stats.weapon) {
-        heldKind = 'sword';
+        heldKind = stats.weapon.weaponShape || 'sword';
         heldTier = Math.max(1, stats.weapon.tier || 1);
         heldColor = stats.weapon.bladeColor || null;
         heldModelKey = stats.weapon.modelKey || null;
@@ -494,11 +467,8 @@ class ModelLoaderManager {
       if (readyKey) {
         const glbMesh = buildAttachmentGLB(readyKey, refinePlus, gemColorHex);
         if (glbMesh) {
-          const gw = rhSpec.glbWeapon;
-          glbMesh.scale.setScalar(gw.scale);
-          glbMesh.position.set(gw.pos[0], gw.pos[1], gw.pos[2]);
-          glbMesh.rotation.set(gw.rot[0], gw.rot[1], gw.rot[2]);
-          handSocket.add(glbMesh);
+          const fitted = autoFitWeaponMesh(glbMesh, kind, true);
+          handSocket.add(fitted);
           handSocket.visible = true;
           return;
         }
@@ -509,7 +479,8 @@ class ModelLoaderManager {
       }
       const mesh = meshBuilder(kind, tier, bladeColorHex, refinePlus, gemColorHex);
       if (mesh) {
-        handSocket.add(mesh);
+        const fitted = autoFitWeaponMesh(mesh, kind, false);
+        handSocket.add(fitted);
         handSocket.visible = true;
       } else {
         handSocket.visible = false;
@@ -543,8 +514,9 @@ class ModelLoaderManager {
           for (const sp of specs) {
             const bone = findBone(sp.bone);
             if (!bone) continue;
-            const piece = buildAttachmentGLB(readyKey, 0, null);
-            if (!piece) continue;
+            const rawPiece = buildAttachmentGLB(readyKey, 0, null);
+            if (!rawPiece) continue;
+            const piece = autoFitArmorPieceMesh(rawPiece, slot, true);
             piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
             piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
             piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
@@ -567,8 +539,9 @@ class ModelLoaderManager {
           for (const sp of specs) {
             const bone = findBone(sp.bone);
             if (!bone) continue;
-            const piece = proceduralBuilder(slot, pieceDef);
-            if (!piece) continue;
+            const rawPiece = proceduralBuilder(slot, pieceDef);
+            if (!rawPiece) continue;
+            const piece = autoFitArmorPieceMesh(rawPiece, slot, false);
             piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
             piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
             piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);

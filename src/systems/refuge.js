@@ -257,7 +257,7 @@ class RefugeSystem {
   getGearSlotMeta(kind) {
     return {
       weapon: { unlock: 'unlockedWeapons', dict: GameData.weapons, fallback: 'none', short: 'ARM' },
-      armor: { unlock: 'unlockedArmors', dict: GameData.armors, fallback: 'tunica_viajero', short: 'COR' },
+      armor: { unlock: 'unlockedArmors', dict: GameData.armors, fallback: 'none', short: 'COR' },
       helmet: { unlock: 'unlockedHelmets', dict: GameData.helmets, fallback: 'none', short: 'CAS' },
       gauntlets: { unlock: 'unlockedGauntlets', dict: GameData.gauntlets, fallback: 'none', short: 'MAN' },
       legs: { unlock: 'unlockedLegs', dict: GameData.legs, fallback: 'none', short: 'PIE' },
@@ -300,7 +300,7 @@ class RefugeSystem {
     return this.getChestUsedSlots(uid) === 0;
   }
 
-  depositGearToChest(uid, construction, kind, id) {
+  depositGearToChest(uid, construction, kind, id, entryUid = null) {
     if (!id || id === 'none') {
       return { ok: false, reason: 'Esta prenda base no se puede guardar' };
     }
@@ -314,15 +314,16 @@ class RefugeSystem {
       return { ok: false, reason: `Baúl lleno (${cap}/${cap} casillas)` };
     }
 
-    const bagEntry = (state.bagGrid || []).find((e) => e.kind === kind && e.id === id);
-    if (bagEntry) {
-      removeGridEntry(bagEntry.uid);
-    } else if (state.equipment[kind] === id) {
-      state.equipment[kind] = meta.fallback === 'tunica_viajero' ? 'none' : meta.fallback;
-      if (kind === 'weapon' && state.equipment.activeHand === 'weapon') {
-        state.equipment.activeHand = 'none';
-      }
+    // Regla estricta: solo se puede guardar lo que está en tu inventario (no lo que ya está equipado en el cuerpo)
+    const bagEntry = entryUid
+      ? (state.bagGrid || []).find((e) => e.uid === entryUid)
+      : (state.bagGrid || []).find((e) => e.kind === kind && e.id === id);
+    if (!bagEntry) {
+      audio.playError();
+      return { ok: false, reason: 'Primero desequipalo en tu personaje para guardarlo en el baúl.' };
     }
+
+    removeGridEntry(bagEntry.uid);
     syncGridState();
 
     const gearList = this.getChestGear(uid);
