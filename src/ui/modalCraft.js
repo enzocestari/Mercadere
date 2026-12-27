@@ -1,11 +1,19 @@
 import { GameData, state, getPlayerStats, getIslandConstructions } from '../core/state.js';
 import { crafting } from '../systems/crafting.js';
+import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
 import { iconHTML } from './icons.js';
 import { renderPhysicalUpgradeCard } from './modalStation.js';
 
+const CARRIED_CHEST_SLOT_ID = '__carried_chest__';
+const WOOD_IDS = new Set(['roble', 'pino', 'caoba', 'ebano']);
+
 function initWorkbenchState(ui) {
   if (!ui.workbenchSlots) ui.workbenchSlots = [null, null, null];
+  // Limpiar ranura de baúl si ya no se lleva en la mano
+  if (!state.carriedChest) {
+    ui.workbenchSlots = ui.workbenchSlots.map((s) => (s && s.id === CARRIED_CHEST_SLOT_ID ? null : s));
+  }
 }
 
 function getPlacedQty(slots, itemId) {
@@ -13,6 +21,19 @@ function getPlacedQty(slots, itemId) {
 }
 
 function addItemToBench(ui, itemId) {
+  if (itemId === CARRIED_CHEST_SLOT_ID) {
+    if (!state.carriedChest) return;
+    if (ui.workbenchSlots.some((s) => s && s.id === CARRIED_CHEST_SLOT_ID)) return;
+    const emptyIdx = ui.workbenchSlots.findIndex((s) => !s);
+    if (emptyIdx !== -1) {
+      ui.workbenchSlots[emptyIdx] = { id: CARRIED_CHEST_SLOT_ID, qty: 1 };
+      audio.playPlant();
+    } else {
+      audio.playError();
+    }
+    return;
+  }
+
   const owned = state.inventory[itemId] || 0;
   const already = getPlacedQty(ui.workbenchSlots, itemId);
   if (already >= owned) {
@@ -37,6 +58,11 @@ function addItemToBench(ui, itemId) {
 function changeBenchSlotQty(ui, slotIdx, delta) {
   const s = ui.workbenchSlots[slotIdx];
   if (!s) return;
+  if (s.id === CARRIED_CHEST_SLOT_ID) {
+    if (delta < 0) ui.workbenchSlots[slotIdx] = null;
+    audio.playPlant();
+    return;
+  }
   if (delta > 0) {
     const owned = state.inventory[s.id] || 0;
     if (getPlacedQty(ui.workbenchSlots, s.id) >= owned) {
@@ -128,7 +154,7 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
 }
 
 // ============================================================================
-// 3. MESA DE CRAFTEO FÍSICA (Experimentación libre sin spoilers + Descubiertas)
+// 3. MESA DE CRAFTEO FÍSICA (2 Columnas Compactas en Horizontal + Mejora Baúl)
 // ============================================================================
 export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   initWorkbenchState(ui);
@@ -138,7 +164,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   const benchLv = placedBench ? (placedBench.level || 1) : crafting.getEffectiveWorkbenchLevel();
   const discoveredIds = Array.isArray(state.discoveredRecipes) ? state.discoveredRecipes : [];
 
-  titleEl.textContent = `Mesa de Crafteo (Nv.${benchLv})`;
+  titleEl.textContent = `Mesa de Crafteo Nv.${benchLv}`;
 
   const tabs = [
     { id: 'workbench', label: 'Combinar', iconKey: 'workbench' },
@@ -152,7 +178,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   for (const t of tabs) {
     const b = document.createElement('button');
     b.className = `tab-btn ${ui.craftTab === t.id ? 'active' : ''}`;
-    b.innerHTML = `${iconHTML(t.iconKey, 16)} <span>${t.label}</span>`;
+    b.innerHTML = `${iconHTML(t.iconKey, 14)} <span>${t.label}</span>`;
     b.onclick = () => {
       ui.craftTab = t.id;
       ui.renderModal();
@@ -170,151 +196,192 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     return;
   }
 
-  // ---- TAB 1: TABLERO DE COMBINACIÓN LIBRE (CERO SPOILERS) ----
-  const matches = crafting.matchWorkbenchAll(ui.workbenchSlots);
+  // ---- TAB 1: LAYOUT HORIZONTAL COMPACTO 2 COLUMNAS ----
+  const regularSlots = ui.workbenchSlots.filter((s) => s && s.id !== CARRIED_CHEST_SLOT_ID);
+  const hasChestInSlot = ui.workbenchSlots.some((s) => s && s.id === CARRIED_CHEST_SLOT_ID);
+  const woodSlot = ui.workbenchSlots.find((s) => s && WOOD_IDS.has(s.id));
+  const preferredWoodId = woodSlot ? woodSlot.id : null;
+
+  const matches = hasChestInSlot ? [] : crafting.matchWorkbenchAll(regularSlots);
   if (!ui.selectedMatchRecipeId || !matches.some((m) => m.recipe.id === ui.selectedMatchRecipeId)) {
     ui.selectedMatchRecipeId = matches[0]?.recipe?.id || null;
   }
   const activeMatch = matches.find((m) => m.recipe.id === ui.selectedMatchRecipeId) || null;
   const activeRecipe = activeMatch ? activeMatch.recipe : null;
-  const craftCheck = activeRecipe ? crafting.canCraft(activeRecipe.id) : { ok: false, reason: 'Experimenta combinando materiales' };
-  const { craftBonusPct } = getPlayerStats();
+  const craftCheck = activeRecipe ? crafting.canCraft(activeRecipe.id) : { ok: false, reason: 'Sin receta' };
+  const chestUpgradeCheck = state.carriedChest ? crafting.canUpgradeCarriedChest(preferredWoodId) : null;
 
   const split = document.createElement('div');
-  split.className = 'workbench-split';
+  split.className = 'craft-two-col';
 
-  // ---- COLUMNA IZQUIERDA: RANURAS DE EXPERIMENTACIÓN + MOCHILA ----
+  // ---- COLUMNA IZQUIERDA: TABLERO DE COMBINACIÓN + RESULTADO / MEJORA ----
   const leftCol = document.createElement('div');
-  leftCol.className = 'forge-table-panel';
+  leftCol.className = 'craft-col-left';
 
   const slotsHtml = ui.workbenchSlots
     .map((slot, idx) => {
       const plus = idx > 0 ? '<span class="bench-plus">+</span>' : '';
       if (!slot) {
-        return `${plus}<div class="rpg-slot empty-slot"><span style="font-size:10px;color:var(--text-muted)">Ranura ${idx + 1}</span></div>`;
+        return `${plus}<div class="craft-slot empty-slot"><span>${idx + 1}</span></div>`;
+      }
+      if (slot.id === CARRIED_CHEST_SLOT_ID && state.carriedChest) {
+        const clv = state.carriedChest.level || 1;
+        return `${plus}<div class="craft-slot-wrap">
+          <button type="button" class="craft-slot rarity-uncommon" data-bench-dec="${idx}" title="Baúl Nv.${clv}">
+            ${iconHTML('storage_chest', 28)}
+            <span class="slot-qty">Nv.${clv}</span>
+          </button>
+          <div class="craft-slot-step">
+            <button type="button" class="craft-step-btn" data-bench-dec="${idx}">×</button>
+          </div>
+        </div>`;
       }
       const item = GameData.itemMap[slot.id];
       const owned = state.inventory[slot.id] || 0;
       const lacks = owned < slot.qty;
-      return `${plus}<div style="display:flex;flex-direction:column;align-items:center;gap:3px">
-        <button class="rpg-slot rarity-${item?.rarity || 'common'}" data-bench-dec="${idx}" title="${item?.name || slot.id} (toca para restar 1)">
-          ${iconHTML(item?.iconKey || 'roble', 34)}
+      return `${plus}<div class="craft-slot-wrap">
+        <button type="button" class="craft-slot rarity-${item?.rarity || 'common'}" data-bench-dec="${idx}" title="${item?.name || slot.id}">
+          ${iconHTML(item?.iconKey || 'roble', 28)}
           <span class="slot-qty ${lacks ? 'missing-qty' : ''}">${lacks ? `${owned}/${slot.qty}` : `×${slot.qty}`}</span>
         </button>
-        <div style="display:flex;gap:3px">
-          <button class="btn btn-ghost btn-sm" style="padding:1px 6px;font-size:11px" data-bench-dec="${idx}">-</button>
-          <button class="btn btn-ghost btn-sm" style="padding:1px 6px;font-size:11px" data-bench-inc="${idx}">+</button>
+        <div class="craft-slot-step">
+          <button type="button" class="craft-step-btn" data-bench-dec="${idx}">-</button>
+          <button type="button" class="craft-step-btn" data-bench-inc="${idx}">+</button>
         </div>
       </div>`;
     })
     .join('');
+
+  // Bloque Resultado / Mejora (compacto, sin textos largos)
+  let resultHtml = '';
+  if (state.carriedChest && (hasChestInSlot || matches.length === 0)) {
+    const ch = chestUpgradeCheck;
+    const canUp = Boolean(ch && ch.ok);
+    resultHtml = `
+      <div class="craft-result-panel">
+        <div class="craft-panel-head">
+          <span>Mejora de Baúl</span>
+          <span class="tag tag-gold">+6 ranuras</span>
+        </div>
+        <div class="craft-chest-upgrade-row">
+          <div class="craft-slot rarity-uncommon" style="pointer-events:none">
+            ${iconHTML('storage_chest', 28)}
+            <span class="slot-qty">Nv.${ch.nextLevel}</span>
+          </div>
+          <div class="craft-upgrade-meta">
+            <div class="craft-upgrade-title">Baúl Nv.${ch.curLevel} → Nv.${ch.nextLevel}</div>
+            <div class="craft-upgrade-sub">${ch.curCapacity} → ${ch.nextCapacity} ranuras · Madera ${ch.woodHave}/${ch.woodNeeded}</div>
+          </div>
+          <div class="craft-upgrade-btns">
+            <button type="button" class="btn btn-gold btn-sm" id="btn-chest-upgrade" ${canUp ? '' : 'disabled'}>Mejorar</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-chest-place">Colocar</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (matches.length > 0) {
+    const optionsHtml = matches
+      .map((m) => {
+        const r = m.recipe;
+        const sel = activeRecipe && activeRecipe.id === r.id;
+        const check = crafting.canCraft(r.id);
+        const effGold = crafting.getEffectiveGoldCost(r);
+        return `
+          <button type="button" class="craft-match-row ${sel ? 'active-recipe' : ''} ${check.ok && m.enoughQty ? 'craftable-row' : ''}" data-pick-match="${r.id}">
+            <span class="craft-match-ico">${iconHTML(r.iconKey, 22)}</span>
+            <span class="craft-match-name">${r.name}</span>
+            ${effGold > 0 ? `<span class="craft-match-gold">${effGold}g</span>` : ''}
+            ${m.alreadyOwned ? '<span class="tag tag-up">OK</span>' : !m.enoughQty ? '<span class="tag tag-down">Cant.</span>' : ''}
+          </button>
+        `;
+      })
+      .join('');
+    const canCreateNow = activeRecipe && activeMatch.enoughQty && !activeMatch.alreadyOwned && craftCheck.ok;
+    resultHtml = `
+      <div class="craft-result-panel">
+        <div class="craft-panel-head">
+          <span>Resultado (${matches.length})</span>
+          <button type="button" class="btn btn-gold btn-sm" id="btn-forge-execute" ${canCreateNow ? '' : 'disabled'}>Crear</button>
+        </div>
+        <div class="craft-matches-list">${optionsHtml}</div>
+      </div>
+    `;
+  } else {
+    resultHtml = `
+      <div class="craft-result-panel">
+        <div class="craft-panel-head">
+          <span>Resultado</span>
+          <span class="tq1-cap-txt">0</span>
+        </div>
+        <div class="craft-empty-result">—</div>
+      </div>
+    `;
+  }
+
+  leftCol.innerHTML = `
+    <div class="craft-panel-head">
+      <span>Tablero de Combinación</span>
+      <button type="button" class="tq1-mini-btn" id="btn-bench-clear">Limpiar</button>
+    </div>
+    <div class="craft-bench-row">${slotsHtml}</div>
+    ${resultHtml}
+  `;
+
+  // ---- COLUMNA DERECHA: GRILLA COMPACTA DE MOCHILA / MATERIALES ----
+  const rightCol = document.createElement('div');
+  rightCol.className = 'craft-col-right';
 
   const invEntries = Object.entries(state.inventory).filter(([id, q]) => {
     const it = GameData.itemMap[id];
     return q > 0 && it && it.category !== 'building';
   });
 
-  const bagSlotsHtml = invEntries.length === 0
-    ? '<div class="card-sub" style="grid-column:1/-1;padding:6px">Tu mochila no tiene materiales. Tala, pica o recolecta recursos.</div>'
-    : invEntries
-        .map(([id, qty]) => {
-          const item = GameData.itemMap[id];
-          const placed = getPlacedQty(ui.workbenchSlots, id);
-          return `
-            <button class="rpg-slot rarity-${item.rarity || 'common'} ${placed > 0 ? 'selected' : ''}" data-bag-item="${id}" title="${item.name} — Toca para colocar">
-              ${iconHTML(item.iconKey, 34)}
-              <span class="slot-qty">×${qty}</span>
-              ${placed > 0 ? `<span class="slot-badge-top" style="color:#7ee2aa">+${placed}</span>` : ''}
-            </button>
-          `;
-        })
-        .join('');
-
-  leftCol.innerHTML = `
-    <div class="section-heading">
-      <span>Tablero de Combinación ${craftBonusPct > 0 ? `(+${craftBonusPct}% XP)` : ''}</span>
-      <button class="btn btn-ghost btn-sm" id="btn-bench-clear">Limpiar</button>
-    </div>
-    <div class="forge-bench-row" style="justify-content:center">
-      <div class="bench-slots-group">${slotsHtml}</div>
-    </div>
-    <div class="section-heading">
-      <span>Tu Mochila · Toca materiales para combinar</span>
-      <span style="font-size:10px;color:var(--text-muted)">${invEntries.length} tipos</span>
-    </div>
-    <div class="slot-grid">${bagSlotsHtml}</div>
-  `;
-
-  // ---- COLUMNA DERECHA: OPCIONES RESULTANTES DE LA COMBINACIÓN (MÚLTIPLES OPCIONES) ----
-  const rightCol = document.createElement('div');
-  rightCol.className = 'recipe-book-panel';
-
-  if (matches.length === 0) {
-    const hasAnyPlaced = ui.workbenchSlots.some(Boolean);
-    rightCol.innerHTML = `
-      <div class="section-heading"><span>Resultados Posibles</span><span>0</span></div>
-      <div class="card" style="flex-direction:column;align-items:flex-start;gap:6px">
-        <div class="card-title">${hasAnyPlaced ? 'Combinación sin resultado conocido' : 'Coloca materiales para experimentar'}</div>
-        <div class="card-sub">
-          ${hasAnyPlaced
-            ? 'Prueba ajustar las cantidades o cambiar los materiales en las ranuras. Algunas combinaciones ofrecen varias creaciones a elegir.'
-            : 'Toca materiales de tu mochila (por ejemplo, madera + piedra o madera + lingotes de hierro) para descubrir qué puedes fabricar.'}
-        </div>
-      </div>
-    `;
-  } else {
-    const optionsHtml = matches.map((m) => {
-      const r = m.recipe;
-      const sel = activeRecipe && activeRecipe.id === r.id;
-      const check = crafting.canCraft(r.id);
-      const effGold = crafting.getEffectiveGoldCost(r);
-      return `
-        <button class="recipe-row ${sel ? 'active-recipe' : ''} ${check.ok && m.enoughQty ? 'craftable-row' : ''}" data-pick-match="${r.id}">
-          <div class="rpg-slot rarity-${r.rarity || 'common'}" style="width:44px;height:44px;pointer-events:none">
-            ${iconHTML(r.iconKey, 30)}
-          </div>
-          <div style="flex:1;min-width:0;text-align:left">
-            <div class="card-title" style="font-size:12.5px">
-              ${r.name}
-              ${m.alreadyOwned ? '<span class="tag tag-up">Poseído</span>' : !m.enoughQty ? '<span class="tag tag-down">Falta cant.</span>' : check.ok ? '<span class="tag tag-gold">Elegible</span>' : ''}
-            </div>
-            <div class="card-sub">${r.desc}</div>
-            ${effGold > 0 ? `<div class="card-sub">Oro: <strong>${effGold}</strong></div>` : ''}
-          </div>
-        </button>
-      `;
-    }).join('');
-
-    const canCreateNow = activeRecipe && activeMatch.enoughQty && !activeMatch.alreadyOwned && craftCheck.ok;
-    rightCol.innerHTML = `
-      <div class="section-heading">
-        <span>Opciones Elegibles (${matches.length})</span>
-        <span class="tag tag-gold">Elige 1</span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:6px">${optionsHtml}</div>
-      <div class="bench-result-box" style="margin-top:8px">
-        <div style="flex:1;min-width:140px">
-          <div class="card-title">${activeRecipe?.name || ''}</div>
-          <div class="card-sub">${activeMatch?.alreadyOwned ? 'Ya posees este nivel.' : !activeMatch?.enoughQty ? 'Aumenta la cantidad en las ranuras.' : craftCheck.ok ? 'Listo para fabricar.' : craftCheck.reason}</div>
-        </div>
-        <button class="btn btn-gold" id="btn-forge-execute" ${canCreateNow ? '' : 'disabled'}>Crear</button>
-      </div>
-    `;
+  const bagTiles = [];
+  if (state.carriedChest) {
+    const clv = state.carriedChest.level || 1;
+    bagTiles.push(`
+      <button type="button" class="craft-bag-tile rarity-uncommon ${hasChestInSlot ? 'selected' : ''}" data-bag-item="${CARRIED_CHEST_SLOT_ID}" title="Baúl Nv.${clv} (En mano)">
+        ${iconHTML('storage_chest', 26)}
+        <span class="slot-qty">Nv.${clv}</span>
+      </button>
+    `);
   }
+
+  for (const [id, qty] of invEntries) {
+    const item = GameData.itemMap[id];
+    const placed = getPlacedQty(ui.workbenchSlots, id);
+    bagTiles.push(`
+      <button type="button" class="craft-bag-tile rarity-${item.rarity || 'common'} ${placed > 0 ? 'selected' : ''}" data-bag-item="${id}" title="${item.name}">
+        ${iconHTML(item.iconKey, 26)}
+        <span class="slot-qty">×${qty}</span>
+        ${placed > 0 ? `<span class="slot-badge-top" style="color:#7ee2aa">+${placed}</span>` : ''}
+      </button>
+    `);
+  }
+
+  rightCol.innerHTML = `
+    <div class="craft-panel-head">
+      <span>Tu Mochila / Materiales</span>
+      <span class="tq1-cap-txt">${invEntries.length}</span>
+    </div>
+    <div class="craft-bag-grid">
+      ${bagTiles.length ? bagTiles.join('') : '<div class="tq1-empty-msg">Sin materiales</div>'}
+    </div>
+  `;
 
   split.appendChild(leftCol);
   split.appendChild(rightCol);
   bodyEl.appendChild(split);
 
   // Wire events
-  leftCol.querySelector('#btn-bench-clear').onclick = () => {
+  leftCol.querySelector('#btn-bench-clear')?.addEventListener('click', () => {
     ui.workbenchSlots = [null, null, null];
     ui.selectedMatchRecipeId = null;
     audio.playPlant();
     ui.renderModal();
-  };
+  });
 
-  leftCol.querySelectorAll('[data-bag-item]').forEach((btn) => {
+  rightCol.querySelectorAll('[data-bag-item]').forEach((btn) => {
     btn.onclick = () => {
       addItemToBench(ui, btn.dataset.bagItem);
       ui.renderModal();
@@ -335,7 +402,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  rightCol.querySelectorAll('[data-pick-match]').forEach((btn) => {
+  leftCol.querySelectorAll('[data-pick-match]').forEach((btn) => {
     btn.onclick = () => {
       ui.selectedMatchRecipeId = btn.dataset.pickMatch;
       audio.playPlant();
@@ -343,15 +410,36 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  const execBtn = rightCol.querySelector('#btn-forge-execute');
+  leftCol.querySelector('#btn-chest-upgrade')?.addEventListener('click', () => {
+    const res = crafting.upgradeCarriedChest(preferredWoodId);
+    if (res.ok) {
+      ui.toast(res.message);
+      ui.workbenchSlots = ui.workbenchSlots.map((s) => {
+        if (!s || s.id === CARRIED_CHEST_SLOT_ID) return s;
+        const left = state.inventory[s.id] || 0;
+        if (left <= 0) return null;
+        return { id: s.id, qty: Math.min(s.qty, left) };
+      });
+      ui.refreshHUD();
+      ui.renderModal();
+    } else {
+      ui.toast(res.reason || 'No se pudo mejorar el baúl');
+    }
+  });
+
+  leftCol.querySelector('#btn-chest-place')?.addEventListener('click', () => {
+    ui.closeModal();
+    building.startPlacementFromCarriedChest(ui.world);
+  });
+
+  const execBtn = leftCol.querySelector('#btn-forge-execute');
   if (execBtn && activeRecipe) {
     execBtn.onclick = () => {
       const res = crafting.craft(activeRecipe.id);
       if (res.ok) {
-        ui.toast(res.newlyDiscovered ? `¡Nueva receta descubierta! ${res.message}` : res.message);
-        // Ajustar ranuras al stock restante
+        ui.toast(res.newlyDiscovered ? `¡Nueva receta! ${res.message}` : res.message);
         ui.workbenchSlots = ui.workbenchSlots.map((s) => {
-          if (!s) return null;
+          if (!s || s.id === CARRIED_CHEST_SLOT_ID) return s;
           const left = state.inventory[s.id] || 0;
           if (left <= 0) return null;
           return { id: s.id, qty: Math.min(s.qty, left) };

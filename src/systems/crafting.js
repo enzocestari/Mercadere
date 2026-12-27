@@ -249,6 +249,97 @@ export class CraftingSystem {
     return { ok: true, message, xpGain, recipe: r, masterwork, newlyDiscovered };
   }
 
+  // ---------------- MEJORA DE BAÚL EN MESA DE TRABAJO (BAÚL EN MANO + 4 MADERA) ----------------
+  getWoodStock(preferredWoodId = null) {
+    const woodIds = ['roble', 'pino', 'caoba', 'ebano'];
+    if (preferredWoodId && woodIds.includes(preferredWoodId)) {
+      return state.inventory[preferredWoodId] || 0;
+    }
+    return woodIds.reduce((sum, id) => sum + (state.inventory[id] || 0), 0);
+  }
+
+  canUpgradeCarriedChest(preferredWoodId = null) {
+    const chest = state.carriedChest;
+    if (!chest) {
+      return { ok: false, reason: 'Lleva un baúl en la mano', woodHave: 0, woodNeeded: 4 };
+    }
+    const curLevel = Math.max(1, Number(chest.level) || 1);
+    const nextLevel = curLevel + 1;
+    const curCapacity = 18 + (curLevel - 1) * 6;
+    const nextCapacity = 18 + (nextLevel - 1) * 6;
+    const woodNeeded = 4;
+    const woodHave = this.getWoodStock(preferredWoodId);
+    if (woodHave < woodNeeded) {
+      return {
+        ok: false,
+        reason: `Falta madera (${woodHave}/${woodNeeded})`,
+        curLevel,
+        nextLevel,
+        curCapacity,
+        nextCapacity,
+        woodHave,
+        woodNeeded
+      };
+    }
+    return {
+      ok: true,
+      curLevel,
+      nextLevel,
+      curCapacity,
+      nextCapacity,
+      woodHave,
+      woodNeeded
+    };
+  }
+
+  upgradeCarriedChest(preferredWoodId = null) {
+    const check = this.canUpgradeCarriedChest(preferredWoodId);
+    if (!check.ok) {
+      audio.playError();
+      return { ok: false, reason: check.reason };
+    }
+
+    const woodOrder = ['roble', 'pino', 'caoba', 'ebano'];
+    const ordered =
+      preferredWoodId && woodOrder.includes(preferredWoodId)
+        ? [preferredWoodId, ...woodOrder.filter((id) => id !== preferredWoodId)]
+        : woodOrder;
+
+    let rem = check.woodNeeded;
+    for (const wId of ordered) {
+      if (rem <= 0) break;
+      const have = state.inventory[wId] || 0;
+      if (have <= 0) continue;
+      const take = Math.min(rem, have);
+      removeItem(wId, take);
+      rem -= take;
+    }
+
+    const chest = state.carriedChest;
+    chest.level = check.nextLevel;
+    if (Array.isArray(chest.slots)) {
+      while (chest.slots.length < check.nextCapacity) {
+        chest.slots.push(null);
+      }
+    }
+
+    const leveled = addXP(24 * check.nextLevel);
+    audio.playUpgrade();
+    saveGame();
+    bus.emit('state_changed');
+    if (leveled) bus.emit('level_up', { level: state.level });
+
+    return {
+      ok: true,
+      oldLevel: check.curLevel,
+      newLevel: check.nextLevel,
+      oldCapacity: check.curCapacity,
+      newCapacity: check.nextCapacity,
+      chest,
+      message: `Baúl Nv.${check.curLevel} → Baúl Nv.${check.nextLevel} (+6 ranuras)`
+    };
+  }
+
   // Herrero del Safety: mejora progresiva por aleaciones (Ranura Objeto + Ranura Aleación)
   forgeBlacksmithUpgrade(targetKind, targetId, materialId) {
     let curLv = 1;

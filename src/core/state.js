@@ -85,6 +85,11 @@ function ensureStarterBaseStations(targetState) {
   if (!targetState.chestGear || typeof targetState.chestGear !== 'object') {
     targetState.chestGear = {};
   }
+  if (!targetState.chestSlots || typeof targetState.chestSlots !== 'object') {
+    targetState.chestSlots = {};
+  }
+
+  const carriedUid = targetState.carriedChest?.uid || null;
 
   // Base del jugador en Isla Refugio: Mesa de Crafteo + Baúl físico 3D al lado
   if (!Array.isArray(targetState.constructions.isla_refugio)) {
@@ -94,7 +99,7 @@ function ensureStarterBaseStations(targetState) {
   if (!refList.some((c) => c.type === 'workbench')) {
     refList.push(makeStarterStation('base_refugio_workbench', 'workbench', 744, 720));
   }
-  if (!refList.some((c) => c.type === 'storage_chest')) {
+  if (!refList.some((c) => c.type === 'storage_chest') && carriedUid !== 'base_refugio_chest' && !targetState.starterStationsSeeded) {
     refList.push(makeStarterStation('base_refugio_chest', 'storage_chest', 840, 720));
   }
 
@@ -106,9 +111,10 @@ function ensureStarterBaseStations(targetState) {
   if (!agoraList.some((c) => c.type === 'workbench')) {
     agoraList.push(makeStarterStation('agora_workbench', 'workbench', 912, 648));
   }
-  if (!agoraList.some((c) => c.type === 'storage_chest')) {
+  if (!agoraList.some((c) => c.type === 'storage_chest') && carriedUid !== 'agora_chest' && !targetState.starterStationsSeeded) {
     agoraList.push(makeStarterStation('agora_chest', 'storage_chest', 1008, 648));
   }
+  targetState.starterStationsSeeded = true;
 
   // Colocar el set de armadura Guardia de la Llanura (7 piezas) en el baúl físico de madera
   if (!targetState.starterArmorSeeded) {
@@ -209,6 +215,9 @@ export function createInitialState() {
     constructions: {},
     chests: {},
     chestGear: {},
+    chestSlots: {},
+    carriedChest: null,
+    starterStationsSeeded: false,
     starterArmorSeeded: false,
     furnaces: {},
     questsClaimed: [],
@@ -240,6 +249,29 @@ function hydrateState(parsed) {
       if (Array.isArray(arr)) parsedChestGear[uid] = arr.map((e) => ({ ...e }));
     }
   }
+  const parsedChestSlots = {};
+  if (parsed.chestSlots && typeof parsed.chestSlots === 'object') {
+    for (const [uid, arr] of Object.entries(parsed.chestSlots)) {
+      if (Array.isArray(arr)) {
+        parsedChestSlots[uid] = arr.map((slot) => (slot ? { ...slot } : null));
+      }
+    }
+  }
+  const parsedCarried =
+    parsed.carriedChest && typeof parsed.carriedChest === 'object'
+      ? {
+          uid: parsed.carriedChest.uid || `chest_${Date.now().toString(36)}`,
+          level: Math.max(1, Number(parsed.carriedChest.level) || 1),
+          items: { ...(parsed.carriedChest.items || {}) },
+          gear: Array.isArray(parsed.carriedChest.gear)
+            ? parsed.carriedChest.gear.map((g) => ({ ...g }))
+            : [],
+          slots: Array.isArray(parsed.carriedChest.slots)
+            ? parsed.carriedChest.slots.map((s) => (s ? { ...s } : null))
+            : null
+        }
+      : null;
+
   const merged = {
     ...base,
     ...parsed,
@@ -282,6 +314,9 @@ function hydrateState(parsed) {
     constructions: { ...(parsed.constructions || {}) },
     chests: { ...(parsed.chests || {}) },
     chestGear: parsedChestGear,
+    chestSlots: parsedChestSlots,
+    carriedChest: parsedCarried,
+    starterStationsSeeded: Boolean(parsed.starterStationsSeeded),
     starterArmorSeeded: Boolean(parsed.starterArmorSeeded),
     furnaces: { ...(parsed.furnaces || {}) },
     questsClaimed: Array.isArray(parsed.questsClaimed) ? parsed.questsClaimed : [],
@@ -307,6 +342,14 @@ function hydrateState(parsed) {
   if (!GameData.weapons[merged.equipment.weapon]) merged.equipment.weapon = 'none';
   if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
     merged.equipment.activeHand = 'none';
+  }
+  const activeHand = merged.equipment.activeHand || 'none';
+  const hasActiveTool =
+    activeHand !== 'none' &&
+    activeHand !== 'weapon' &&
+    (merged.tools?.[activeHand] || 0) > 0;
+  if (merged.equipment.weapon !== 'none' && !hasActiveTool) {
+    merged.equipment.activeHand = 'weapon';
   }
   if (!GameData.armors[merged.equipment.armor] || merged.equipment.armor === 'tunica_viajero') {
     merged.equipment.armor = 'none';

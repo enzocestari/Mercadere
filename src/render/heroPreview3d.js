@@ -149,9 +149,13 @@ class HeroPreview3D {
     this.equipDirty = true;
     if (!this.heroRig) return;
     const stats = getPlayerStats();
+    const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
+    const previewState = hasWeapon
+      ? { ...state, equipment: { ...state.equipment, activeHand: 'weapon' } }
+      : state;
     syncHeroVisualEquipment(
       this.heroRig,
-      state,
+      previewState,
       stats,
       createHeldItemMesh3D,
       false,

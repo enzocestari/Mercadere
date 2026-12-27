@@ -123,7 +123,7 @@ export const BUILDINGS_DATA = [
   {
     id: 'storage_chest',
     name: 'Baúl de Almacenamiento',
-    levelNames: ['Baúl de Madera', 'Cofre de Hierro'],
+    levelNames: ['Baúl Nv.1', 'Baúl Nv.2', 'Baúl Nv.3', 'Baúl Nv.4', 'Baúl Nv.5'],
     iconKey: 'storage_chest',
     icon: '📦',
     category: 'station',
@@ -133,9 +133,9 @@ export const BUILDINGS_DATA = [
     accentColor: '#e8c170',
     goldCost: 25,
     materials: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 1 }],
-    maxLevel: 2,
+    maxLevel: 10,
     interactAction: 'chest',
-    desc: 'Inventario privado persistente (Nv.1: 18 casillas → Nv.2: 30 casillas) sin ocupar tu bodega de viaje.'
+    desc: 'Almacenamiento persistente (+6 ranuras por nivel al mejorar en la Mesa de Crafteo).'
   },
   {
     id: 'stone_cottage',

@@ -287,6 +287,8 @@ export class UIController {
       sheetEl.classList.toggle('tq1-sheet', this.currentModal === 'character');
       sheetEl.classList.toggle('tq1-buildings-sheet', this.currentModal === 'buildings');
       sheetEl.classList.toggle('tq1-market-sheet', this.currentModal === 'market');
+      sheetEl.classList.toggle('tq1-chest-sheet', this.currentModal === 'chest');
+      sheetEl.classList.toggle('tq1-craft-sheet', this.currentModal === 'craft');
     }
 
     const renderKey = `${this.currentModal}:${this.getActiveSubTabKey()}`;
@@ -300,7 +302,12 @@ export class UIController {
     const hdrIconKey = MODAL_HEADER_ICONS[this.currentModal] || 'gold_coin';
     if (titleIconEl) titleIconEl.innerHTML = iconHTML(hdrIconKey, 18);
     if (goldBadgeEl) {
-      if (this.currentModal === 'character' || this.currentModal === 'market' || this.currentModal === 'buildings') {
+      if (
+        this.currentModal === 'character' ||
+        this.currentModal === 'market' ||
+        this.currentModal === 'buildings' ||
+        this.currentModal === 'chest'
+      ) {
         goldBadgeEl.classList.add('hidden');
       } else {
         goldBadgeEl.classList.remove('hidden');

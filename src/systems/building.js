@@ -21,6 +21,7 @@ export class BuildingSystem {
   constructor() {
     this.activeType = null;
     this.activeKitItemId = null;
+    this.activeCarriedChest = null;
     this.ghost = { x: 0, y: 0, valid: false, reason: '' };
   }
 
@@ -111,6 +112,35 @@ export class BuildingSystem {
     return true;
   }
 
+  // Coloca un baúl llevado en la mano (con su nivel y contenido intactos)
+  startPlacementFromCarriedChest(world) {
+    if (!state.carriedChest) {
+      audio.playError();
+      bus.emit('toast', 'No llevas ningún baúl en la mano.');
+      return false;
+    }
+    const def = GameData.buildingMap.storage_chest;
+    if (!def) return false;
+    const rule = this.canBuildHere(def.id, world.island?.id);
+    if (!rule.ok) {
+      audio.playError();
+      bus.emit('toast', rule.reason);
+      return false;
+    }
+
+    this.activeType = def.id;
+    this.activeKitItemId = null;
+    this.activeCarriedChest = state.carriedChest;
+    const startX = world.player.x + Math.cos(world.player.angle) * 86;
+    const startY = world.player.y + Math.sin(world.player.angle) * 86;
+    this.updateGhost(world, startX, startY);
+    bus.emit('build_mode_changed', {
+      active: true,
+      def: { ...def, name: `Baúl Nv.${state.carriedChest.level || 1}` }
+    });
+    return true;
+  }
+
   startBuildMode(buildingId, world) {
     const def = GameData.buildingMap[buildingId];
     if (!def) return false;
@@ -127,6 +157,7 @@ export class BuildingSystem {
     }
     this.activeType = buildingId;
     this.activeKitItemId = null;
+    this.activeCarriedChest = null;
     const startX = world.player.x + Math.cos(world.player.angle) * 86;
     const startY = world.player.y + Math.sin(world.player.angle) * 86;
     this.updateGhost(world, startX, startY);
@@ -138,6 +169,7 @@ export class BuildingSystem {
     if (!this.activeType) return;
     this.activeType = null;
     this.activeKitItemId = null;
+    this.activeCarriedChest = null;
     bus.emit('build_mode_changed', { active: false, def: null });
   }
 
@@ -241,8 +273,12 @@ export class BuildingSystem {
       return false;
     }
 
-    const usingKit = Boolean(this.activeKitItemId);
-    if (usingKit) {
+    const usingCarried = Boolean(this.activeCarriedChest && state.carriedChest);
+    const usingKit = !usingCarried && Boolean(this.activeKitItemId);
+
+    if (usingCarried) {
+      // Valid: placing chest carried in hand
+    } else if (usingKit) {
       if ((state.inventory[this.activeKitItemId] || 0) <= 0) {
         audio.playError();
         bus.emit('toast', 'Ya no tienes este edificio en tu inventario.');
@@ -263,7 +299,16 @@ export class BuildingSystem {
       return false;
     }
 
-    if (usingKit) {
+    let uid = `b_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
+    let level = 1;
+
+    if (usingCarried) {
+      const carried = state.carriedChest;
+      uid = carried.uid || uid;
+      level = Math.max(1, Number(carried.level) || 1);
+      refuge.restoreChestSnapshot(carried);
+      state.carriedChest = null;
+    } else if (usingKit) {
       removeItem(this.activeKitItemId, 1);
     } else {
       state.gold -= def.goldCost || 0;
@@ -271,27 +316,34 @@ export class BuildingSystem {
     }
 
     const list = getIslandConstructions(world.island.id);
-    const uid = `b_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
     const entry = {
       uid,
       type: def.id,
       x: this.ghost.x,
       y: this.ghost.y,
-      level: 1,
+      level,
       storedLoot: {},
       upgradeProgress: { gold: 0, mats: {} },
       attackTimer: 0
     };
     list.push(entry);
 
-    state.stats.buildingsBuilt = (state.stats.buildingsBuilt || 0) + 1;
-    const leveled = addXP(38);
+    let leveled = false;
+    if (!usingCarried) {
+      state.stats.buildingsBuilt = (state.stats.buildingsBuilt || 0) + 1;
+      leveled = addXP(38);
+    }
 
     audio.playBuild();
-    world.renderer.triggerShake(7);
-    world.spawnParticles(entry.x, entry.y, '#e5be75', 20, 'shard');
-    world.spawnParticles(entry.x, entry.y - 12, '#d9cbb3', 12, 'circle');
-    world.addFloatingText(entry.x, entry.y - 46, `¡Obra lista: ${def.name}!`, '#f5c85b');
+    world.renderer?.triggerShake?.(7);
+    world.spawnParticles?.(entry.x, entry.y, '#e5be75', 20, 'shard');
+    world.spawnParticles?.(entry.x, entry.y - 12, '#d9cbb3', 12, 'circle');
+    world.addFloatingText?.(
+      entry.x,
+      entry.y - 46,
+      usingCarried ? `Baúl Nv.${level} colocado` : `¡Obra lista: ${def.name}!`,
+      '#f5c85b'
+    );
 
     this.cancelBuildMode();
     saveGame();
@@ -394,6 +446,30 @@ export class BuildingSystem {
 
   upgradeConstruction(islandId, uid) {
     return this.completeDepositedUpgrade(islandId, uid);
+  }
+
+  /**
+   * Recoge un baúl físico del mapa para llevarlo en la mano, conservando intactos
+   * su nivel actual y todos los ítems/equipo guardados adentro.
+   */
+  pickupChestToHand(islandId, uid) {
+    if (state.carriedChest) {
+      audio.playError();
+      return { ok: false, reason: 'Ya llevas un baúl en la mano.' };
+    }
+    const list = getIslandConstructions(islandId);
+    const idx = list.findIndex((x) => x.uid === uid && x.type === 'storage_chest');
+    if (idx === -1) return { ok: false, reason: 'Baúl no encontrado' };
+
+    const target = list[idx];
+    const snapshot = refuge.snapshotChest(target.uid, target.level || 1);
+    list.splice(idx, 1);
+    state.carriedChest = snapshot;
+
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return { ok: true, chest: snapshot };
   }
 
   /**

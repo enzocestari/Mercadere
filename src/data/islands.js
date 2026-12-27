@@ -137,23 +137,16 @@ export const ISLANDS_DATA = [
     size: { w: 1600, h: 1180 },
     townCenter: { x: 800, y: 520 },
     spawn: { x: 800, y: 635 },
-    buildings: [
-      { type: 'market', x: 725, y: 390, w: 150, h: 92, label: 'Lonja de Hefesto', icon: '⚖️', roofColor: '#993d24' },
-      { type: 'craft', x: 935, y: 410, w: 140, h: 90, label: 'Gran Forja Volcánica', icon: '⚒️', roofColor: '#3d3430' },
-      { type: 'dock', x: 735, y: 920, w: 130, h: 88, label: 'Muelle Basalto', icon: '⛵', roofColor: '#694022' }
-    ],
+    buildings: [],
     ruins: [
       { x: 430, y: 365, kind: 'arch' },
       { x: 1185, y: 365, kind: 'colonnade' },
       { x: 1180, y: 785, kind: 'statue' }
     ],
     npcs: [
-      { name: 'Fundidor Brontes', x: 1002, y: 545, role: 'craft', cloak: '#b84b2c' },
-      { name: 'Tasador Krios', x: 800, y: 534, role: 'market', cloak: '#c49037' }
+      { name: 'Barquero de Viaje', x: 740, y: 690, role: 'map', cloak: '#1d6f8a' }
     ],
-    farmPlots: [
-      { x: 615, y: 655 }, { x: 671, y: 655 }, { x: 727, y: 655 }
-    ],
+    farmPlots: [],
     resources: {
       trees: [{ item: 'pino', count: 6 }],
       rocks: [
@@ -208,24 +201,16 @@ export const ISLANDS_DATA = [
     size: { w: 1600, h: 1180 },
     townCenter: { x: 800, y: 520 },
     spawn: { x: 800, y: 635 },
-    buildings: [
-      { type: 'market', x: 725, y: 390, w: 150, h: 92, label: 'Mercado de Coral', icon: '⚖️', roofColor: '#1f7a96' },
-      { type: 'guild', x: 540, y: 420, w: 128, h: 86, label: 'Cofradía Naval', icon: '📜', roofColor: '#23786c' },
-      { type: 'dock', x: 735, y: 920, w: 130, h: 88, label: 'Muelle Turquesa', icon: '⛵', roofColor: '#875126' }
-    ],
+    buildings: [],
     ruins: [
       { x: 430, y: 365, kind: 'pillar_broken' },
       { x: 1185, y: 360, kind: 'statue' },
       { x: 435, y: 785, kind: 'colonnade' }
     ],
     npcs: [
-      { name: 'Navegante Calisto', x: 800, y: 534, role: 'market', cloak: '#2287a3' },
-      { name: 'Capitana Iris', x: 604, y: 546, role: 'quests', cloak: '#2c8577' }
+      { name: 'Barquero de Viaje', x: 740, y: 690, role: 'map', cloak: '#1d6f8a' }
     ],
-    farmPlots: [
-      { x: 920, y: 645 }, { x: 976, y: 645 }, { x: 1032, y: 645 },
-      { x: 920, y: 701 }, { x: 976, y: 701 }, { x: 1032, y: 701 }
-    ],
+    farmPlots: [],
     resources: {
       trees: [
         { item: 'caoba', count: 9 },
@@ -280,12 +265,7 @@ export const ISLANDS_DATA = [
     size: { w: 1600, h: 1180 },
     townCenter: { x: 800, y: 520 },
     spawn: { x: 800, y: 635 },
-    buildings: [
-      { type: 'market', x: 715, y: 375, w: 170, h: 98, label: 'Bolsa Imperial', icon: '🏛️', roofColor: '#b88628' },
-      { type: 'craft', x: 945, y: 410, w: 136, h: 88, label: 'Astillero Real', icon: '⚒️', roofColor: '#284a70' },
-      { type: 'guild', x: 520, y: 410, w: 134, h: 88, label: 'Senado del Egeo', icon: '👑', roofColor: '#7d2f3a' },
-      { type: 'dock', x: 735, y: 920, w: 135, h: 90, label: 'Gran Puerto Real', icon: '⛵', roofColor: '#75461e' }
-    ],
+    buildings: [],
     ruins: [
       { x: 430, y: 365, kind: 'colonnade' },
       { x: 1185, y: 365, kind: 'colonnade' },
@@ -293,13 +273,9 @@ export const ISLANDS_DATA = [
       { x: 1180, y: 785, kind: 'statue' }
     ],
     npcs: [
-      { name: 'Arconte Solón', x: 800, y: 534, role: 'market', cloak: '#d49a2a' },
-      { name: 'Maestro Dédalo', x: 1012, y: 546, role: 'craft', cloak: '#2c5882' },
-      { name: 'Senadora Atenea', x: 588, y: 546, role: 'quests', cloak: '#8f2c3c' }
+      { name: 'Barquero de Viaje', x: 740, y: 690, role: 'map', cloak: '#1d6f8a' }
     ],
-    farmPlots: [
-      { x: 590, y: 650 }, { x: 646, y: 650 }, { x: 702, y: 650 }
-    ],
+    farmPlots: [],
     resources: {
       trees: [
         { item: 'roble', count: 5 },
