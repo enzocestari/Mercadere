@@ -137,6 +137,22 @@ export function getEntryMeta(GameData, entry) {
       sellPrice: 0
     };
   }
+  if (entry.kind === 'carried_chest') {
+    const lv = Math.max(1, Number(entry.level) || 1);
+    const slotsArr = Array.isArray(entry.carriedChest?.slots) ? entry.carriedChest.slots : [];
+    const storedCount = slotsArr.filter(Boolean).length;
+    const cap = 18 + (lv - 1) * 6;
+    return {
+      name: `Baúl Nv.${lv}`,
+      iconKey: 'storage_chest',
+      rarity: lv >= 4 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common',
+      desc: storedCount > 0
+        ? `Baúl Nv.${lv} con ${storedCount}/${cap} ranuras ocupadas (contenido preservado).`
+        : `Baúl Nv.${lv} listo para colocar (${cap} ranuras).`,
+      def: { category: 'building', buildingId: 'storage_chest' },
+      sellPrice: 0
+    };
+  }
   const gDef = getGearDef(GameData, entry.kind, entry.id);
   if (!gDef) return null;
   return {

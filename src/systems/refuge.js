@@ -421,13 +421,25 @@ class RefugeSystem {
     if (idx === -1) return { ok: false, reason: 'Objeto no encontrado' };
 
     const entry = grid[idx];
-    if (entry.kind === 'tool') {
-      audio.playError();
-      return { ok: false, reason: 'Las herramientas no se guardan en el baúl' };
-    }
-
     const slots = this.getChestSlots(uid, construction);
     const cap = this.getChestCapacity(construction);
+
+    const buildChestSlotFromEntry = (srcEntry, qtyOverride = null) => {
+      if (srcEntry.kind === 'item') {
+        return { kind: 'item', id: srcEntry.id, qty: qtyOverride ?? (srcEntry.qty || 1) };
+      }
+      if (srcEntry.kind === 'tool') {
+        return {
+          kind: 'tool',
+          id: srcEntry.id,
+          level: Math.max(1, Number(srcEntry.level || state.tools?.[srcEntry.id]) || 1),
+          qty: 1
+        };
+      }
+      return { kind: srcEntry.kind, id: srcEntry.id, qty: 1 };
+    };
+
+    let depositedToolId = null;
 
     if (targetSlotIdx !== null && targetSlotIdx !== undefined) {
       if (targetSlotIdx < 0 || targetSlotIdx >= cap) {
@@ -436,10 +448,8 @@ class RefugeSystem {
       }
       const dst = slots[targetSlotIdx];
       if (!dst) {
-        slots[targetSlotIdx] =
-          entry.kind === 'item'
-            ? { kind: 'item', id: entry.id, qty: entry.qty || 1 }
-            : { kind: entry.kind, id: entry.id, qty: 1 };
+        slots[targetSlotIdx] = buildChestSlotFromEntry(entry);
+        if (entry.kind === 'tool') depositedToolId = entry.id;
         grid.splice(idx, 1);
       } else if (entry.kind === 'item' && dst.kind === 'item' && dst.id === entry.id) {
         const maxStack = getMaxStack(GameData, 'item', entry.id);
@@ -491,8 +501,17 @@ class RefugeSystem {
           audio.playError();
           return { ok: false, reason: `Baúl lleno (${cap}/${cap})` };
         }
-        slots[freeIdx] = { kind: entry.kind, id: entry.id, qty: 1 };
+        slots[freeIdx] = buildChestSlotFromEntry(entry);
+        if (entry.kind === 'tool') depositedToolId = entry.id;
         grid.splice(idx, 1);
+      }
+    }
+
+    if (depositedToolId) {
+      if (state.tools) state.tools[depositedToolId] = 0;
+      if (state.equipment?.activeHand === depositedToolId) {
+        const hasWeapon = Boolean(state.equipment.weapon && state.equipment.weapon !== 'none');
+        state.equipment.activeHand = hasWeapon ? 'weapon' : 'none';
       }
     }
 
@@ -522,11 +541,12 @@ class RefugeSystem {
     const grid = state[properGridKey];
     if (!Array.isArray(grid)) return { ok: false, reason: 'Inventario inválido' };
     const [w, h] = getEntrySize(GameData, src.kind, src.id);
+    const toolLevel = src.kind === 'tool' ? Math.max(1, Number(src.level) || 1) : 0;
 
     if (targetX !== null && targetY !== null) {
       const chk = canPlaceAt(grid, targetX, targetY, w, h);
       if (chk.fits) {
-        grid.push({
+        const nextEntry = {
           uid: nextGridUid(),
           kind: src.kind,
           id: src.id,
@@ -535,7 +555,13 @@ class RefugeSystem {
           w,
           h,
           qty: src.kind === 'item' ? (src.qty || 1) : 1
-        });
+        };
+        if (src.kind === 'tool') nextEntry.level = toolLevel;
+        grid.push(nextEntry);
+        if (src.kind === 'tool') {
+          if (!state.tools) state.tools = {};
+          state.tools[src.id] = Math.max(state.tools[src.id] || 0, toolLevel);
+        }
         slots[slotIdx] = null;
       } else if (src.kind === 'item' && chk.inBounds && chk.overlappingUids.length === 1) {
         const other = grid.find((e) => e.uid === chk.overlappingUids[0]);
@@ -569,7 +595,7 @@ class RefugeSystem {
           audio.playError();
           return { ok: false, reason: 'Sin espacio en el inventario' };
         }
-        grid.push({
+        const nextEntry = {
           uid: nextGridUid(),
           kind: src.kind,
           id: src.id,
@@ -578,7 +604,13 @@ class RefugeSystem {
           w,
           h,
           qty: 1
-        });
+        };
+        if (src.kind === 'tool') nextEntry.level = toolLevel;
+        grid.push(nextEntry);
+        if (src.kind === 'tool') {
+          if (!state.tools) state.tools = {};
+          state.tools[src.id] = Math.max(state.tools[src.id] || 0, toolLevel);
+        }
         slots[slotIdx] = null;
       }
     }

@@ -34,6 +34,7 @@ import {
 } from '../systems/inventoryGrid.js';
 import { worldLoot } from '../systems/loot.js';
 import { crafting } from '../systems/crafting.js';
+import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { iconHTML } from './icons.js';
@@ -113,17 +114,19 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
 
   const slotLabel = slot && GEAR_SLOT_META[slot]
     ? `${GEAR_SLOT_META[slot].label}${w && h ? ` · ${w}×${h}` : ''}`
-    : entry?.kind === 'tool'
-      ? `Herramienta · Nv.${entry.level || 1}`
-      : itemDef?.category === 'consumable'
-        ? 'Consumible'
-        : itemDef?.category === 'forge_part'
-          ? 'Pieza de Forja'
-          : itemDef?.category === 'seed'
-            ? 'Semilla'
-            : itemDef?.category === 'building'
-              ? 'Edificio'
-              : 'Material';
+    : entry?.kind === 'carried_chest'
+      ? `Edificio · Nv.${entry.level || 1}`
+      : entry?.kind === 'tool'
+        ? `Herramienta · Nv.${entry.level || 1}`
+        : itemDef?.category === 'consumable'
+          ? 'Consumible'
+          : itemDef?.category === 'forge_part'
+            ? 'Pieza de Forja'
+            : itemDef?.category === 'seed'
+              ? 'Semilla'
+              : itemDef?.category === 'building'
+                ? 'Edificio'
+                : 'Material';
 
   const compareHtml = (source === 'grid' || source === 'shop' || source === 'buyback') && slot ? buildComparisonHTML(slot, itemDef) : '';
 
@@ -131,18 +134,22 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
   if (pin) {
     const btns = [];
     if (source === 'grid' && entry) {
-      if (GEAR_SLOT_META[entry.kind]) {
-        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip">Equipar</button>`);
-      } else if (entry.kind === 'tool') {
-        const isActive = state.equipment?.activeHand === entry.id;
-        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="tool">${isActive ? 'Guardar' : 'Usar'}</button>`);
-      } else if (itemDef?.category === 'consumable') {
-        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="use">Usar</button>`);
-      } else if (itemDef?.category === 'seed') {
-        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="seed">Sembrar</button>`);
-      }
-      if (entry.kind !== 'tool') {
-        btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
+      if (entry.kind === 'carried_chest' || itemDef?.category === 'building') {
+        btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="place_building">Colocar</button>`);
+      } else {
+        if (GEAR_SLOT_META[entry.kind]) {
+          btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip">Equipar</button>`);
+        } else if (entry.kind === 'tool') {
+          const isActive = state.equipment?.activeHand === entry.id;
+          btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="tool">${isActive ? 'Guardar' : 'Usar'}</button>`);
+        } else if (itemDef?.category === 'consumable') {
+          btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="use">Usar</button>`);
+        } else if (itemDef?.category === 'seed') {
+          btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="seed">Sembrar</button>`);
+        }
+        if (entry.kind !== 'tool') {
+          btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
+        }
       }
     } else if (source === 'equipped' && slot) {
       btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="unequip">Desequipar</button>`);
@@ -180,11 +187,20 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
         } else if (act === 'unequip' && slot) {
           handleUnequipSlot(ui, slot);
         } else if (act === 'tool' && entry) {
-          const nextHand = state.equipment?.activeHand === entry.id ? 'none' : entry.id;
+          const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
+          const nextHand = state.equipment?.activeHand === entry.id ? (hasWeapon ? 'weapon' : 'none') : entry.id;
           if (crafting.setActiveHand(nextHand)) {
             heroPreview3D.syncEquipment();
             ui.refreshHUD();
             ui.renderModal();
+          }
+        } else if (act === 'place_building' && entry) {
+          const started =
+            entry.kind === 'carried_chest'
+              ? building.startPlacementFromCarriedChest(ui.world)
+              : building.startPlacementFromInventory(entry.id, ui.world);
+          if (started) {
+            ui.closeModal();
           }
         } else if (act === 'use' && entry) {
           const res = useConsumable(entry.id);
@@ -371,12 +387,14 @@ export function renderTetrisGrid(container, ui, options = {}) {
     const isToolActive = entry.kind === 'tool' && state.equipment?.activeHand === entry.id;
     const plusLv = entry.kind === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', entry.id) - 1) : 0;
     const toolLv = entry.kind === 'tool' ? (entry.level || state.tools?.[entry.id] || 1) : 0;
+    const chestLv = entry.kind === 'carried_chest' ? Math.max(1, Number(entry.level) || 1) : 0;
 
     el.innerHTML = `
       <div class="tq1-item-art">${iconHTML(meta.iconKey, 48, 'tq1-art-img')}</div>
       ${entry.qty > 1 ? `<span class="tq1-item-qty">${entry.qty}</span>` : ''}
       ${plusLv > 0 ? `<span class="tq1-item-plus">+${plusLv}</span>` : ''}
       ${toolLv > 0 ? `<span class="tq1-item-plus">N${toolLv}</span>` : ''}
+      ${chestLv > 0 ? `<span class="tq1-item-plus">Nv.${chestLv}</span>` : ''}
       ${isSeedActive || isToolActive ? `<span class="tq1-item-tag">★</span>` : ''}
     `;
 
@@ -468,7 +486,8 @@ function quickActivateGridEntry(ui, entry, meta) {
   if (GEAR_SLOT_META[entry.kind]) {
     handleEquipFromGrid(ui, entry.uid);
   } else if (entry.kind === 'tool') {
-    const nextHand = state.equipment?.activeHand === entry.id ? 'none' : entry.id;
+    const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
+    const nextHand = state.equipment?.activeHand === entry.id ? (hasWeapon ? 'weapon' : 'none') : entry.id;
     if (crafting.setActiveHand(nextHand)) {
       heroPreview3D.syncEquipment();
       ui.refreshHUD();

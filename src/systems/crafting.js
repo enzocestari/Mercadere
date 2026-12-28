@@ -470,6 +470,9 @@ export class CraftingSystem {
     if (!allowed.includes(handKey)) return false;
     if (handKey === 'weapon' && (!state.equipment.weapon || state.equipment.weapon === 'none')) return false;
     if (handKey !== 'weapon' && handKey !== 'none' && (state.tools[handKey] || 0) <= 0) return false;
+    if (handKey === 'none' && state.equipment.weapon && state.equipment.weapon !== 'none') {
+      handKey = 'weapon';
+    }
     state.equipment.activeHand = handKey;
     audio.playCraft();
     saveGame();

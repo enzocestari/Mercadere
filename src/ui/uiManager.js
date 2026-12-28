@@ -128,11 +128,6 @@ export class UIController {
       if (!this.isBlockingOverlay()) this.quickDrinkPotion();
     });
 
-    document.getElementById('btn-build-confirm')?.addEventListener('click', () => {
-      building.confirmPlacement(this.world);
-      this.refreshHUD();
-    });
-
     document.getElementById('btn-build-cancel')?.addEventListener('click', () => {
       building.cancelBuildMode();
       this.refreshHUD();
@@ -156,7 +151,7 @@ export class UIController {
     bus.on('build_mode_changed', ({ active, def }) => {
       const bar = document.getElementById('build-mode-bar');
       if (active && def) {
-        document.getElementById('build-mode-name').textContent = `Construyendo: ${def.name}`;
+        document.getElementById('build-mode-name').textContent = def.name;
         bar.classList.remove('hidden');
       } else {
         bar.classList.add('hidden');
@@ -183,12 +178,22 @@ export class UIController {
   }
 
   toast(msg) {
+    const text = String(msg ?? '').trim();
+    if (!text) return;
     const box = document.getElementById('toast-container');
+    if (!box) return;
+    const existing = Array.from(box.children).find((node) => node.dataset.toastText === text);
+    if (existing) {
+      if (existing._toastTimer) clearTimeout(existing._toastTimer);
+      existing._toastTimer = setTimeout(() => existing.remove(), 3400);
+      return;
+    }
     const el = document.createElement('div');
     el.className = 'toast';
-    el.textContent = msg;
+    el.dataset.toastText = text;
+    el.textContent = text;
     box.appendChild(el);
-    setTimeout(() => el.remove(), 3400);
+    el._toastTimer = setTimeout(() => el.remove(), 3400);
   }
 
   refreshHUD() {

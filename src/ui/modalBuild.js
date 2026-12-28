@@ -122,8 +122,9 @@ export function renderBuildModal(ui, titleEl, tabsEl, bodyEl) {
   bodyEl.querySelectorAll('[data-place-direct]').forEach((btn) => {
     btn.onclick = () => {
       const id = btn.dataset.placeDirect;
-      ui.closeModal();
-      building.startBuildMode(id, ui.world);
+      if (building.startBuildMode(id, ui.world)) {
+        ui.closeModal();
+      }
     };
   });
 }

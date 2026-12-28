@@ -428,8 +428,9 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   });
 
   leftCol.querySelector('#btn-chest-place')?.addEventListener('click', () => {
-    ui.closeModal();
-    building.startPlacementFromCarriedChest(ui.world);
+    if (building.startPlacementFromCarriedChest(ui.world)) {
+      ui.closeModal();
+    }
   });
 
   const execBtn = leftCol.querySelector('#btn-forge-execute');

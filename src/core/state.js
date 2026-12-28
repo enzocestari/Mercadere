@@ -431,9 +431,16 @@ export function getPlayerStats() {
   const shield = GameData.shields[state.equipment.shield] || GameData.shields.none;
   const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
 
-  const hasWeaponEquipped = Boolean(
-    weapon && weapon.id !== 'none' && state.equipment.activeHand === 'weapon'
-  );
+  const hasWeaponInSlot = Boolean(weapon && weapon.id !== 'none');
+  const activeHand = state.equipment.activeHand || 'none';
+  const isHoldingTool =
+    activeHand !== 'none' &&
+    activeHand !== 'weapon' &&
+    (state.tools?.[activeHand] || 0) > 0;
+  if (hasWeaponInSlot && !isHoldingTool && state.equipment.activeHand !== 'weapon') {
+    state.equipment.activeHand = 'weapon';
+  }
+  const hasWeaponEquipped = hasWeaponInSlot && state.equipment.activeHand === 'weapon';
   const weaponUpgradeLv = weapon.id === 'none' ? 1 : getGearUpgradeLevel('weapon', weapon.id);
   const armorUpgradeLv = armor.id === 'none' ? 1 : getGearUpgradeLevel('armor', armor.id);
   const weaponRefinePlus = weapon.id === 'none' ? 0 : Math.max(0, weaponUpgradeLv - 1);
@@ -665,6 +672,9 @@ export function moveGridEntry(uid, x, y, gridKey = 'bagGrid') {
 export function equipGridEntry(uid, forcedSlot = null) {
   const res = equipFromGrid(state, GameData, uid, forcedSlot);
   if (res.ok) {
+    if (res.slot === 'weapon') {
+      state.equipment.activeHand = 'weapon';
+    }
     const stats = getPlayerStats();
     state.hp = Math.min(stats.maxHp, state.hp);
   }

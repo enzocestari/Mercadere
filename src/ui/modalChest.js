@@ -58,6 +58,18 @@ function getChestEntryMeta(slotData) {
       short: null
     };
   }
+  if (slotData.kind === 'tool') {
+    const tDef = GameData.tools?.[slotData.id];
+    if (!tDef) return null;
+    const lv = Math.max(1, Number(slotData.level) || 1);
+    const tierObj = tDef.tiers?.[lv - 1];
+    return {
+      name: tierObj?.title || tDef.name || slotData.id,
+      iconKey: tDef.iconKey || 'tool_pickaxe',
+      rarity: lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common',
+      short: `N${lv}`
+    };
+  }
   const meta = refuge.getGearSlotMeta(slotData.kind);
   const obj = meta?.dict?.[slotData.id];
   if (!obj) return null;
@@ -238,7 +250,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
 
   const canDropOnChestSlot = (payload, targetIdx) => {
     if (targetIdx === null || targetIdx < 0 || targetIdx >= cap) return false;
-    if (payload.kind === 'tool' || payload.source === 'equipped') return false;
+    if (payload.source === 'equipped') return false;
     if (payload.source === 'chest' && payload.slotIdx === targetIdx) return true;
     const dst = slots[targetIdx];
     if (!dst) return true;

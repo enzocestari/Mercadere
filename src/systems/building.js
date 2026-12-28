@@ -38,11 +38,11 @@ export class BuildingSystem {
   canBuildHere(buildingId, islandId = state.currentIslandId) {
     const def = GameData.buildingMap[buildingId];
     if (!def) return { ok: false, reason: 'Plano inválido' };
+    if (islandId !== 'isla_refugio') {
+      return { ok: false, reason: 'Solo puedes colocar edificios en tu Isla Privada' };
+    }
     if (def.unique && this.hasUniqueBuilt(buildingId)) {
       return { ok: false, reason: 'Edificio único ya construido (máx. 1)' };
-    }
-    if (def.refugeOnly && islandId !== 'isla_refugio') {
-      return { ok: false, reason: 'Solo se puede colocar en tu Isla Privada.' };
     }
     return { ok: true };
   }
@@ -269,6 +269,14 @@ export class BuildingSystem {
     if (!this.activeType) return false;
     const def = GameData.buildingMap[this.activeType];
     if (!def) {
+      this.cancelBuildMode();
+      return false;
+    }
+
+    const rule = this.canBuildHere(def.id, world.island?.id || state.currentIslandId);
+    if (!rule.ok) {
+      audio.playError();
+      bus.emit('toast', rule.reason);
       this.cancelBuildMode();
       return false;
     }
