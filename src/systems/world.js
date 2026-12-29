@@ -1066,7 +1066,7 @@ export class WorldSystem {
     if (hpRate > 0 && state.hp < stats.maxHp) {
       state.hp = Math.min(stats.maxHp, state.hp + hpRate * dt);
     }
-    if (enRate > 0 && state.energy < stats.maxEnergy) {
+    if (enRate > 0 && !this.gatherSession?.active && state.energy < stats.maxEnergy) {
       state.energy = Math.min(stats.maxEnergy, state.energy + enRate * dt);
     }
   }
@@ -1597,7 +1597,8 @@ export class WorldSystem {
       return true;
     }
 
-    if (state.energy < profile.energyCost) {
+    const minStartMana = auto ? 1 : Math.min(2, profile.energyCost);
+    if (state.energy < minStartMana) {
       this.noEnergy();
       return false;
     }
@@ -1609,10 +1610,25 @@ export class WorldSystem {
       state.equipment.activeHand = 'none';
     }
 
-    // Si ya estamos extrayendo el mismo nodo, activar auto-minar sin reiniciar progreso
+    const computeManaPerSec = (isAuto, bareHand, energyCost, duration) => {
+      if (isAuto) {
+        return bareHand
+          ? CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_HAND
+          : CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_TOOL;
+      }
+      return energyCost / Math.max(1, duration);
+    };
+
+    // Si ya estamos extrayendo el mismo nodo, activar auto-minar/auto-talar sin reiniciar progreso
     if (this.gatherSession?.active && this.gatherSession.node === node) {
       if (auto && !this.gatherSession.auto) {
         this.gatherSession.auto = true;
+        this.gatherSession.manaPerSec = computeManaPerSec(
+          true,
+          this.gatherSession.bareHand,
+          this.gatherSession.energyCost,
+          this.gatherSession.duration
+        );
         audio.playPlant();
         this.addFloatingText(
           this.player.x,
@@ -1637,6 +1653,7 @@ export class WorldSystem {
       elapsed: 0,
       duration: profile.duration,
       energyCost: profile.energyCost,
+      manaPerSec: computeManaPerSec(Boolean(auto), profile.bareHand, profile.energyCost, profile.duration),
       toolLevel: profile.toolLevel,
       bareHand: profile.bareHand,
       penalized: profile.penalized,
@@ -1670,6 +1687,9 @@ export class WorldSystem {
         return false;
       }
       this.gatherSession.auto = true;
+      this.gatherSession.manaPerSec = this.gatherSession.bareHand
+        ? CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_HAND
+        : CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_TOOL;
       audio.playPlant();
       this.addFloatingText(
         this.player.x,
@@ -1750,6 +1770,18 @@ export class WorldSystem {
       return;
     }
 
+    // Consumo continuo de maná (barra azul) mientras auto-tala / auto-mina / recolecta
+    const manaDrain = (s.manaPerSec || 0.7) * dt;
+    state.energy = Math.max(0, state.energy - manaDrain);
+    if (state.energy <= 0.05) {
+      state.energy = 0;
+      this.noEnergy();
+      emitBus('toast', s.isTree ? 'Sin maná · Auto-talar detenido.' : 'Sin maná · Auto-minar detenido.');
+      this.cancelGather('energy');
+      saveGame();
+      return;
+    }
+
     if (s.attackedAlertTimer > 0) {
       s.attackedAlertTimer = Math.max(0, s.attackedAlertTimer - dt);
     }
@@ -1812,12 +1844,6 @@ export class WorldSystem {
       return;
     }
 
-    if (state.energy < s.energyCost) {
-      this.noEnergy();
-      this.cancelGather('energy');
-      return;
-    }
-
     const added = addItem(node.item, 1);
     if (added <= 0) {
       audio.playError();
@@ -1827,7 +1853,6 @@ export class WorldSystem {
       return;
     }
 
-    state.energy = Math.max(0, state.energy - s.energyCost);
     node.charges = Math.max(0, (node.charges || 1) - 1);
     node.hp = node.charges;
     node.hitFlash = 0.25;
@@ -1863,7 +1888,7 @@ export class WorldSystem {
       this.addFloatingText(node.x, node.y - 60, s.isTree ? 'Árbol agotado' : 'Veta agotada', '#e2e8f0');
       this.cancelGather('depleted');
     } else if (s.auto) {
-      if (state.energy < s.energyCost) {
+      if (state.energy < 1) {
         this.noEnergy();
         this.cancelGather('energy');
       } else {
@@ -1969,7 +1994,7 @@ export class WorldSystem {
 
   noEnergy() {
     audio.playError();
-    this.addFloatingText(this.player.x, this.player.y - 48, 'Sin energía · Come Pan o descansa', '#ff7b72');
+    this.addFloatingText(this.player.x, this.player.y - 48, 'Sin maná · Come Pan o descansa', '#ff7b72');
   }
 
   addSlashEffect(x, y, angle, radius, color, kind = 'arc') {

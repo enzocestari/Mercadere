@@ -331,11 +331,12 @@ function syncGatherHUD(world) {
         const toolTag = session.bareHand
           ? 'Mano limpia'
           : `${session.isTree ? 'Hacha' : 'Pico'} Nv.${session.toolLevel}`;
+        const manaTag = session.manaPerSec ? ` · -${session.manaPerSec.toFixed(1)} maná/s` : '';
         const penTag = session.penalized ? ' · Nodo duro' : '';
         const riskTag = session.auto && !world?.island?.isSafeZone ? ' · Ruido activo' : '';
         subEl.textContent = underAttack
           ? `¡Recibiste -${session.lastHitDmg || 1} HP! Cancela o defiéndete.`
-          : `${toolTag}${penTag}${riskTag} · ${remSec}s`;
+          : `${toolTag}${manaTag}${penTag}${riskTag} · ${remSec}s`;
       }
 
       const fillEl = document.getElementById('hud-gather-fill');
@@ -398,7 +399,7 @@ export function refreshHUD(world) {
   const activeMap = world?.island || GameData.islandMap[state.currentIslandId];
 
   const hpVal = Math.round(state.hp);
-  const enVal = Math.round(state.energy);
+  const enVal = state.energy < stats.maxEnergy ? Math.floor(state.energy) : Math.round(state.energy);
   const hpPct = Math.max(0, Math.min(100, Math.round((state.hp / stats.maxHp) * 100)));
   const enPct = Math.max(0, Math.min(100, Math.round((state.energy / stats.maxEnergy) * 100)));
   const xpPct = Math.max(0, Math.min(100, Math.round((state.xp / (state.level * 120)) * 100)));
