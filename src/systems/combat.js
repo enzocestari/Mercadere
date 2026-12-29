@@ -882,9 +882,15 @@ export class CombatSystem {
     p.hitFlash = 0.22;
     p.invulnTimer = 0.24;
 
-    const kbAng = Math.atan2(p.y - (en.y || p.y), p.x - (en.x || p.x));
-    p.vx = Math.cos(kbAng) * knockForce;
-    p.vy = Math.sin(kbAng) * knockForce;
+    if (world.gatherSession?.active) {
+      // Mientras tala o pica permanece firme en el sitio (sin empuje que lo saque de la veta/árbol)
+      p.vx = 0;
+      p.vy = 0;
+    } else {
+      const kbAng = Math.atan2(p.y - (en.y || p.y), p.x - (en.x || p.x));
+      p.vx = Math.cos(kbAng) * knockForce;
+      p.vy = Math.sin(kbAng) * knockForce;
+    }
 
     world.renderer.triggerShake(5.5);
     audio.playHurt();

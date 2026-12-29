@@ -732,8 +732,11 @@ export class WorldSystem {
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
     if (!paused && this.island) {
-      // Empuje físico al recibir golpes
-      if (Math.abs(p.vx) > 4 || Math.abs(p.vy) > 4) {
+      // Empuje físico al recibir golpes (bloqueado mientras tala o pica para no desplazar al personaje)
+      if (this.gatherSession?.active) {
+        p.vx = 0;
+        p.vy = 0;
+      } else if (Math.abs(p.vx) > 4 || Math.abs(p.vy) > 4) {
         const kx = p.x + p.vx * dt;
         const ky = p.y + p.vy * dt;
         if (!this.collidesPoint(kx, p.y)) p.x = kx;
