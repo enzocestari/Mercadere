@@ -186,6 +186,8 @@ export class WorldSystem {
     this.floatingTexts = [];
     this.slashEffects = [];
     this.nearestTarget = null;
+    this.nearestNode = null;
+    this.selectedNode = null;
     this.moveTarget = null;
     this.hitStopTimer = 0;
     this.gatherSession = null;
@@ -232,6 +234,8 @@ export class WorldSystem {
     this.player.swingTimer = 0;
     this.player.invulnTimer = 0;
     this.gatherSession = null;
+    this.nearestNode = null;
+    this.selectedNode = null;
     this.currentZoneId = null;
     this.clearMoveTarget();
     this.particles.length = 0;
@@ -484,12 +488,42 @@ export class WorldSystem {
     };
   }
 
+  getNodeInteractRange(node) {
+    return CONFIG.PLAYER.INTERACT_NODE_RANGE + (node?.radius || 18);
+  }
+
+  findNodeAtPoint(worldX, worldY, pad = 26) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.nodes.length; i++) {
+      const n = this.nodes[i];
+      if (n.depleted || (n.charges || 0) <= 0) continue;
+      const hitR = (n.radius || 20) + pad;
+      const d = Math.hypot(worldX - n.x, worldY - n.y);
+      if (d <= hitR && d < bestDist) {
+        bestDist = d;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  getActiveOrNearbyNode() {
+    if (this.gatherSession?.active && this.gatherSession.node && !this.gatherSession.node.depleted) {
+      return this.gatherSession.node;
+    }
+    if (this.nearestNode && !this.nearestNode.depleted) return this.nearestNode;
+    if (this.selectedNode && !this.selectedNode.depleted) return this.selectedNode;
+    return null;
+  }
+
   setMoveTarget(worldX, worldY) {
     if (!this.island) return;
 
     // Prioridad 1: Botín en el suelo
     const tappedLoot = worldLoot.findNearestLoot(worldX, worldY, 64);
     if (tappedLoot) {
+      this.selectedNode = null;
       this.setLootTarget(tappedLoot);
       return;
     }
@@ -497,6 +531,7 @@ export class WorldSystem {
     // Prioridad 2: Enemigo tocado
     const tappedEnemy = combat.findNearestEnemy(worldX, worldY, 48);
     if (tappedEnemy) {
+      this.selectedNode = null;
       combat.setActiveTarget(tappedEnemy);
       const dist = Math.hypot(tappedEnemy.x - this.player.x, tappedEnemy.y - this.player.y);
       if (dist <= CONFIG.PLAYER.MELEE_RANGE + tappedEnemy.radius) {
@@ -517,6 +552,7 @@ export class WorldSystem {
     if (!this.isInCave && this.island.cave?.entrance) {
       const ent = this.island.cave.entrance;
       if (Math.hypot(worldX - ent.x, worldY - ent.y) <= (ent.radius || 80)) {
+        this.selectedNode = null;
         if (Math.hypot(ent.x - this.player.x, ent.y - this.player.y) <= (ent.radius || 80) + 28) {
           this.enterCave();
           this.clearMoveTarget();
@@ -528,6 +564,7 @@ export class WorldSystem {
     } else if (this.isInCave && this.island.exit) {
       const ex = this.island.exit;
       if (Math.hypot(worldX - ex.x, worldY - ex.y) <= (ex.radius || 74)) {
+        this.selectedNode = null;
         if (Math.hypot(ex.x - this.player.x, ex.y - this.player.y) <= (ex.radius || 74) + 28) {
           this.exitCave();
           this.clearMoveTarget();
@@ -541,6 +578,7 @@ export class WorldSystem {
     // Prioridad 4: NPC interactivo
     for (const npc of this.island.npcs || []) {
       if (Math.hypot(worldX - npc.x, worldY - npc.y) <= 44) {
+        this.selectedNode = null;
         if (Math.hypot(npc.x - this.player.x, npc.y - this.player.y) <= 84) {
           this.interactWithNpc(npc);
           this.clearMoveTarget();
@@ -558,6 +596,7 @@ export class WorldSystem {
         if (!def || def.isFarmPlot) continue;
         const hitR = Math.max(36, Math.max(def.w, def.h) * 0.55);
         if (Math.hypot(worldX - c.x, worldY - c.y) <= hitR) {
+          this.selectedNode = null;
           const interactR = Math.max(82, Math.max(def.w, def.h) * 0.65 + 48);
           if (Math.hypot(c.x - this.player.x, c.y - this.player.y) <= interactR) {
             this.interactWithConstruction(c);
@@ -570,6 +609,29 @@ export class WorldSystem {
       }
     }
 
+    // Prioridad 6: Roca/Veta o Árbol tocado -> seleccionar y caminar para recolectar
+    const tappedNode = this.findNodeAtPoint(worldX, worldY, 26);
+    if (tappedNode) {
+      this.selectedNode = tappedNode;
+      const dist = Math.hypot(tappedNode.x - this.player.x, tappedNode.y - this.player.y);
+      if (dist <= this.getNodeInteractRange(tappedNode)) {
+        this.clearMoveTarget();
+        this.startGather(tappedNode, false);
+        emitBus('state_changed');
+        return;
+      }
+      this.moveTarget = {
+        x: tappedNode.x,
+        y: tappedNode.y,
+        ripple: 1.0,
+        nodeRef: tappedNode,
+        autoGather: false
+      };
+      emitBus('state_changed');
+      return;
+    }
+
+    this.selectedNode = null;
     const pad = this.isInCave ? 120 : 155;
     this.moveTarget = {
       x: Math.max(pad, Math.min(this.island.size.w - pad, worldX)),
@@ -578,6 +640,7 @@ export class WorldSystem {
       enemyRef: null,
       npcRef: null,
       constructionRef: null,
+      nodeRef: null,
       cavePortal: null,
       lootRef: null
     };
@@ -715,6 +778,10 @@ export class WorldSystem {
             this.moveTarget.x = liveLoot.x;
             this.moveTarget.y = liveLoot.y;
           }
+        } else if (this.moveTarget.nodeRef) {
+          if (this.moveTarget.nodeRef.depleted || (this.moveTarget.nodeRef.charges || 0) <= 0) {
+            this.clearMoveTarget();
+          }
         }
 
         if (this.moveTarget) {
@@ -734,6 +801,8 @@ export class WorldSystem {
           } else if (this.moveTarget.constructionRef) {
             const cDef = GameData.buildingMap[this.moveTarget.constructionRef.type];
             stopDist = Math.max(66, cDef ? Math.max(cDef.w, cDef.h) * 0.55 + 32 : 70);
+          } else if (this.moveTarget.nodeRef) {
+            stopDist = Math.max(54, (this.moveTarget.nodeRef.radius || 20) + 34);
           }
 
           if (dist <= stopDist) {
@@ -753,6 +822,8 @@ export class WorldSystem {
               this.interactWithNpc(target.npcRef);
             } else if (target.constructionRef) {
               this.interactWithConstruction(target.constructionRef);
+            } else if (target.nodeRef) {
+              this.startGather(target.nodeRef, Boolean(target.autoGather));
             }
           } else {
             dirX = dx / dist;
@@ -1355,11 +1426,18 @@ export class WorldSystem {
       }
     }
 
-    // 9. Árboles (tala) y rocas/vetas (minería)
+    // 9. Árboles (tala) y rocas/vetas (minería) con rango proporcional al tamaño del nodo
+    let closestNode = null;
+    let closestNodeDist = Infinity;
     for (const n of this.nodes) {
-      if (n.depleted) continue;
+      if (n.depleted || (n.charges || 0) <= 0) continue;
       const d = Math.hypot(n.x - p.x, n.y - p.y);
-      if (d < CONFIG.PLAYER.INTERACT_NODE_RANGE) {
+      const nodeRange = this.getNodeInteractRange(n);
+      if (d < nodeRange + 22 && d < closestNodeDist) {
+        closestNodeDist = d;
+        closestNode = n;
+      }
+      if (d < nodeRange) {
         candidates.push({
           priority: 2,
           d,
@@ -1375,6 +1453,14 @@ export class WorldSystem {
       }
     }
 
+    this.nearestNode = closestNode;
+    if (this.selectedNode) {
+      const selDist = Math.hypot(this.selectedNode.x - p.x, this.selectedNode.y - p.y);
+      if (this.selectedNode.depleted || (this.selectedNode.charges || 0) <= 0 || selDist > 460) {
+        this.selectedNode = null;
+      }
+    }
+
     candidates.sort((a, b) => a.priority - b.priority || a.d - b.d);
     this.nearestTarget = candidates[0] || null;
   }
@@ -1387,6 +1473,10 @@ export class WorldSystem {
 
     const t = this.nearestTarget;
     if (!t) {
+      if (this.selectedNode && !this.selectedNode.depleted) {
+        this.startGather(this.selectedNode, false);
+        return;
+      }
       if (!this.island?.isSafeZone) {
         combat.performMeleeAttack(this, null);
       }
@@ -1479,8 +1569,7 @@ export class WorldSystem {
 
   startGather(node, auto = false) {
     if (!node || node.depleted || (node.charges || 0) <= 0) return false;
-    const dist = Math.hypot(node.x - this.player.x, node.y - this.player.y);
-    if (dist > CONFIG.PLAYER.INTERACT_NODE_RANGE + 20) return false;
+    this.selectedNode = node;
 
     const isTree = node.kind === 'tree';
     const matchingToolKey = isTree ? 'axe' : 'pickaxe';
@@ -1489,8 +1578,23 @@ export class WorldSystem {
 
     if (!profile.allowed) {
       audio.playError();
-      this.addFloatingText(node.x, node.y - 38, profile.reason || 'Herramienta insuficiente', '#ff7b72');
+      const reason = profile.reason || 'Herramienta insuficiente';
+      this.addFloatingText(node.x, node.y - 38, reason, '#ff7b72');
+      emitBus('toast', reason);
       return false;
+    }
+
+    const dist = Math.hypot(node.x - this.player.x, node.y - this.player.y);
+    if (dist > this.getNodeInteractRange(node) + 16) {
+      this.moveTarget = {
+        x: node.x,
+        y: node.y,
+        ripple: 0.9,
+        nodeRef: node,
+        autoGather: Boolean(auto)
+      };
+      emitBus('state_changed');
+      return true;
     }
 
     if (state.energy < profile.energyCost) {
@@ -1576,9 +1680,9 @@ export class WorldSystem {
       emitBus('state_changed');
       return true;
     }
-    const t = this.nearestTarget;
-    if (t && (t.kind === 'tree' || t.kind === 'rock')) {
-      return this.startGather(t.ref, true);
+    const targetNode = this.getActiveOrNearbyNode();
+    if (targetNode) {
+      return this.startGather(targetNode, true);
     }
     return false;
   }
@@ -1641,7 +1745,7 @@ export class WorldSystem {
     }
 
     const dist = Math.hypot(node.x - this.player.x, node.y - this.player.y);
-    if (dist > CONFIG.PLAYER.INTERACT_NODE_RANGE + 36) {
+    if (dist > this.getNodeInteractRange(node) + 28) {
       this.cancelGather('range');
       return;
     }

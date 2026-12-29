@@ -196,6 +196,10 @@ function boot() {
       world.performAction();
       ui.refreshHUD();
     },
+    onAutoGather: () => {
+      world.toggleAutoGather?.();
+      ui.refreshHUD();
+    },
     onUsePotion: () => ui.quickDrinkPotion(),
     onWhirlwind: () => {
       combat.performWhirlwind(world);
@@ -227,6 +231,8 @@ function boot() {
       if (hoveredEnemy) {
         combat.setActiveTarget(hoveredEnemy);
         canvas.style.cursor = 'crosshair';
+      } else if (world.findNodeAtPoint?.(pt.x, pt.y, 20)) {
+        canvas.style.cursor = 'pointer';
       } else {
         canvas.style.cursor = 'default';
       }

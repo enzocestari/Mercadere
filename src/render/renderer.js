@@ -1425,46 +1425,52 @@ export class GameRenderer {
     // 5. Contador de cargas y barra de extracción sobre árboles y vetas (Punto 4)
     const activeGather = world.gatherSession?.active ? world.gatherSession : null;
     const nearNodeRef =
-      world.nearestTarget && (world.nearestTarget.kind === 'tree' || world.nearestTarget.kind === 'rock')
+      world.nearestNode ||
+      (world.nearestTarget && (world.nearestTarget.kind === 'tree' || world.nearestTarget.kind === 'rock')
         ? world.nearestTarget.ref
-        : null;
-    ctx.font = '700 10px Inter, system-ui, sans-serif';
+        : null);
+    const selectedNodeRef = world.selectedNode || null;
+    ctx.font = '700 10.5px Inter, system-ui, sans-serif';
 
     for (let i = 0; i < world.nodes.length; i++) {
       const n = world.nodes[i];
       if (n.depleted) continue;
       const isGathering = Boolean(activeGather && activeGather.node === n);
+      const isSelected = n === selectedNodeRef;
       const isTargeted = n === nearNodeRef;
       const maxC = Math.max(1, n.maxCharges || n.maxHp || 10);
       const curC = Math.max(0, n.charges ?? n.hp ?? maxC);
       const isDamaged = curC < maxC;
       const dist = Math.hypot(n.x - px, n.y - py);
-      if (!isGathering && !isTargeted && !isDamaged && !(n.isRichVein && dist < 240)) continue;
+      if (!isGathering && !isSelected && !isTargeted && !isDamaged && dist > 190 && !(n.isRichVein && dist < 290)) {
+        continue;
+      }
 
       const scaleH = n.visualScale || 1;
       const pos = this.projectToScreen(n.x, (n.kind === 'tree' ? 62 : 36) * scaleH, n.y);
-      if (!pos || pos.x < -70 || pos.x > this.w + 70 || pos.y < 14 || pos.y > this.h - 14) continue;
+      if (!pos || pos.x < -75 || pos.x > this.w + 75 || pos.y < 14 || pos.y > this.h - 14) continue;
 
       const itemObj = GameData.itemMap[n.item];
-      const badgeLabel = n.isRichVein
-        ? `★ ${itemObj?.name || n.item} ${curC}/${maxC}`
-        : `${itemObj?.name || n.item} · ${curC}/${maxC}`;
+      const prefix = n.isRichVein ? '★' : n.kind === 'tree' ? '🪓' : '⛏️';
+      const badgeLabel = `${prefix} ${itemObj?.name || n.item} · ${curC}/${maxC}`;
       drawPlaque(
         pos.x,
         pos.y - 11,
         badgeLabel,
         isGathering
           ? activeGather.auto
-            ? 'rgba(245, 200, 91, 0.95)'
-            : 'rgba(86, 194, 134, 0.9)'
-          : n.isRichVein
-            ? 'rgba(56, 189, 248, 0.9)'
-            : 'rgba(182, 148, 92, 0.65)',
-        isGathering ? '#fff7d6' : n.isRichVein ? '#bae6fd' : '#f3ece0'
+            ? 'rgba(245, 200, 91, 0.96)'
+            : 'rgba(86, 194, 134, 0.92)'
+          : isSelected || isTargeted
+            ? 'rgba(246, 204, 98, 0.88)'
+            : n.isRichVein
+              ? 'rgba(56, 189, 248, 0.9)'
+              : 'rgba(182, 148, 92, 0.58)',
+        isGathering || isSelected || isTargeted ? '#fff8dc' : n.isRichVein ? '#bae6fd' : '#f3ece0'
       );
 
       // Barra de cargas restantes
-      const bw = isGathering ? 58 : 44;
+      const bw = isGathering || isSelected || isTargeted ? 60 : 46;
       const bh = 5;
       const chargeRatio = Math.max(0, Math.min(1, curC / maxC));
       ctx.fillStyle = 'rgba(10, 12, 16, 0.9)';

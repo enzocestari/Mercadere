@@ -273,10 +273,10 @@ function syncGatherHUD(world) {
   const vignetteEl = document.getElementById('hud-danger-vignette');
   const autoBtn = document.getElementById('btn-auto-gather');
   const autoLabel = document.getElementById('auto-gather-label');
+  const cancelBtn = document.getElementById('btn-gather-cancel');
 
   const session = world?.gatherSession?.active ? world.gatherSession : null;
-  const near = world?.nearestTarget;
-  const nearNode = near && (near.kind === 'tree' || near.kind === 'rock') ? near.ref : null;
+  const activeNode = world?.getActiveOrNearbyNode?.() || null;
   const underAttack = Boolean(session && session.attackedAlertTimer > 0);
 
   if (vignetteEl) {
@@ -307,7 +307,10 @@ function syncGatherHUD(world) {
       }
 
       const nameEl = document.getElementById('hud-gather-name');
-      if (nameEl) nameEl.textContent = itemObj?.name || n.item;
+      if (nameEl) {
+        const prefix = session.isTree ? '🪓' : '⛏️';
+        nameEl.textContent = `${prefix} ${itemObj?.name || n.item}`;
+      }
 
       const chEl = document.getElementById('hud-gather-charges');
       if (chEl) chEl.textContent = `${curC}/${maxC}`;
@@ -338,6 +341,14 @@ function syncGatherHUD(world) {
       const fillEl = document.getElementById('hud-gather-fill');
       if (fillEl) fillEl.style.width = `${pct}%`;
 
+      if (cancelBtn) {
+        cancelBtn.textContent = session.auto
+          ? session.isTree
+            ? 'Cancelar Auto-tala'
+            : 'Cancelar Auto-minado'
+          : 'Cancelar';
+      }
+
       const defBtn = document.getElementById('btn-gather-defend');
       if (defBtn) defBtn.classList.toggle('hidden', !underAttack);
     }
@@ -345,21 +356,38 @@ function syncGatherHUD(world) {
 
   if (autoBtn && autoLabel) {
     const activeAuto = Boolean(session?.auto);
-    let canShow = Boolean(session);
-    let isTree = Boolean(session?.isTree);
+    const showNode = !building.isBuildMode() ? (session?.node || activeNode) : null;
+    const canShow = Boolean(showNode);
 
-    if (!canShow && nearNode && !building.isBuildMode()) {
-      const toolKey = nearNode.kind === 'tree' ? 'axe' : 'pickaxe';
-      const prof = getGatherProfile(nearNode, state.tools?.[toolKey] || 0);
-      if (prof.allowed) {
-        canShow = true;
-        isTree = nearNode.kind === 'tree';
-      }
+    if (!canShow) {
+      autoBtn.classList.add('hidden');
+      autoBtn.classList.remove('is-active', 'is-locked');
+    } else {
+      const isTree = showNode.kind === 'tree';
+      const toolKey = isTree ? 'axe' : 'pickaxe';
+      const prof = getGatherProfile(showNode, state.tools?.[toolKey] || 0);
+      const locked = !activeAuto && !prof.allowed;
+
+      autoBtn.classList.remove('hidden');
+      autoBtn.classList.toggle('is-active', activeAuto);
+      autoBtn.classList.toggle('is-locked', locked);
+      autoBtn.title = locked
+        ? prof.reason || 'Herramienta insuficiente'
+        : activeAuto
+          ? isTree
+            ? 'Cancelar Auto-tala (F)'
+            : 'Cancelar Auto-minado (F)'
+          : isTree
+            ? 'Auto-talar este árbol (F)'
+            : 'Auto-minar esta veta (F)';
+      autoLabel.textContent = activeAuto
+        ? isTree
+          ? 'Parar tala'
+          : 'Parar mina'
+        : isTree
+          ? 'Auto-talar'
+          : 'Auto-minar';
     }
-
-    autoBtn.classList.toggle('hidden', !canShow);
-    autoBtn.classList.toggle('is-active', activeAuto);
-    autoLabel.textContent = activeAuto ? 'Parar' : isTree ? 'Auto-talar' : 'Auto-minar';
   }
 }
 
@@ -469,6 +497,10 @@ export function refreshHUD(world) {
     desiredIconKey = t.iconKey || desiredIconKey;
     labelEl.textContent = t.label || 'Usar';
     if (t.kind === 'enemy') btn.classList.add('combat-mode');
+  } else if (world?.selectedNode && !world.selectedNode.depleted) {
+    const sn = world.selectedNode;
+    desiredIconKey = sn.kind === 'tree' ? 'tool_axe' : 'tool_pickaxe';
+    labelEl.textContent = sn.kind === 'tree' ? `Talar ${sn.charges}/${sn.maxCharges}` : `Picar ${sn.charges}/${sn.maxCharges}`;
   } else {
     labelEl.textContent = stats.weapon?.id && stats.weapon.id !== 'none' ? 'Atacar' : 'Golpear';
     btn.classList.add('idle-mode');

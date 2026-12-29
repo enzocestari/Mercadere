@@ -152,6 +152,10 @@ export class InputManager {
         e.preventDefault();
         audio.unlock();
         this.callbacks.onPrimaryAction?.();
+      } else if (k === 'f' || code === 'KeyF') {
+        e.preventDefault();
+        audio.unlock();
+        this.callbacks.onAutoGather?.();
       } else if (k === '1' || code === 'Digit1') {
         this.callbacks.onUsePotion?.();
       } else if (k === '2' || k === 'r' || code === 'Digit2' || code === 'KeyR') {

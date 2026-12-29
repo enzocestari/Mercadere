@@ -967,23 +967,23 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-width: 58px;
-  height: 52px;
-  padding: 4px 8px;
+  gap: 3px;
+  min-width: 76px;
+  height: 54px;
+  padding: 5px 10px;
   border-radius: 14px;
-  border: 1.5px solid rgba(92, 224, 150, 0.52);
-  background: linear-gradient(180deg, rgba(22, 46, 34, 0.88) 0%, rgba(11, 24, 18, 0.94) 100%);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  color: #bbf7d0;
+  border: 1.5px solid rgba(92, 224, 150, 0.72);
+  background: linear-gradient(180deg, rgba(24, 62, 44, 0.92) 0%, rgba(12, 30, 22, 0.96) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #d1fae5;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(187, 247, 208, 0.22);
-  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 0 16px rgba(56, 184, 115, 0.25), 0 6px 18px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(187, 247, 208, 0.28);
+  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 
 .auto-gather-btn small {
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -996,9 +996,17 @@
 
 .auto-gather-btn.is-active {
   border-color: #f6cc62;
-  background: linear-gradient(180deg, rgba(118, 82, 22, 0.92) 0%, rgba(56, 36, 10, 0.95) 100%);
+  background: linear-gradient(180deg, rgba(138, 92, 22, 0.94) 0%, rgba(64, 40, 10, 0.96) 100%);
   color: #fef08a;
-  box-shadow: 0 0 18px rgba(246, 204, 98, 0.35), 0 6px 18px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 22px rgba(246, 204, 98, 0.42), 0 6px 18px rgba(0, 0, 0, 0.58);
+}
+
+.auto-gather-btn.is-locked {
+  border-color: rgba(245, 184, 91, 0.45);
+  background: linear-gradient(180deg, rgba(44, 34, 24, 0.86) 0%, rgba(22, 18, 14, 0.92) 100%);
+  color: #e7c278;
+  opacity: 0.82;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .primary-action {
