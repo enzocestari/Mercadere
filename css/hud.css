@@ -864,3 +864,347 @@
     height: 70px;
   }
 }
+
+/* ==========================================================================
+   Mercadere Modern ARPG HUD v2 — Frosted Glass, Auto-Mine & Live Extraction
+   ========================================================================== */
+.boot-panel {
+  background: linear-gradient(180deg, rgba(26, 22, 18, 0.92) 0%, rgba(12, 10, 9, 0.96) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(232, 199, 132, 0.34);
+  border-radius: 16px;
+}
+
+.boot-start-btn {
+  border-radius: 10px;
+  background: linear-gradient(180deg, #e7ba58 0%, #b57a1e 100%);
+  color: #1a1105;
+  border-color: rgba(255, 240, 196, 0.72);
+}
+
+.hud-chip-day,
+.hud-chip-stat,
+.icon-btn,
+.minimap-panel,
+.tq-enemy-bar,
+.build-mode-bar {
+  background: rgba(16, 14, 12, 0.80);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(218, 178, 108, 0.28);
+  border-radius: 9px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 240, 200, 0.12);
+}
+
+.hud-chip-day,
+.hud-chip-stat {
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.icon-btn.minimap-toggle {
+  width: auto;
+  padding: 0 9px;
+}
+
+.icon-btn:hover {
+  background: rgba(34, 28, 22, 0.92);
+  border-color: rgba(246, 204, 98, 0.65);
+}
+
+.tq-bar-track {
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(10, 9, 8, 0.82);
+  border: 1px solid rgba(214, 170, 98, 0.30);
+  backdrop-filter: blur(8px);
+}
+
+.tq-bar-fill.hp {
+  background: linear-gradient(90deg, #b91c1c 0%, #ef4444 100%);
+}
+
+.tq-bar-fill.en {
+  background: linear-gradient(90deg, #1d4ed8 0%, #38bdf8 100%);
+}
+
+.tq-hud-xp-track {
+  height: 4px;
+  border-radius: 999px;
+  border-color: rgba(214, 170, 98, 0.22);
+}
+
+.hud-sq-btn {
+  border-radius: 12px;
+  border: 1px solid rgba(214, 170, 98, 0.34);
+  background: linear-gradient(180deg, rgba(28, 24, 20, 0.84) 0%, rgba(14, 12, 10, 0.90) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 240, 200, 0.14);
+}
+
+.hud-sq-btn:hover:not(:disabled) {
+  border-color: rgba(246, 204, 98, 0.78);
+  background: linear-gradient(180deg, rgba(44, 36, 28, 0.92) 0%, rgba(20, 17, 13, 0.94) 100%);
+}
+
+.action-secondary-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auto-gather-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 58px;
+  height: 52px;
+  padding: 4px 8px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(92, 224, 150, 0.52);
+  background: linear-gradient(180deg, rgba(22, 46, 34, 0.88) 0%, rgba(11, 24, 18, 0.94) 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #bbf7d0;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(187, 247, 208, 0.22);
+  transition: transform 0.1s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.auto-gather-btn small {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.auto-gather-btn:active {
+  transform: scale(0.93);
+}
+
+.auto-gather-btn.is-active {
+  border-color: #f6cc62;
+  background: linear-gradient(180deg, rgba(118, 82, 22, 0.92) 0%, rgba(56, 36, 10, 0.95) 100%);
+  color: #fef08a;
+  box-shadow: 0 0 18px rgba(246, 204, 98, 0.35), 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.primary-action {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 240, 198, 0.28);
+}
+
+.primary-action small {
+  max-width: 74px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Live Extraction & Auto-Mine Floating Card */
+.hud-gather-bar {
+  position: fixed;
+  top: max(46px, calc(env(safe-area-inset-top) + 42px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  width: min(360px, 92vw);
+  padding: 9px 12px 10px;
+  border-radius: 14px;
+  background: rgba(16, 14, 12, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(218, 178, 108, 0.44);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 240, 196, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.hud-gather-bar.is-auto {
+  border-color: rgba(246, 204, 98, 0.72);
+  box-shadow: 0 0 22px rgba(246, 204, 98, 0.22), 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+.hud-gather-bar.is-danger {
+  border-color: #f87171;
+  background: rgba(46, 14, 14, 0.92);
+  box-shadow: 0 0 26px rgba(239, 68, 68, 0.45), 0 12px 32px rgba(0, 0, 0, 0.7);
+  animation: gatherDangerShake 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes gatherDangerShake {
+  from { transform: translateX(-50%) scale(1); }
+  to { transform: translateX(-50%) scale(1.015); }
+}
+
+.hud-gather-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-gather-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hud-gather-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(10, 9, 8, 0.85);
+  border: 1px solid rgba(214, 170, 98, 0.34);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hud-gather-titles {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hud-gather-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.hud-gather-title-row strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-parchment);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-gather-charges {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(246, 204, 98, 0.16);
+  border: 1px solid rgba(246, 204, 98, 0.42);
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-gather-mode-chip {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.hud-gather-bar.is-auto .hud-gather-mode-chip {
+  background: rgba(246, 204, 98, 0.18);
+  border-color: rgba(246, 204, 98, 0.55);
+  color: #fef08a;
+}
+
+.hud-gather-bar.is-danger .hud-gather-mode-chip {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.hud-gather-sub {
+  font-size: 10.5px;
+  color: var(--text-warm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-gather-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.hud-gather-track {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(6, 5, 4, 0.85);
+  border: 1px solid rgba(214, 170, 98, 0.25);
+  overflow: hidden;
+}
+
+.hud-gather-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2e8eb8 0%, #5ce096 65%, #f6cc62 100%);
+  transition: width 0.12s linear;
+}
+
+.hud-gather-bar.is-danger .hud-gather-fill {
+  background: linear-gradient(90deg, #dc2626 0%, #f87171 100%);
+}
+
+/* Fullscreen Red Edge Danger Alert Vignette when hit while gathering */
+.hud-danger-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+  opacity: 0;
+  box-shadow: inset 0 0 65px 18px rgba(220, 38, 38, 0.65);
+  transition: opacity 0.2s ease;
+}
+
+.hud-danger-vignette.active {
+  opacity: 1;
+  animation: dangerPulseVignette 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes dangerPulseVignette {
+  from { opacity: 0.45; }
+  to { opacity: 0.95; }
+}
+
+@media (max-height: 430px) {
+  .hud-gather-bar {
+    top: max(34px, calc(env(safe-area-inset-top) + 32px));
+    padding: 6px 10px 7px;
+    gap: 5px;
+  }
+
+  .auto-gather-btn {
+    min-width: 50px;
+    height: 46px;
+    padding: 3px 6px;
+  }
+}
+

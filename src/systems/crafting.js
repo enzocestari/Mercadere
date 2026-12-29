@@ -20,6 +20,69 @@ import { evaluateBlacksmithUpgrade, TOOL_BASE_NAMES } from '../data/upgrades.js'
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 
+export const BLACKSMITH_INGOT_RECIPES = Object.freeze([
+  {
+    id: 'bs_ingot_bronce',
+    name: 'Lingote de Bronce',
+    outputId: 'lingote_bronce',
+    outputQty: 1,
+    inputs: [{ id: 'cobre_refinado', qty: 2 }, { id: 'carbon', qty: 1 }],
+    goldCost: 12,
+    xp: 22,
+    desc: 'Lingote Nivel 3 forjado con Cobre Refinado del Horno.'
+  },
+  {
+    id: 'bs_ingot_hierro',
+    name: 'Lingote de Hierro',
+    outputId: 'lingote_hierro',
+    outputQty: 1,
+    inputs: [{ id: 'hierro_refinado', qty: 2 }, { id: 'carbon', qty: 1 }],
+    goldCost: 18,
+    xp: 26,
+    desc: 'Lingote Nivel 3 forjado con Hierro Refinado del Horno.'
+  },
+  {
+    id: 'bs_ingot_plata',
+    name: 'Lingote de Plata',
+    outputId: 'lingote_plata',
+    outputQty: 1,
+    inputs: [{ id: 'plata_refinada', qty: 2 }, { id: 'carbon', qty: 1 }],
+    goldCost: 26,
+    xp: 34,
+    desc: 'Lingote Nivel 3 de plata rúnica para herramientas Nv.4 y reliquias.'
+  },
+  {
+    id: 'bs_ingot_acero',
+    name: 'Lingote de Acero',
+    outputId: 'lingote_acero',
+    outputQty: 1,
+    inputs: [{ id: 'hierro_refinado', qty: 2 }, { id: 'carbon', qty: 2 }],
+    goldCost: 34,
+    xp: 38,
+    desc: 'Acero templado Nivel 3 para herramientas Nv.5 y forja imperial.'
+  },
+  {
+    id: 'bs_ingot_oro',
+    name: 'Lingote de Oro Real',
+    outputId: 'lingote_oro',
+    outputQty: 1,
+    inputs: [{ id: 'oro_refinado', qty: 2 }, { id: 'carbon', qty: 1 }],
+    goldCost: 48,
+    xp: 46,
+    desc: 'Lingote Nivel 3 de oro puro para joyas, reliquias y herramientas Nv.5.'
+  },
+  {
+    id: 'bs_ingot_oricalco',
+    name: 'Lingote de Oricalco',
+    outputId: 'lingote_oricalco',
+    outputQty: 1,
+    inputs: [{ id: 'oricalco_refinado', qty: 2 }, { id: 'lingote_oro', qty: 1 }],
+    goldCost: 85,
+    xp: 65,
+    desc: 'Lingote Nivel 3 mítico para herramientas Nv.6 y Talismán del Olimpo.'
+  }
+]);
+
 export class CraftingSystem {
   isRecipeOwnedGear(recipe) {
     if (!recipe?.output) return false;
@@ -48,7 +111,7 @@ export class CraftingSystem {
     return false;
   }
 
-  // Evalúa las ranuras colocadas y devuelve TODAS las recetas válidas (sin spoilers)
+  // Evalúa las ranuras colocadas y devuelve TODAS las recetas válidas (sin bloqueos por pergamino)
   matchWorkbenchAll(slots) {
     const placed = {};
     for (const s of slots) {
@@ -82,8 +145,7 @@ export class CraftingSystem {
 
   getEffectiveWorkbenchLevel() {
     const { refugeBonuses } = getPlayerStats();
-    const refugeLv = refugeBonuses?.workbenchLevel || 0;
-    return Math.max(refugeLv, state.currentIslandId === 'isla_verde' ? 1 : 0);
+    return refugeBonuses?.workbenchLevel || 0;
   }
 
   getEffectiveGoldCost(recipe) {
@@ -211,7 +273,6 @@ export class CraftingSystem {
         if (added) {
           message = `¡Forjaste ${piece?.name || r.name}! Guardado en tu cuadrícula 12×5.`;
         } else {
-          // If grid is full, swap with equipped or force equip
           state.equipment[slot] = pieceId;
           if (slot === 'weapon') state.equipment.activeHand = 'weapon';
           syncGridState();
@@ -228,12 +289,16 @@ export class CraftingSystem {
       message = `¡Forjaste y equipaste ${am.name}!`;
     }
 
-    // Registrar receta descubierta (solo cuando se fabrica por primera vez)
+    // Punto 3: Registrar automáticamente la receta descubierta en el Libro de Recetas
     let newlyDiscovered = false;
     if (!Array.isArray(state.discoveredRecipes)) state.discoveredRecipes = [];
+    if (!Array.isArray(state.learnedRecipes)) state.learnedRecipes = [];
     if (!state.discoveredRecipes.includes(r.id)) {
       state.discoveredRecipes.push(r.id);
       newlyDiscovered = true;
+    }
+    if (!state.learnedRecipes.includes(r.id)) {
+      state.learnedRecipes.push(r.id);
     }
 
     state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
@@ -247,6 +312,49 @@ export class CraftingSystem {
     if (leveled) bus.emit('level_up', { level: state.level });
 
     return { ok: true, message, xpGain, recipe: r, masterwork, newlyDiscovered };
+  }
+
+  // ---------------- FORJA DE LINGOTES NIVEL 3 EN EL HERRERO (PUNTO 2) ----------------
+  canForgeBlacksmithIngot(ingotRecipeId) {
+    const rec = BLACKSMITH_INGOT_RECIPES.find((r) => r.id === ingotRecipeId);
+    if (!rec) return { ok: false, reason: 'Receta de lingote inválida', goldCost: 0 };
+    const discPct = getPlayerStats().refugeBonuses?.craftGoldDiscountPct || 0;
+    const goldCost = Math.max(0, Math.round((rec.goldCost || 0) * (1 - discPct / 100)));
+    if (state.gold < goldCost) {
+      return { ok: false, reason: `Falta oro (${goldCost})`, goldCost, recipe: rec };
+    }
+    if (!hasMaterials(rec.inputs)) {
+      return { ok: false, reason: 'Faltan metales refinados o carbón', goldCost, recipe: rec };
+    }
+    return { ok: true, goldCost, recipe: rec };
+  }
+
+  forgeBlacksmithIngot(ingotRecipeId) {
+    const check = this.canForgeBlacksmithIngot(ingotRecipeId);
+    if (!check.ok || !check.recipe) {
+      audio.playError();
+      return { ok: false, reason: check.reason || 'No se puede forjar el lingote' };
+    }
+    const rec = check.recipe;
+    const added = addItem(rec.outputId, rec.outputQty || 1);
+    if (added <= 0) {
+      audio.playError();
+      return { ok: false, reason: 'Sin espacio en Materiales' };
+    }
+    state.gold = Math.max(0, state.gold - check.goldCost);
+    consumeMaterials(rec.inputs);
+    state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
+    const leveled = addXP(rec.xp || 24);
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    if (leveled) bus.emit('level_up', { level: state.level });
+    return {
+      ok: true,
+      outputId: rec.outputId,
+      qty: added,
+      message: `¡Forjaste ×${added} ${rec.name} (Nv.3)!`
+    };
   }
 
   // ---------------- MEJORA DE BAÚL EN MESA DE TRABAJO (BAÚL EN MANO + 4 MADERA) ----------------

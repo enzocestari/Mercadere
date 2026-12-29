@@ -268,7 +268,7 @@ export class WorldLootSystem {
       }
     }
 
-    // 3. Pergaminos de recetas (solo Monstruos Finales)
+    // 3. Pergaminos de recetas (Élites y Monstruos Finales — enseñan fórmula limpia sin bloquear crafteo manual)
     if (isBoss && scrollDrops.length > 0) {
       const unlearnedPool = scrollDrops.filter(({ itemDef }) => {
         const alreadyLearned = itemDef.teachesRecipeId && hasLearnedRecipe(itemDef.teachesRecipeId);
@@ -278,7 +278,7 @@ export class WorldLootSystem {
 
       const droppedScrollIds = new Set();
 
-      // Tirada normal priorizando los no aprendidos
+      // Tirada normal priorizando los no conocidos aún
       for (const { drop, itemDef } of scrollDrops) {
         const isUnlearned = unlearnedPool.some((u) => u.itemDef.id === itemDef.id);
         const effectiveChance = isUnlearned
@@ -288,12 +288,11 @@ export class WorldLootSystem {
         if (Math.random() <= effectiveChance && !droppedScrollIds.has(itemDef.id)) {
           this.spawnItem(en.x, en.y, itemDef.id, 1, island, spread * 1.05);
           droppedScrollIds.add(itemDef.id);
-          // Tope de 2 pergaminos por jefe para mantener la progresión equilibrada
           if (droppedScrollIds.size >= 2) break;
         }
       }
 
-      // Garantía: si el jefe aún tiene recetas sin aprender y ninguna salió, asegurar 1 pergamino nuevo
+      // Garantía: si el jefe aún tiene recetas sin conocer y ninguna salió, asegurar 1 pergamino nuevo
       if (droppedScrollIds.size === 0 && unlearnedPool.length > 0) {
         const guaranteed = unlearnedPool[Math.floor(Math.random() * unlearnedPool.length)];
         this.spawnItem(en.x, en.y, guaranteed.itemDef.id, 1, island, spread * 1.08);
@@ -302,6 +301,26 @@ export class WorldLootSystem {
 
       if (droppedScrollIds.size > 0) {
         world.addFloatingText(en.x, en.y - 72, '¡Pergamino de Receta!', '#fde047');
+      }
+    } else if (isElite && !isBoss) {
+      // Élites también pueden soltar pergaminos de recetas acordes a su tier (priorizando no conocidos)
+      const eliteScrollPool = (GameData.items || []).filter(
+        (it) =>
+          isRecipeScroll(it) &&
+          (it.tier || 1) <= Math.max(2, (def.tier || 1) + 1)
+      );
+      if (eliteScrollPool.length > 0 && Math.random() < 0.34) {
+        const unlearned = eliteScrollPool.filter(
+          (it) =>
+            !(it.teachesRecipeId && hasLearnedRecipe(it.teachesRecipeId)) &&
+            (state.inventory?.[it.id] || 0) <= 0
+        );
+        const pickFrom = unlearned.length > 0 ? unlearned : eliteScrollPool;
+        const picked = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+        if (picked) {
+          this.spawnItem(en.x, en.y, picked.id, 1, island, spread * 1.02);
+          world.addFloatingText(en.x, en.y - 70, '¡Pergamino de Receta!', '#fde047');
+        }
       }
     }
 

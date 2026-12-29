@@ -61,7 +61,7 @@ function defineAlloyTier(spec) {
 
 /**
  * Progresión escalonada de aleaciones del Herrero (Nv.1 -> Nv.6).
- * Sincronizada con los tiers de ITEMS_DATA.tools y el brillo visual en 3D.
+ * Exige Lingotes Nivel 3 forjados por el Herrero a partir de Metales Refinados (Nv.2).
  */
 export const ALLOY_TIERS = Object.freeze([
   defineAlloyTier({
@@ -69,36 +69,36 @@ export const ALLOY_TIERS = Object.freeze([
     toLevel: 2,
     tierName: 'Hierro Forjado',
     rarity: 'uncommon',
-    acceptedMaterials: ['hierro', 'lingote_hierro'],
-    preferredLabel: 'Hierro (Mineral o Lingote)',
+    acceptedMaterials: ['lingote_bronce', 'lingote_hierro'],
+    preferredLabel: 'Lingote de Bronce o Hierro (Nv.3)',
     qty: 3,
     goldFee: 45,
     powerBonusPct: 80,
-    hint: 'Primero necesita templarse con Hierro antes de aceptar metales más nobles.'
+    hint: 'Requiere Lingotes de Bronce o Hierro (Nv.3) forjados en el Herrero.'
   }),
   defineAlloyTier({
     fromLevel: 2,
     toLevel: 3,
     tierName: 'Bronce Templado',
     rarity: 'rare',
-    acceptedMaterials: ['lingote_bronce'],
-    preferredLabel: 'Lingote de Bronce',
+    acceptedMaterials: ['lingote_hierro', 'lingote_bronce'],
+    preferredLabel: 'Lingote de Hierro o Bronce (Nv.3)',
     qty: 3,
     goldFee: 95,
     powerBonusPct: 180,
-    hint: 'Una herramienta de Hierro Forjado requiere Lingotes de Bronce fundidos en horno.'
+    hint: 'Una herramienta Nv.2 requiere Lingotes de Hierro o Bronce (Nv.3) forjados en el Herrero.'
   }),
   defineAlloyTier({
     fromLevel: 3,
     toLevel: 4,
     tierName: 'Plata Rúnica',
     rarity: 'rare',
-    acceptedMaterials: ['plata'],
-    preferredLabel: 'Mineral de Plata',
+    acceptedMaterials: ['lingote_plata'],
+    preferredLabel: 'Lingote de Plata (Nv.3)',
     qty: 3,
     goldFee: 165,
     powerBonusPct: 300,
-    hint: 'El Bronce Templado pide Mineral de Plata para grabar runas de poder.'
+    hint: 'Requiere Lingotes de Plata (Nv.3) forjados en el Herrero con Plata Refinada.'
   }),
   defineAlloyTier({
     fromLevel: 4,
@@ -106,23 +106,23 @@ export const ALLOY_TIERS = Object.freeze([
     tierName: 'Acero Imperial',
     rarity: 'epic',
     acceptedMaterials: ['lingote_acero', 'lingote_oro'],
-    preferredLabel: 'Lingote de Acero u Oro Real',
+    preferredLabel: 'Lingote de Acero u Oro Real (Nv.3)',
     qty: 3,
     goldFee: 270,
     powerBonusPct: 450,
-    hint: 'La Plata Rúnica solo evoluciona al combinarse con Lingotes de Acero u Oro Real.'
+    hint: 'La Plata Rúnica solo evoluciona con Lingotes de Acero u Oro Real (Nv.3).'
   }),
   defineAlloyTier({
     fromLevel: 5,
     toLevel: 6,
     tierName: 'Mitril Mítico',
     rarity: 'mythic',
-    acceptedMaterials: ['lingote_oricalco', 'mitril'],
-    preferredLabel: 'Lingote de Oricalco o Cristal Oricalco',
+    acceptedMaterials: ['lingote_oricalco'],
+    preferredLabel: 'Lingote de Oricalco (Nv.3)',
     qty: 3,
     goldFee: 450,
     powerBonusPct: 650,
-    hint: 'El Acero Imperial solo alcanza su forma mítica con Oricalco o Cristal Oricalco.'
+    hint: 'El Acero Imperial solo alcanza su forma mítica con Lingotes de Oricalco (Nv.3).'
   })
 ]);
 

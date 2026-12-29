@@ -10,7 +10,7 @@ import {
   RECIPES_DATA,
   getRecipeById,
   getRecipeByScrollId,
-  isRecipeUnlocked
+  isRecipeKnown
 } from '../data/recipes.js';
 import {
   getToolUpgradePlan,
@@ -85,30 +85,6 @@ export const WEAPON_GEMS = {
   mitril: { id: 'mitril', name: 'Cristal de Mitril', color: '#38bdf8', hex: 0x38bdf8, atk: 14, def: 5, crit: 0.1, bonusLabel: '+14 ATK · +5 DEF · +10% Crít' }
 };
 
-function makeStarterStation(uid, type, x, y) {
-  return {
-    uid,
-    type,
-    x,
-    y,
-    level: 1,
-    fixed: true,
-    storedLoot: {},
-    upgradeProgress: { gold: 0, mats: {} },
-    attackTimer: 0
-  };
-}
-
-const STARTER_CHEST_ARMOR = [
-  { kind: 'helmet', id: 'gl_helmet' },
-  { kind: 'armor', id: 'gl_chest' },
-  { kind: 'gauntlets', id: 'gl_gauntlets' },
-  { kind: 'legs', id: 'gl_legs' },
-  { kind: 'boots', id: 'gl_boots' },
-  { kind: 'shield', id: 'gl_shield' },
-  { kind: 'weapon', id: 'gl_mace' }
-];
-
 function isEntryValidGearOrItem(entry) {
   if (!entry || typeof entry !== 'object') return false;
   if (GEAR_SLOT_KINDS.has(entry.kind)) {
@@ -135,9 +111,20 @@ function sanitizeChestSlotArray(slots) {
   });
 }
 
-function ensureStarterBaseStations(targetState) {
+/**
+ * Normaliza contenedores de construcciones y baúles sin regalar edificios ni armaduras.
+ * Punto 1: En partida nueva la Isla Privada arranca 100% virgen; en partidas guardadas
+ * se respetan intactas las construcciones y baúles previos del jugador.
+ */
+function ensureBaseContainers(targetState) {
   if (!targetState.constructions || typeof targetState.constructions !== 'object') {
     targetState.constructions = {};
+  }
+  if (!Array.isArray(targetState.constructions.isla_refugio)) {
+    targetState.constructions.isla_refugio = [];
+  }
+  if (!Array.isArray(targetState.constructions.isla_verde)) {
+    targetState.constructions.isla_verde = [];
   }
   if (!targetState.chestGear || typeof targetState.chestGear !== 'object') {
     targetState.chestGear = {};
@@ -145,78 +132,11 @@ function ensureStarterBaseStations(targetState) {
   if (!targetState.chestSlots || typeof targetState.chestSlots !== 'object') {
     targetState.chestSlots = {};
   }
-
-  const carriedUid = targetState.carriedChest?.uid || null;
-
-  // Base privada en Isla Refugio (2400×1760): Mesa de Crafteo + Baúl físico cerca del centro/desembarco
-  if (!Array.isArray(targetState.constructions.isla_refugio)) {
-    targetState.constructions.isla_refugio = [];
-  }
-  const refList = targetState.constructions.isla_refugio;
-  if (!refList.some((c) => c.type === 'workbench')) {
-    refList.push(makeStarterStation('base_refugio_workbench', 'workbench', 1144, 1140));
-  }
-  if (
-    !refList.some((c) => c.type === 'storage_chest') &&
-    carriedUid !== 'base_refugio_chest' &&
-    !targetState.starterStationsSeeded
-  ) {
-    refList.push(makeStarterStation('base_refugio_chest', 'storage_chest', 1248, 1140));
-  }
-
-  // Ágora Segura (Safety): Mesa de Crafteo + Baúl de depósito en la plaza
-  if (!Array.isArray(targetState.constructions.isla_verde)) {
-    targetState.constructions.isla_verde = [];
-  }
-  const agoraList = targetState.constructions.isla_verde;
-  if (!agoraList.some((c) => c.type === 'workbench')) {
-    agoraList.push(makeStarterStation('agora_workbench', 'workbench', 912, 648));
-  }
-  if (
-    !agoraList.some((c) => c.type === 'storage_chest') &&
-    carriedUid !== 'agora_chest' &&
-    !targetState.starterStationsSeeded
-  ) {
-    agoraList.push(makeStarterStation('agora_chest', 'storage_chest', 1008, 648));
-  }
-  targetState.starterStationsSeeded = true;
-
-  // Colocar el set Guardia de la Llanura (7 piezas .glb) en el baúl inicial si todavía no se entregó
-  if (!targetState.starterArmorSeeded) {
-    const targetChestUid =
-      targetState.currentIslandId === 'isla_refugio'
-        ? (refList.find((c) => c.type === 'storage_chest')?.uid || 'base_refugio_chest')
-        : (agoraList.find((c) => c.type === 'storage_chest')?.uid || 'agora_chest');
-
-    if (!Array.isArray(targetState.chestGear[targetChestUid])) {
-      targetState.chestGear[targetChestUid] = [];
-    }
-
-    const unlockMap = {
-      weapon: targetState.unlockedWeapons || [],
-      armor: targetState.unlockedArmors || [],
-      helmet: targetState.unlockedHelmets || [],
-      gauntlets: targetState.unlockedGauntlets || [],
-      legs: targetState.unlockedLegs || [],
-      boots: targetState.unlockedBoots || [],
-      shield: targetState.unlockedShields || []
-    };
-
-    const allStoredGear = Object.values(targetState.chestGear).flat();
-    for (const pc of STARTER_CHEST_ARMOR) {
-      const owned = (unlockMap[pc.kind] || []).includes(pc.id);
-      const inAnyChest = allStoredGear.some((g) => g.kind === pc.kind && g.id === pc.id);
-      if (!owned && !inAnyChest) {
-        targetState.chestGear[targetChestUid].push({ ...pc });
-      }
-    }
-    targetState.starterArmorSeeded = true;
-  }
 }
 
 export function createInitialState() {
   const initial = {
-    gold: 180,
+    gold: 0,
     day: 1,
     timeOfDay: FIXED_DAYLIGHT_TIME,
     hp: CONFIG.PLAYER.BASE_HP,
@@ -249,18 +169,13 @@ export function createInitialState() {
     unlockedBoots: [],
     unlockedShields: [],
     unlockedAmulets: ['none'],
-    currentIslandId: 'isla_verde',
-    visitedIslands: ['isla_verde'],
+    currentIslandId: 'isla_refugio',
+    visitedIslands: ['isla_refugio'],
     inCave: false,
     caveIslandId: null,
     caveReturnPos: null,
     activeSeedId: 'semilla_trigo',
-    inventory: {
-      roble: 4,
-      piedra: 3,
-      semilla_trigo: 2,
-      pocion_ambrosia: 2
-    },
+    inventory: {},
     bagGrid: [],
     materialsGrid: [],
     buildingsGrid: [],
@@ -283,13 +198,16 @@ export function createInitialState() {
       sails: 1
     },
     farms: {},
-    constructions: {},
+    constructions: {
+      isla_refugio: [],
+      isla_verde: []
+    },
     chests: {},
     chestGear: {},
     chestSlots: {},
     carriedChest: null,
-    starterStationsSeeded: false,
-    starterArmorSeeded: false,
+    starterStationsSeeded: true,
+    starterArmorSeeded: true,
     furnaces: {},
     questsClaimed: [],
     stats: {
@@ -305,7 +223,7 @@ export function createInitialState() {
     economy: null,
     soundEnabled: true
   };
-  ensureStarterBaseStations(initial);
+  ensureBaseContainers(initial);
   hydrateGridFromLegacy(initial, GameData);
   return initial;
 }
@@ -426,7 +344,7 @@ function hydrateState(parsed) {
 
   delete merged.armoryVault;
   delete merged.armoryVaultSeededIds;
-  ensureStarterBaseStations(merged);
+  ensureBaseContainers(merged);
 
   // Normalizar upgradeProgress en construcciones existentes
   for (const list of Object.values(merged.constructions)) {
@@ -436,7 +354,7 @@ function hydrateState(parsed) {
     }
   }
 
-  // Validar que todo equipamiento activo tenga modelo .glb existente en catálogo
+  // Validar que todo equipamiento activo sea válido (incluye Lanza Primitiva y piezas .glb)
   if (!GameData.weapons[merged.equipment.weapon] || !isValidGlbGearId(merged.equipment.weapon)) {
     merged.equipment.weapon = 'none';
   }
@@ -477,7 +395,7 @@ function hydrateState(parsed) {
 
   // Validar isla actual y coherencia del estado de cueva
   if (!GameData.islandMap[merged.currentIslandId]) {
-    merged.currentIslandId = 'isla_verde';
+    merged.currentIslandId = 'isla_refugio';
   }
   if (merged.inCave && !getIslandCaveDef(merged.currentIslandId)) {
     merged.inCave = false;
@@ -863,11 +781,15 @@ export function upgradeToolWithBlacksmith(toolKey, forcedMaterialId = null) {
 }
 
 // ============================================================================
-// PERGAMINOS DE RECETAS (APRENDIZAJE DESDE INVENTARIO)
+// PERGAMINOS DE RECETAS (APRENDIZAJE DESDE INVENTARIO — PUNTO 3)
 // ============================================================================
 
+export function hasKnownRecipe(recipeId) {
+  return isRecipeKnown(recipeId, state.discoveredRecipes, state.learnedRecipes);
+}
+
 export function hasLearnedRecipe(recipeId) {
-  return isRecipeUnlocked(recipeId, state.learnedRecipes);
+  return hasKnownRecipe(recipeId);
 }
 
 export function learnRecipeScroll(itemId) {
@@ -882,7 +804,7 @@ export function learnRecipeScroll(itemId) {
     return { ok: false, reason: 'recipe_not_found' };
   }
 
-  if (hasLearnedRecipe(recipe.id)) {
+  if (hasKnownRecipe(recipe.id)) {
     return { ok: false, reason: 'already_learned', recipe, scrollItem };
   }
 

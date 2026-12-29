@@ -1089,6 +1089,42 @@ export function createConstructionMesh3D(c, def) {
     g.userData.flameTarget = flame;
     g.userData.isFurnace = true;
     g.userData.labelY = lv >= 2 ? 68 : 60;
+  } else if (c.type === 'campfire') {
+    const stoneMat = stdMat(0x7c7368, 0.9, 0.05);
+    const logMat = stdMat(0x4a2c16, 0.92, 0.03);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const st = addShadow(new THREE.Mesh(new THREE.DodecahedronGeometry(4.2, 0), stoneMat));
+      st.scale.set(1.15, 0.72, 1.0);
+      st.position.set(Math.cos(ang) * 14, 2.6, Math.sin(ang) * 14);
+      g.add(st);
+    }
+    const log1 = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 22, 7), logMat));
+    log1.rotation.z = Math.PI / 2;
+    log1.rotation.y = 0.55;
+    log1.position.y = 3.2;
+    const log2 = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 22, 7), logMat));
+    log2.rotation.z = Math.PI / 2;
+    log2.rotation.y = -0.65;
+    log2.position.y = 4.4;
+    const embers = new THREE.Mesh(
+      new THREE.CylinderGeometry(9, 10, 1.5, 10),
+      stdMat(0xd97706, 0.5, 0.05, 0xf97316, 1.0)
+    );
+    embers.position.y = 1.1;
+    const flameOuter = new THREE.Mesh(
+      new THREE.ConeGeometry(6.8, 16, 7),
+      stdMat(0xff9a2e, 0.25, 0.02, 0xff5500, 1.65)
+    );
+    flameOuter.position.y = 11;
+    const flameCore = new THREE.Mesh(
+      new THREE.ConeGeometry(3.6, 10, 6),
+      stdMat(0xfef08a, 0.2, 0.0, 0xfacc15, 1.8)
+    );
+    flameCore.position.y = 9.5;
+    g.add(log1, log2, embers, flameOuter, flameCore);
+    g.userData.flameTarget = flameOuter;
+    g.userData.labelY = 36;
   } else if (c.type === 'storage_chest') {
     const woodMat =
       lv >= 3
@@ -1429,6 +1465,9 @@ export function createNodeMesh3D(n) {
   const depleted = new THREE.Group();
   group.add(intact, depleted);
 
+  const baseScale = Number(n.visualScale) || (n.tier >= 4 ? 1.42 : n.tier === 3 ? 1.29 : n.tier === 2 ? 1.15 : 1.0);
+  const fragments = [];
+
   if (n.kind === 'tree') {
     const isEbony = n.item === 'ebano';
     const barkMat = stdMat(isEbony ? 0x2b1e36 : 0x6b401d, 0.9, 0.04);
@@ -1448,11 +1487,12 @@ export function createNodeMesh3D(n) {
         [52, 9.5, 18],
         [64, 6, 14]
       ];
-      for (const [py, r, h] of tiers) {
+      tiers.forEach(([py, r, h], idx) => {
         const cone = addShadow(new THREE.Mesh(new THREE.ConeGeometry(r, h, 9), leafMat));
         cone.position.y = py;
         intact.add(cone);
-      }
+        if (idx >= 1) fragments.push(cone);
+      });
     } else {
       const trunk = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(4.5, 8.5, 26, 8), barkMat));
       trunk.position.y = 13;
@@ -1465,11 +1505,13 @@ export function createNodeMesh3D(n) {
         [11, 30, -3, 11],
         [0, 42, -2, 11.5]
       ];
-      for (const [ox, oy, oz, r] of puffs) {
+      if (n.tier >= 3) puffs.push([-6, 39, -8, 9.5], [7, 38, 7, 9.5]);
+      puffs.forEach(([ox, oy, oz, r], idx) => {
         const crown = addShadow(new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), leafMat));
         crown.position.set(ox, oy, oz);
         intact.add(crown);
-      }
+        if (idx >= 1) fragments.push(crown);
+      });
     }
   } else {
     const rockColors = {
@@ -1494,13 +1536,27 @@ export function createNodeMesh3D(n) {
     boulder.position.y = 13;
     intact.add(boulder);
 
+    // Fragmentos secundarios de roca que se desprenden conforme baja la veta
+    const rockChips = [
+      [-14, 7, 8, 7.2],
+      [13, 6.5, -7, 6.8],
+      [8, 8, 11, 6.2]
+    ];
+    for (const [cx, cy, cz, cr] of rockChips) {
+      const chip = addShadow(new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 0), rockMat));
+      chip.position.set(cx, cy, cz);
+      intact.add(chip);
+      fragments.push(chip);
+    }
+
     const veinMeta = {
       oro_mineral: { color: 0xfacc15, em: 0xd97706, emI: 0.48, crystal: false },
       mitril: { color: 0x38bdf8, em: 0x0284c7, emI: 0.95, crystal: true },
       rubi: { color: 0xe11d48, em: 0xbe123c, emI: 0.9, crystal: true },
       cobre: { color: 0xd96b27, em: 0x7c2d12, emI: 0.12, crystal: false },
       hierro: { color: 0x94a3b8, em: 0x334155, emI: 0.1, crystal: false },
-      plata: { color: 0xe2e8f0, em: 0x64748b, emI: 0.35, crystal: false }
+      plata: { color: 0xe2e8f0, em: 0x64748b, emI: 0.35, crystal: false },
+      carbon: { color: 0x1e2028, em: 0x0f172a, emI: 0.08, crystal: false }
     }[n.item];
 
     if (veinMeta) {
@@ -1510,6 +1566,9 @@ export function createNodeMesh3D(n) {
         [7, 23, -4, 0.25],
         [1, 25, 4, 0.05]
       ];
+      if (n.tier >= 3 || n.isRichVein) {
+        offsets.push([-11, 16, -7, -0.45], [11, 17, 7, 0.38]);
+      }
       for (const [ox, oy, oz, tilt] of offsets) {
         const geo = veinMeta.crystal
           ? new THREE.ConeGeometry(4.2, 18, 5)
@@ -1518,10 +1577,13 @@ export function createNodeMesh3D(n) {
         m.position.set(ox, oy, oz);
         m.rotation.z = tilt;
         intact.add(m);
+        fragments.push(m);
       }
     }
   }
 
+  intact.scale.setScalar(baseScale);
+  depleted.scale.setScalar(Math.min(1.25, baseScale * 0.92));
   depleted.visible = false;
 
   return {
@@ -1532,6 +1594,19 @@ export function createNodeMesh3D(n) {
       intact.visible = !node.depleted;
       depleted.visible = node.depleted;
       if (!node.depleted) {
+        const maxC = Math.max(1, node.maxCharges || node.maxHp || 10);
+        const curC = Math.max(0, node.charges ?? node.hp ?? maxC);
+        const ratio = Math.max(0, Math.min(1, curC / maxC));
+        const liveScale = baseScale * (0.68 + 0.32 * ratio);
+        intact.scale.setScalar(liveScale);
+
+        if (fragments.length > 0) {
+          const keepCount = Math.ceil(ratio * fragments.length);
+          for (let fi = 0; fi < fragments.length; fi++) {
+            fragments[fi].visible = fi < keepCount;
+          }
+        }
+
         if (node.hitFlash > 0) {
           const amp = Math.min(1, node.hitFlash / 0.22);
           intact.position.x = Math.sin(timeSec * 72) * 3.8 * amp;
@@ -1711,6 +1786,17 @@ export function createHeldItemMesh3D(
     bobber.position.set(0, 17.0, 1.3);
     g.add(pole, wrap, reel, line, bobber);
     addTierRuneCollar(6.8);
+  } else if (kind === 'spear') {
+    const shaft = addShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.96, 30, 8), woodMat));
+    shaft.position.y = 12;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 6.2, 8), gripMat);
+    wrap.position.y = 0.5;
+    const lash = new THREE.Mesh(new THREE.CylinderGeometry(1.16, 1.16, 2.2, 8), gripMat);
+    lash.position.y = 26.2;
+    const tip = addShadow(new THREE.Mesh(new THREE.ConeGeometry(2.35, 8.8, 4), headMat));
+    tip.scale.set(0.72, 1, 1.15);
+    tip.position.y = 31.4;
+    g.add(shaft, wrap, lash, tip);
   } else {
     // Maza / Arma de respaldo con brillo por mejora y engarce de gema
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 7.6, 8), gripMat);

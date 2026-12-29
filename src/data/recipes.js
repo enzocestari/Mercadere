@@ -1,11 +1,14 @@
 // ============================================================================
-// Mercadere — Catálogo Maestro de Recetas de Crafteo y Fundición
+// Mercadere — Catálogo Maestro de Recetas (Crafteo a Mano y Descubrimiento Libre)
 // ============================================================================
-// - Herramientas: únicamente creación en Nv.1 (Pico, Hacha, Pala y Caña).
-//   Las mejoras Nv.2 -> Nv.6 se realizan exclusivamente en el Herrero.
-// - Equipo: únicamente piezas con modelo 3D .glb activo + reliquias.
-// - Recetas de Jefes: marcadas con `requiresScroll: true` y vinculadas 1:1
-//   con su pergamino dropeable (`scrollItemId`) en `src/data/items.js`.
+// - Crafteo a Mano (`handCraftable: true`, `reqWorkbench: 0`): herramientas
+//   primitivas sin metal (3 Madera + 2 Piedra), Lanza Primitiva, Hoguera y
+//   Mesa de Crafteo (15 Madera + 10 Piedra).
+// - Descubrimiento Libre: NINGUNA receta está bloqueada por pergaminos. Si el
+//   jugador combina manualmente los materiales correctos, puede fabricarla y
+//   la aprende automáticamente. Los pergaminos enseñan la fórmula en limpio.
+// - Metales en 3 niveles: Nv.2 Metales Refinados (Horno) para Set Guardia de
+//   la Llanura; Nv.3 Lingotes (Herrero) para equipo/reliquias/lujo avanzados.
 // ============================================================================
 
 export const RECIPE_CATEGORIES = Object.freeze({
@@ -22,7 +25,7 @@ export const RECIPE_CATEGORIES = Object.freeze({
  */
 function defineRecipe(spec) {
   if (!spec?.id || !spec?.name || !spec?.output) {
-    throw new Error(`[recipes] Receta inválida: falta id, name u output.`);
+    throw new Error('[recipes] Receta inválida: falta id, name u output.');
   }
   if (!Array.isArray(spec.inputs) || spec.inputs.length === 0) {
     throw new Error(`[recipes] La receta "${spec.id}" debe declarar al menos un ingrediente.`);
@@ -42,7 +45,10 @@ function defineRecipe(spec) {
     output: { ...spec.output },
     goldCost: Math.max(0, Math.round(Number(spec.goldCost) || 0)),
     reqWorkbench: Math.max(0, Math.round(Number(spec.reqWorkbench) || 0)),
-    requiresScroll: Boolean(spec.requiresScroll),
+    handCraftable: Boolean(spec.handCraftable),
+    // Punto 3: ningún bloqueo duro por pergamino; `scrollItemId` solo vincula pergaminos aprendibles
+    requiresScroll: false,
+    hasScroll: Boolean(spec.scrollItemId),
     scrollItemId: spec.scrollItemId || null,
     xp: Math.max(0, Math.round(Number(spec.xp) || 10))
   };
@@ -50,32 +56,96 @@ function defineRecipe(spec) {
 
 export const RECIPES_DATA = [
   // ==========================================================================
-  // 1. HERRAMIENTAS DE CINTURÓN (SOLO CREACIÓN EN NV.1 CON MATERIALES)
+  // 1. CRAFTEO RÁPIDO DE MANO (SIN MESA, SIN METAL — PUNTO 1)
   // ==========================================================================
-  defineRecipe({
-    id: 'craft_pickaxe_prim',
-    category: RECIPE_CATEGORIES.TOOL,
-    rarity: 'common',
-    name: 'Pico Primitivo (Nv.1)',
-    iconKey: 'tool_pickaxe',
-    desc: 'Herramienta para minar en cuevas y vetas. Mejóralo en el Herrero.',
-    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
-    output: { type: 'tool', id: 'pickaxe', level: 1 },
-    goldCost: 0,
-    xp: 18
-  }),
   defineRecipe({
     id: 'craft_axe_prim',
     category: RECIPE_CATEGORIES.TOOL,
     rarity: 'common',
     name: 'Hacha Primitiva (Nv.1)',
     iconKey: 'tool_axe',
-    desc: 'Herramienta para talar bosques. Mejórala en el Herrero.',
-    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
+    desc: 'Reduce el tiempo de tala en árboles Nv.1 (~11–12 s) y el gasto de energía.',
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'piedra', qty: 2 }],
     output: { type: 'tool', id: 'axe', level: 1 },
     goldCost: 0,
+    reqWorkbench: 0,
+    handCraftable: true,
     xp: 18
   }),
+  defineRecipe({
+    id: 'craft_pickaxe_prim',
+    category: RECIPE_CATEGORIES.TOOL,
+    rarity: 'common',
+    name: 'Pico Primitivo (Nv.1)',
+    iconKey: 'tool_pickaxe',
+    desc: 'Acelera la minería de piedra (~11–12 s) y habilita picar vetas de Carbón y Cobre.',
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'piedra', qty: 2 }],
+    output: { type: 'tool', id: 'pickaxe', level: 1 },
+    goldCost: 0,
+    reqWorkbench: 0,
+    handCraftable: true,
+    xp: 18
+  }),
+  defineRecipe({
+    id: 'craft_lanza_primitiva',
+    category: RECIPE_CATEGORIES.GEAR,
+    rarity: 'common',
+    name: 'Lanza Primitiva',
+    iconKey: 'lanza_primitiva',
+    desc: 'Primera arma primitiva (+8 ATK). Permite cazar jabalíes para conseguir pieles y botín.',
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'piedra', qty: 2 }],
+    output: { type: 'weapon', id: 'lanza_primitiva' },
+    goldCost: 0,
+    reqWorkbench: 0,
+    handCraftable: true,
+    xp: 20
+  }),
+  defineRecipe({
+    id: 'craft_hammer_prim',
+    category: RECIPE_CATEGORIES.TOOL,
+    rarity: 'common',
+    name: 'Martillo Primitivo (Nv.1)',
+    iconKey: 'workbench',
+    desc: 'Martillo rústico de obra para levantar y mejorar tus estructuras en la isla.',
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'piedra', qty: 2 }],
+    output: { type: 'tool', id: 'hammer', level: 1 },
+    goldCost: 0,
+    reqWorkbench: 0,
+    handCraftable: true,
+    xp: 16
+  }),
+  defineRecipe({
+    id: 'craft_kit_workbench',
+    category: RECIPE_CATEGORIES.BUILDING,
+    rarity: 'common',
+    name: 'Mesa de Crafteo',
+    iconKey: 'workbench',
+    desc: 'Salto a la base: colócala en tu Isla Privada para desbloquear Horno, Baúl y Mesa de Construcción.',
+    inputs: [{ id: 'roble', qty: 15 }, { id: 'piedra', qty: 10 }],
+    output: { type: 'item', id: 'kit_workbench', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 0,
+    handCraftable: true,
+    xp: 36
+  }),
+  defineRecipe({
+    id: 'craft_kit_campfire',
+    category: RECIPE_CATEGORIES.BUILDING,
+    rarity: 'common',
+    name: 'Hoguera de Campamento',
+    iconKey: 'campfire',
+    desc: 'Colócala en tu Isla Privada para descansar gratis y recuperar 100% HP y Energía.',
+    inputs: [{ id: 'roble', qty: 5 }, { id: 'piedra', qty: 4 }],
+    output: { type: 'item', id: 'kit_campfire', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 0,
+    handCraftable: true,
+    xp: 22
+  }),
+
+  // ==========================================================================
+  // 2. OTRAS HERRAMIENTAS NV.1 (CON MESA DE CRAFTEO)
+  // ==========================================================================
   defineRecipe({
     id: 'craft_hoe_prim',
     category: RECIPE_CATEGORIES.TOOL,
@@ -83,9 +153,10 @@ export const RECIPES_DATA = [
     name: 'Pala Primitiva (Nv.1)',
     iconKey: 'tool_hoe',
     desc: 'Herramienta para plantar y cosechar en tu Isla Privada. Mejórala en el Herrero.',
-    inputs: [{ id: 'piedra', qty: 2 }, { id: 'roble', qty: 3 }],
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'piedra', qty: 2 }],
     output: { type: 'tool', id: 'hoe', level: 1 },
     goldCost: 0,
+    reqWorkbench: 1,
     xp: 18
   }),
   defineRecipe({
@@ -98,47 +169,25 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'roble', qty: 3 }, { id: 'trigo', qty: 1 }],
     output: { type: 'tool', id: 'rod', level: 1 },
     goldCost: 0,
+    reqWorkbench: 1,
     xp: 18
   }),
 
   // ==========================================================================
-  // 2. ESTACIONES Y EDIFICIOS COLOCABLES (SOLO ISLA PRIVADA)
+  // 3. ESTACIONES Y EDIFICIOS COLOCABLES (DESBLOQUEADOS CON MESA DE CRAFTEO)
   // ==========================================================================
-  defineRecipe({
-    id: 'craft_kit_workbench',
-    category: RECIPE_CATEGORIES.BUILDING,
-    rarity: 'common',
-    name: 'Mesa de Crafteo',
-    iconKey: 'workbench',
-    desc: 'Colócala en tu Isla Privada para fabricar objetos y mejorar baúles.',
-    inputs: [{ id: 'roble', qty: 4 }, { id: 'piedra', qty: 2 }],
-    output: { type: 'item', id: 'kit_workbench', qty: 1 },
-    goldCost: 0,
-    xp: 20
-  }),
-  defineRecipe({
-    id: 'craft_kit_build_table',
-    category: RECIPE_CATEGORIES.BUILDING,
-    rarity: 'common',
-    name: 'Mesa de Construcción',
-    iconKey: 'build_temple',
-    desc: 'Colócala en tu Isla Privada para construir estaciones y edificios únicos.',
-    inputs: [{ id: 'roble', qty: 5 }, { id: 'piedra', qty: 3 }],
-    output: { type: 'item', id: 'kit_build_table', qty: 1 },
-    goldCost: 0,
-    xp: 24
-  }),
   defineRecipe({
     id: 'craft_kit_furnace',
     category: RECIPE_CATEGORIES.BUILDING,
     rarity: 'uncommon',
     name: 'Horno de Fundición',
     iconKey: 'furnace',
-    desc: 'Colócalo en tu Isla Privada para fundir minerales y crear lingotes.',
-    inputs: [{ id: 'piedra', qty: 5 }, { id: 'carbon', qty: 2 }],
+    desc: 'Colócalo en tu Isla Privada para refinar mineral bruto con Madera (50% base + 1%/nivel).',
+    inputs: [{ id: 'piedra', qty: 8 }, { id: 'carbon', qty: 2 }],
     output: { type: 'item', id: 'kit_furnace', qty: 1 },
     goldCost: 0,
-    xp: 28
+    reqWorkbench: 1,
+    xp: 32
   }),
   defineRecipe({
     id: 'craft_kit_chest',
@@ -146,11 +195,25 @@ export const RECIPES_DATA = [
     rarity: 'common',
     name: 'Baúl de Almacenamiento',
     iconKey: 'storage_chest',
-    desc: 'Baúl Nv.1 (18 ranuras). Mejóralo en la Mesa de Trabajo con 4 de madera.',
-    inputs: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 1 }],
+    desc: 'Baúl Nv.1 (18 ranuras). Mejóralo en la Mesa de Crafteo con 4 de madera.',
+    inputs: [{ id: 'roble', qty: 6 }, { id: 'piedra', qty: 2 }],
     output: { type: 'item', id: 'kit_storage_chest', qty: 1 },
     goldCost: 0,
-    xp: 22
+    reqWorkbench: 1,
+    xp: 24
+  }),
+  defineRecipe({
+    id: 'craft_kit_build_table',
+    category: RECIPE_CATEGORIES.BUILDING,
+    rarity: 'common',
+    name: 'Mesa de Construcción',
+    iconKey: 'build_temple',
+    desc: 'Colócala en tu Isla Privada para construir estaciones avanzadas y edificios únicos.',
+    inputs: [{ id: 'roble', qty: 8 }, { id: 'piedra', qty: 5 }],
+    output: { type: 'item', id: 'kit_build_table', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 1,
+    xp: 28
   }),
   defineRecipe({
     id: 'craft_kit_farm',
@@ -159,9 +222,10 @@ export const RECIPES_DATA = [
     name: 'Parcela de Granja',
     iconKey: 'farm_terrace',
     desc: 'Parcela fértil para sembrar con tu Pala en tu Isla Privada.',
-    inputs: [{ id: 'roble', qty: 2 }, { id: 'piedra', qty: 1 }],
+    inputs: [{ id: 'roble', qty: 3 }, { id: 'piedra', qty: 2 }],
     output: { type: 'item', id: 'kit_farm_terrace', qty: 1 },
     goldCost: 0,
+    reqWorkbench: 1,
     xp: 16
   }),
   defineRecipe({
@@ -170,11 +234,12 @@ export const RECIPES_DATA = [
     rarity: 'common',
     name: 'Casita de Piedra',
     iconKey: 'refuge_house',
-    desc: 'Casita con cama para descansar al 100% HP/EN en tu Isla Privada.',
-    inputs: [{ id: 'piedra', qty: 50 }],
+    desc: 'Cierre de etapa inicial: casita con cama para descansar gratis al 100% HP/EN.',
+    inputs: [{ id: 'piedra', qty: 30 }, { id: 'roble', qty: 10 }],
     output: { type: 'item', id: 'kit_stone_cottage', qty: 1 },
     goldCost: 0,
-    xp: 45
+    reqWorkbench: 1,
+    xp: 48
   }),
   defineRecipe({
     id: 'craft_kit_house',
@@ -182,15 +247,16 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Refugio Personal',
     iconKey: 'refuge_house',
-    desc: 'Descanso gratis al 100% HP/EN y +20 Energía máx. en tu Isla Privada.',
-    inputs: [{ id: 'roble', qty: 6 }, { id: 'piedra', qty: 4 }],
+    desc: 'Descanso gratis al 100% HP/EN y +20 Energía máx. por nivel en tu Isla Privada.',
+    inputs: [{ id: 'tablon_noble', qty: 6 }, { id: 'bloque_marmol', qty: 4 }],
     output: { type: 'item', id: 'kit_refuge_house', qty: 1 },
     goldCost: 0,
-    xp: 38
+    reqWorkbench: 1,
+    xp: 42
   }),
 
   // ==========================================================================
-  // 3. REFINADO Y FUNDICIÓN
+  // 4. REFINADO DE MATERIALES EN MESA DE CRAFTEO
   // ==========================================================================
   defineRecipe({
     id: 'craft_tablon',
@@ -198,10 +264,11 @@ export const RECIPES_DATA = [
     rarity: 'common',
     name: 'Tablón Labrado',
     iconKey: 'tablon_noble',
-    desc: 'Madera cepillada para arquitectura, astilleros y equipo.',
+    desc: 'Madera cepillada para arquitectura, astilleros, escudos y casas.',
     inputs: [{ id: 'roble', qty: 2 }],
     output: { type: 'item', id: 'tablon_noble', qty: 1 },
     goldCost: 0,
+    reqWorkbench: 1,
     xp: 12
   }),
   defineRecipe({
@@ -214,6 +281,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'piedra', qty: 2 }],
     output: { type: 'item', id: 'bloque_marmol', qty: 1 },
     goldCost: 0,
+    reqWorkbench: 1,
     xp: 14
   }),
   defineRecipe({
@@ -222,62 +290,12 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Cuero Curtido',
     iconKey: 'cuero_curtido',
-    desc: 'Piel curtida con remaches para armaduras y bolsas.',
+    desc: 'Piel curtida con remaches para armaduras Guardia de la Llanura y bolsas.',
     inputs: [{ id: 'piel_jabali', qty: 2 }],
     output: { type: 'item', id: 'cuero_curtido', qty: 1 },
     goldCost: 0,
-    xp: 16
-  }),
-  defineRecipe({
-    id: 'craft_bronce',
-    category: RECIPE_CATEGORIES.REFINED,
-    rarity: 'uncommon',
-    name: 'Lingote de Bronce',
-    iconKey: 'lingote_bronce',
-    desc: 'Aleación helénica clásica fundida en crisol.',
-    inputs: [{ id: 'cobre', qty: 2 }, { id: 'piedra', qty: 1 }],
-    output: { type: 'item', id: 'lingote_bronce', qty: 1 },
-    goldCost: 0,
-    xp: 18
-  }),
-  defineRecipe({
-    id: 'craft_hierro',
-    category: RECIPE_CATEGORIES.REFINED,
-    rarity: 'uncommon',
-    name: 'Lingote de Hierro',
-    iconKey: 'lingote_hierro',
-    desc: 'Hierro puro fundido en horno o forja.',
-    inputs: [{ id: 'hierro', qty: 2 }, { id: 'carbon', qty: 1 }],
-    output: { type: 'item', id: 'lingote_hierro', qty: 1 },
-    goldCost: 0,
     reqWorkbench: 1,
-    xp: 22
-  }),
-  defineRecipe({
-    id: 'craft_acero',
-    category: RECIPE_CATEGORIES.REFINED,
-    rarity: 'rare',
-    name: 'Lingote de Acero',
-    iconKey: 'lingote_acero',
-    desc: 'Lingotes de hierro templados con carbón de fragua.',
-    inputs: [{ id: 'lingote_hierro', qty: 2 }, { id: 'carbon', qty: 1 }],
-    output: { type: 'item', id: 'lingote_acero', qty: 1 },
-    goldCost: 10,
-    reqWorkbench: 2,
-    xp: 28
-  }),
-  defineRecipe({
-    id: 'craft_oro',
-    category: RECIPE_CATEGORIES.REFINED,
-    rarity: 'epic',
-    name: 'Lingote de Oro Real',
-    iconKey: 'lingote_oro',
-    desc: 'Oro puro refinado para joyas imperiales y amuletos.',
-    inputs: [{ id: 'oro_mineral', qty: 2 }, { id: 'carbon', qty: 1 }],
-    output: { type: 'item', id: 'lingote_oro', qty: 1 },
-    goldCost: 15,
-    reqWorkbench: 2,
-    xp: 36
+    xp: 16
   }),
   defineRecipe({
     id: 'smelt_oricalco',
@@ -285,29 +303,57 @@ export const RECIPES_DATA = [
     rarity: 'mythic',
     name: 'Lingote de Oricalco',
     iconKey: 'lingote_oricalco',
-    desc: 'Metal legendario forjado con cristal celeste y oro. Requiere pergamino de Jefe.',
-    inputs: [{ id: 'mitril', qty: 2 }, { id: 'lingote_oro', qty: 1 }],
+    desc: 'Aleación mítica Nivel 3 forjada con Oricalco Refinado y Lingote de Oro Real.',
+    inputs: [{ id: 'oricalco_refinado', qty: 2 }, { id: 'lingote_oro', qty: 1 }],
     output: { type: 'item', id: 'lingote_oricalco', qty: 1 },
     goldCost: 30,
-    reqWorkbench: 3,
-    requiresScroll: true,
+    reqWorkbench: 2,
     scrollItemId: 'receta_lingote_oricalco',
-    xp: 55
+    xp: 60
   }),
 
   // ==========================================================================
-  // 4. EQUIPO 3D (.GLB): SET GUARDIA DE LA LLANURA + RELIQUIAS
+  // 5. EQUIPO 3D (.GLB): SET GUARDIA DE LA LLANURA (METALES REFINADOS NV.2)
   // ==========================================================================
+  defineRecipe({
+    id: 'craft_gl_helmet',
+    category: RECIPE_CATEGORIES.GEAR,
+    rarity: 'uncommon',
+    name: 'Casco Guardia de la Llanura',
+    iconKey: 'gl_helmet',
+    desc: 'Set Guardia de la Llanura (+5 DEF · +15 HP). Usa Cobre Refinado del Horno.',
+    inputs: [{ id: 'cobre_refinado', qty: 2 }, { id: 'cuero_curtido', qty: 1 }],
+    output: { type: 'helmet', id: 'gl_helmet' },
+    goldCost: 25,
+    reqWorkbench: 1,
+    scrollItemId: 'receta_casco_llanura',
+    xp: 30
+  }),
+  defineRecipe({
+    id: 'craft_gl_chest',
+    category: RECIPE_CATEGORIES.GEAR,
+    rarity: 'uncommon',
+    name: 'Coraza Guardia de la Llanura',
+    iconKey: 'gl_chest',
+    desc: 'Set Guardia de la Llanura (+8 DEF · +25 HP). Usa Hierro Refinado del Horno.',
+    inputs: [{ id: 'hierro_refinado', qty: 3 }, { id: 'cuero_curtido', qty: 2 }],
+    output: { type: 'armor', id: 'gl_chest' },
+    goldCost: 45,
+    reqWorkbench: 1,
+    scrollItemId: 'receta_coraza_llanura',
+    xp: 44
+  }),
   defineRecipe({
     id: 'craft_gl_gauntlets',
     category: RECIPE_CATEGORIES.GEAR,
     rarity: 'uncommon',
     name: 'Guanteletes Guardia de la Llanura',
     iconKey: 'gl_gauntlets',
-    desc: 'Set Guardia de la Llanura (+4 DEF · +10 HP).',
-    inputs: [{ id: 'cobre', qty: 2 }, { id: 'piel_jabali', qty: 1 }],
+    desc: 'Set Guardia de la Llanura (+4 DEF · +10 HP). Usa Cobre Refinado del Horno.',
+    inputs: [{ id: 'cobre_refinado', qty: 2 }, { id: 'piel_jabali', qty: 1 }],
     output: { type: 'gauntlets', id: 'gl_gauntlets' },
-    goldCost: 30,
+    goldCost: 20,
+    reqWorkbench: 1,
     xp: 24
   }),
   defineRecipe({
@@ -316,10 +362,11 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Quijotes Guardia de la Llanura',
     iconKey: 'gl_legs',
-    desc: 'Set Guardia de la Llanura (+5 DEF · +15 HP).',
-    inputs: [{ id: 'cobre', qty: 2 }, { id: 'piel_jabali', qty: 2 }],
+    desc: 'Set Guardia de la Llanura (+5 DEF · +15 HP). Usa Hierro Refinado del Horno.',
+    inputs: [{ id: 'hierro_refinado', qty: 2 }, { id: 'piel_jabali', qty: 2 }],
     output: { type: 'legs', id: 'gl_legs' },
-    goldCost: 40,
+    goldCost: 30,
+    reqWorkbench: 1,
     xp: 30
   }),
   defineRecipe({
@@ -328,39 +375,12 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Botas Guardia de la Llanura',
     iconKey: 'gl_boots',
-    desc: 'Set Guardia de la Llanura (+3 DEF · +10 HP).',
-    inputs: [{ id: 'piel_jabali', qty: 2 }, { id: 'piedra', qty: 2 }],
+    desc: 'Set Guardia de la Llanura (+3 DEF · +10 HP). Usa Cobre Refinado del Horno.',
+    inputs: [{ id: 'cobre_refinado', qty: 1 }, { id: 'piel_jabali', qty: 2 }],
     output: { type: 'boots', id: 'gl_boots' },
-    goldCost: 25,
+    goldCost: 18,
+    reqWorkbench: 1,
     xp: 22
-  }),
-  defineRecipe({
-    id: 'craft_gl_helmet',
-    category: RECIPE_CATEGORIES.GEAR,
-    rarity: 'uncommon',
-    name: 'Casco Guardia de la Llanura',
-    iconKey: 'gl_helmet',
-    desc: 'Set Guardia de la Llanura (+5 DEF · +15 HP). Requiere pergamino de Jefe.',
-    inputs: [{ id: 'piedra', qty: 2 }, { id: 'cobre', qty: 2 }, { id: 'piel_jabali', qty: 1 }],
-    output: { type: 'helmet', id: 'gl_helmet' },
-    goldCost: 35,
-    requiresScroll: true,
-    scrollItemId: 'receta_casco_llanura',
-    xp: 28
-  }),
-  defineRecipe({
-    id: 'craft_gl_chest',
-    category: RECIPE_CATEGORIES.GEAR,
-    rarity: 'uncommon',
-    name: 'Coraza Guardia de la Llanura',
-    iconKey: 'gl_chest',
-    desc: 'Set Guardia de la Llanura (+8 DEF · +25 HP). Requiere pergamino de Jefe.',
-    inputs: [{ id: 'cobre', qty: 3 }, { id: 'piel_jabali', qty: 2 }, { id: 'roble', qty: 2 }],
-    output: { type: 'armor', id: 'gl_chest' },
-    goldCost: 60,
-    requiresScroll: true,
-    scrollItemId: 'receta_coraza_llanura',
-    xp: 40
   }),
   defineRecipe({
     id: 'craft_gl_shield',
@@ -368,13 +388,13 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Escudo Guardia de la Llanura',
     iconKey: 'gl_shield',
-    desc: 'Set Guardia de la Llanura (+4 DEF · +12 HP · +14% Bloqueo). Requiere pergamino de Jefe.',
-    inputs: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 2 }],
+    desc: 'Set Guardia de la Llanura (+4 DEF · +12 HP · +14% Bloqueo). Usa Cobre Refinado.',
+    inputs: [{ id: 'cobre_refinado', qty: 2 }, { id: 'tablon_noble', qty: 2 }],
     output: { type: 'shield', id: 'gl_shield' },
-    goldCost: 45,
-    requiresScroll: true,
+    goldCost: 35,
+    reqWorkbench: 1,
     scrollItemId: 'receta_escudo_llanura',
-    xp: 32
+    xp: 34
   }),
   defineRecipe({
     id: 'craft_gl_mace',
@@ -382,26 +402,29 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Maza Guardia de la Llanura',
     iconKey: 'gl_mace',
-    desc: 'Arma del Set Guardia de la Llanura (+15 ATK · 10% Crít). Requiere pergamino de Jefe.',
-    inputs: [{ id: 'roble', qty: 3 }, { id: 'cobre', qty: 3 }, { id: 'piedra', qty: 2 }],
+    desc: 'Arma del Set Guardia de la Llanura (+15 ATK · 10% Crít). Usa Cobre y Hierro Refinados.',
+    inputs: [{ id: 'hierro_refinado', qty: 2 }, { id: 'cobre_refinado', qty: 1 }, { id: 'roble', qty: 2 }],
     output: { type: 'weapon', id: 'gl_mace' },
-    goldCost: 55,
-    requiresScroll: true,
+    goldCost: 40,
+    reqWorkbench: 1,
     scrollItemId: 'receta_maza_llanura',
-    xp: 38
+    xp: 40
   }),
 
-  // Reliquias y Amuletos
+  // ==========================================================================
+  // 6. RELIQUIAS Y AMULETOS AVANZADOS (EXIGEN LINGOTES NV.3 DEL HERRERO)
+  // ==========================================================================
   defineRecipe({
     id: 'craft_amuleto_colmillo',
     category: RECIPE_CATEGORIES.GEAR,
     rarity: 'uncommon',
     name: 'Amuleto de Colmillo',
     iconKey: 'amuleto_colmillo',
-    desc: 'Reliquia: +6 ATK, +2 DEF, +20 HP Máx.',
+    desc: 'Reliquia inicial: +6 ATK, +2 DEF, +20 HP Máx.',
     inputs: [{ id: 'colmillo_jabali', qty: 2 }, { id: 'resina_ambar', qty: 1 }],
     output: { type: 'amulet', id: 'amuleto_colmillo' },
     goldCost: 35,
+    reqWorkbench: 1,
     xp: 40
   }),
   defineRecipe({
@@ -410,11 +433,12 @@ export const RECIPES_DATA = [
     rarity: 'rare',
     name: 'Sello de Hermes',
     iconKey: 'sello_mercader',
-    desc: 'Reliquia: +12% precios de venta en todos los mercados + defensa.',
-    inputs: [{ id: 'lingote_oro', qty: 1 }, { id: 'plata', qty: 2 }],
+    desc: 'Reliquia avanzada (Lingotes Nv.3): +12% precios de venta + defensa.',
+    inputs: [{ id: 'lingote_oro', qty: 1 }, { id: 'lingote_plata', qty: 1 }],
     output: { type: 'amulet', id: 'sello_mercader' },
     goldCost: 90,
-    xp: 70
+    reqWorkbench: 1,
+    xp: 75
   }),
   defineRecipe({
     id: 'craft_anillo_rubi',
@@ -422,11 +446,12 @@ export const RECIPES_DATA = [
     rarity: 'epic',
     name: 'Anillo de Rubí Volcánico',
     iconKey: 'anillo_rubi',
-    desc: 'Reliquia: +14 ATK, +5 DEF, +45 HP y +6% comercio.',
+    desc: 'Reliquia avanzada (Lingotes Nv.3): +14 ATK, +5 DEF, +45 HP y +6% comercio.',
     inputs: [{ id: 'lingote_oro', qty: 1 }, { id: 'rubi', qty: 1 }, { id: 'cuerno_satiro', qty: 1 }],
     output: { type: 'amulet', id: 'anillo_rubi' },
     goldCost: 165,
-    xp: 110
+    reqWorkbench: 1,
+    xp: 115
   }),
   defineRecipe({
     id: 'craft_talisman_titan',
@@ -434,17 +459,17 @@ export const RECIPES_DATA = [
     rarity: 'mythic',
     name: 'Talismán del Olimpo',
     iconKey: 'talisman_titan',
-    desc: 'Reliquia Suprema: +20 ATK, +10 DEF, +90 HP, +18% comercio. Requiere pergamino de Jefe.',
+    desc: 'Reliquia Suprema (Lingote de Oricalco Nv.3): +20 ATK, +10 DEF, +90 HP, +18% comercio.',
     inputs: [{ id: 'lingote_oricalco', qty: 1 }, { id: 'rubi', qty: 1 }, { id: 'perla', qty: 1 }],
     output: { type: 'amulet', id: 'talisman_titan' },
     goldCost: 340,
-    requiresScroll: true,
+    reqWorkbench: 1,
     scrollItemId: 'receta_talisman_titan',
-    xp: 170
+    xp: 180
   }),
 
   // ==========================================================================
-  // 5. ALQUIMIA Y PROVISIONES
+  // 7. ALQUIMIA Y PROVISIONES
   // ==========================================================================
   defineRecipe({
     id: 'craft_pan_dorado',
@@ -456,6 +481,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'trigo', qty: 2 }],
     output: { type: 'item', id: 'pan_dorado', qty: 2 },
     goldCost: 0,
+    reqWorkbench: 0,
     xp: 12
   }),
   defineRecipe({
@@ -468,6 +494,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'trigo', qty: 1 }, { id: 'hierba_olimpo', qty: 1 }],
     output: { type: 'item', id: 'pocion_ambrosia', qty: 2 },
     goldCost: 0,
+    reqWorkbench: 0,
     xp: 18
   }),
   defineRecipe({
@@ -480,6 +507,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'cafe', qty: 1 }, { id: 'hierba_olimpo', qty: 1 }, { id: 'cuerno_satiro', qty: 1 }],
     output: { type: 'item', id: 'elixir_vigor', qty: 2 },
     goldCost: 10,
+    reqWorkbench: 0,
     xp: 30
   }),
   defineRecipe({
@@ -488,17 +516,17 @@ export const RECIPES_DATA = [
     rarity: 'epic',
     name: 'Néctar del Olimpo',
     iconKey: 'nectar_olimpo',
-    desc: 'Elíxir sagrado (+160 HP y +120 Energía). Requiere pergamino de Jefe.',
+    desc: 'Elíxir sagrado (+160 HP y +120 Energía). Descubrible o por pergamino.',
     inputs: [{ id: 'resina_ambar', qty: 1 }, { id: 'especias', qty: 1 }, { id: 'hierba_olimpo', qty: 1 }],
     output: { type: 'item', id: 'nectar_olimpo', qty: 2 },
     goldCost: 20,
-    requiresScroll: true,
+    reqWorkbench: 0,
     scrollItemId: 'receta_nectar_olimpo',
     xp: 48
   }),
 
   // ==========================================================================
-  // 6. MERCANCÍA DE LUJO
+  // 8. MERCANCÍA DE LUJO (USA LINGOTES NV.3 EN PIEZAS METÁLICAS)
   // ==========================================================================
   defineRecipe({
     id: 'craft_anfora_aceite',
@@ -510,6 +538,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'algodon', qty: 2 }, { id: 'piedra', qty: 1 }],
     output: { type: 'item', id: 'anfora_aceite', qty: 1 },
     goldCost: 5,
+    reqWorkbench: 1,
     xp: 24
   }),
   defineRecipe({
@@ -522,6 +551,7 @@ export const RECIPES_DATA = [
     inputs: [{ id: 'cafe', qty: 2 }, { id: 'tablon_noble', qty: 1 }],
     output: { type: 'item', id: 'vino_egeo', qty: 1 },
     goldCost: 10,
+    reqWorkbench: 1,
     xp: 32
   }),
   defineRecipe({
@@ -530,11 +560,12 @@ export const RECIPES_DATA = [
     rarity: 'rare',
     name: 'Estatua Helénica',
     iconKey: 'estatua_bronce',
-    desc: 'Escultura de mármol y bronce muy demandada por nobles.',
+    desc: 'Escultura de mármol y Lingotes de Bronce (Nv.3) muy demandada por nobles.',
     inputs: [{ id: 'bloque_marmol', qty: 2 }, { id: 'lingote_bronce', qty: 2 }],
     output: { type: 'item', id: 'estatua_bronce', qty: 1 },
     goldCost: 18,
-    xp: 46
+    reqWorkbench: 1,
+    xp: 48
   }),
   defineRecipe({
     id: 'craft_joya_perla',
@@ -542,11 +573,12 @@ export const RECIPES_DATA = [
     rarity: 'epic',
     name: 'Diadema de Perla',
     iconKey: 'joya_perla',
-    desc: 'Joya real de perla marina y oro fundido.',
+    desc: 'Joya real de perla marina y Lingote de Oro Real (Nv.3).',
     inputs: [{ id: 'perla', qty: 1 }, { id: 'lingote_oro', qty: 1 }],
     output: { type: 'item', id: 'joya_perla', qty: 1 },
     goldCost: 24,
-    xp: 60
+    reqWorkbench: 1,
+    xp: 62
   }),
   defineRecipe({
     id: 'craft_caliz_rubi',
@@ -554,13 +586,13 @@ export const RECIPES_DATA = [
     rarity: 'epic',
     name: 'Cáliz de Oro y Rubí',
     iconKey: 'caliz_rubi',
-    desc: 'Tesoro de orfebrería de valor récord. Requiere pergamino de Jefe.',
+    desc: 'Tesoro de orfebrería con Lingote de Oro Real (Nv.3) y Rubí.',
     inputs: [{ id: 'lingote_oro', qty: 1 }, { id: 'rubi', qty: 1 }],
     output: { type: 'item', id: 'caliz_rubi', qty: 1 },
     goldCost: 30,
-    requiresScroll: true,
+    reqWorkbench: 1,
     scrollItemId: 'receta_caliz_rubi',
-    xp: 68
+    xp: 70
   })
 ];
 
@@ -577,7 +609,7 @@ export const RECIPE_BY_ID = Object.freeze(
 
 export const SCROLL_TO_RECIPE_ID = Object.freeze(
   RECIPES_DATA.reduce((acc, rec) => {
-    if (rec.requiresScroll && rec.scrollItemId) {
+    if (rec.scrollItemId) {
       acc[rec.scrollItemId] = rec.id;
     }
     return acc;
@@ -594,22 +626,30 @@ export function getRecipeByScrollId(scrollItemId) {
 }
 
 /**
- * Determina si una receta está disponible para el jugador según los pergaminos aprendidos.
+ * Punto 3: Todas las recetas están abiertas al crafteo libre por combinación manual.
+ * Mantenida por compatibilidad con llamadas heredadas.
  */
-export function isRecipeUnlocked(recipeOrId, learnedRecipes = []) {
+export function isRecipeUnlocked(recipeOrId) {
   const rec = typeof recipeOrId === 'string' ? getRecipeById(recipeOrId) : recipeOrId;
-  if (!rec) return false;
-  if (!rec.requiresScroll) return true;
-  if (learnedRecipes instanceof Set) return learnedRecipes.has(rec.id);
-  return Array.isArray(learnedRecipes) && learnedRecipes.includes(rec.id);
+  return Boolean(rec);
 }
 
 /**
- * Filtra recetas por categoría respetando el desbloqueo por pergamino.
+ * Indica si el jugador ya conoce/registró la receta en su Libro de Recetas
+ * (por descubrimiento manual al fabricarla o por haber leído un pergamino).
  */
-export function getRecipesByCategory(category, learnedRecipes = [], includeLocked = false) {
-  return RECIPES_DATA.filter((rec) => {
-    if (category && rec.category !== category) return false;
-    return includeLocked || isRecipeUnlocked(rec, learnedRecipes);
-  });
+export function isRecipeKnown(recipeOrId, discoveredRecipes = [], learnedRecipes = []) {
+  const rec = typeof recipeOrId === 'string' ? getRecipeById(recipeOrId) : recipeOrId;
+  if (!rec) return false;
+  const hasIn = (col) =>
+    col instanceof Set ? col.has(rec.id) : Array.isArray(col) && col.includes(rec.id);
+  return hasIn(discoveredRecipes) || hasIn(learnedRecipes);
+}
+
+export function getHandCraftRecipes() {
+  return RECIPES_DATA.filter((rec) => rec.handCraftable);
+}
+
+export function getRecipesByCategory(category) {
+  return RECIPES_DATA.filter((rec) => !category || rec.category === category);
 }

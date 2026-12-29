@@ -136,13 +136,13 @@ export function renderNewsModal(ui, titleEl, bodyEl) {
   };
 
   document.getElementById('btn-reset').onclick = () => {
-    if (!confirm('¿Reiniciar toda la aventura desde el Día 1?')) return;
+    if (!confirm('¿Reiniciar toda la aventura desde cero en tu Isla Privada virgen?')) return;
     resetGame();
     economy.init();
-    ui.world.loadIsland('isla_verde');
+    ui.world.loadIsland(state.currentIslandId);
     ui.refreshHUD();
     ui.closeModal();
-    ui.toast('Nueva aventura iniciada en Ágora Segura (Safety)');
+    ui.toast('Nueva aventura iniciada desde cero en tu Isla Privada.');
   };
 }
 

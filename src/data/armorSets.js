@@ -359,7 +359,7 @@ export const EXTRA_GEAR_SLOTS = {
 // ============================================================================
 
 function collectActiveGlbGearIds() {
-  const ids = new Set(['none']);
+  const ids = new Set(['none', 'lanza_primitiva']);
   for (const setDef of Object.values(ARMOR_SETS_CATALOG)) {
     if (!setDef.enabled) continue;
     for (const pieceId of Object.values(setDef.pieces || {})) {

@@ -324,9 +324,9 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     if (resStr) lines.push(`<span>Resistencias</span><strong style="color:#86efac">${resStr}</strong>`);
   }
   if (isScroll && taughtRecipe) {
-    lines.push(`<span>Desbloquea</span><strong style="color:#fde047">${taughtRecipe.name}</strong>`);
+    lines.push(`<span>Enseña fórmula</span><strong style="color:#fde047">${taughtRecipe.name}</strong>`);
     lines.push(
-      `<span>Estado</span><strong style="color:${alreadyLearned ? '#86efac' : '#f5c85b'}">${alreadyLearned ? 'Ya aprendida' : 'Sin aprender'}</strong>`
+      `<span>Estado</span><strong style="color:${alreadyLearned ? '#86efac' : '#f5c85b'}">${alreadyLearned ? 'Ya conocida (no se consume)' : 'Sin registrar'}</strong>`
     );
   }
   if (source === 'belt' && opts.beltTool) {

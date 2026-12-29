@@ -69,6 +69,25 @@ export const BUILDINGS_DATA = [
     desc: 'Dispara flechas ardientes contra enemigos cercanos e ilumina el perímetro de noche.'
   },
   {
+    id: 'campfire',
+    name: 'Hoguera de Campamento',
+    levelNames: ['Hoguera Rústica', 'Fogata de Piedra'],
+    iconKey: 'campfire',
+    icon: '🔥',
+    category: 'station',
+    refugeOnly: true,
+    w: 48,
+    h: 48,
+    roofColor: '#b8532a',
+    accentColor: '#fb923c',
+    goldCost: 0,
+    materials: [{ id: 'roble', qty: 5 }, { id: 'piedra', qty: 4 }],
+    maxLevel: 2,
+    lightRadius: 185,
+    interactAction: 'station_menu',
+    desc: 'Primer punto de descanso en tu Isla Privada. Permite descansar gratis y recuperar 100% HP y Energía.'
+  },
+  {
     id: 'workbench',
     name: 'Mesa de Crafteo',
     levelNames: ['Mesa de Madera', 'Mesa de Herrero', 'Forja de Hefesto'],
@@ -80,10 +99,10 @@ export const BUILDINGS_DATA = [
     roofColor: '#8c5a2b',
     accentColor: '#f5c85b',
     goldCost: 0,
-    materials: [{ id: 'roble', qty: 4 }, { id: 'piedra', qty: 2 }],
+    materials: [{ id: 'roble', qty: 15 }, { id: 'piedra', qty: 10 }],
     maxLevel: 3,
     interactAction: 'craft',
-    desc: 'Tablero de experimentación libre. Combina materiales para descubrir recetas y fabricar herramientas y objetos.'
+    desc: 'Tablero de crafteo libre por descubrimiento. Desbloquea Horno de Fundición, Baúl y Mesa de Construcción.'
   },
   {
     id: 'build_table',
@@ -96,8 +115,8 @@ export const BUILDINGS_DATA = [
     h: 62,
     roofColor: '#7a5228',
     accentColor: '#e8c170',
-    goldCost: 25,
-    materials: [{ id: 'roble', qty: 5 }, { id: 'piedra', qty: 3 }],
+    goldCost: 0,
+    materials: [{ id: 'roble', qty: 8 }, { id: 'piedra', qty: 5 }],
     maxLevel: 3,
     interactAction: 'build',
     desc: 'Colócala en tu Isla Refugio para fabricar kits de estaciones (Hornos, Baúles, Parcelas, Casa) y Edificios Únicos.'
@@ -113,12 +132,12 @@ export const BUILDINGS_DATA = [
     h: 64,
     roofColor: '#5c4b42',
     accentColor: '#ff7b29',
-    goldCost: 30,
-    materials: [{ id: 'piedra', qty: 5 }, { id: 'carbon', qty: 2 }],
+    goldCost: 0,
+    materials: [{ id: 'piedra', qty: 8 }, { id: 'carbon', qty: 2 }],
     maxLevel: 2,
     lightRadius: 170,
     interactAction: 'furnace',
-    desc: 'Carga mineral + combustible (madera o carbón) para fundir lingotes de bronce, hierro, acero, oro y oricalco.'
+    desc: 'Refina mineral bruto (Nv.1) usando Madera como combustible (50% éxito base + 1% por nivel) para obtener Metal Refinado (Nv.2).'
   },
   {
     id: 'storage_chest',
@@ -131,8 +150,8 @@ export const BUILDINGS_DATA = [
     h: 46,
     roofColor: '#7a4b24',
     accentColor: '#e8c170',
-    goldCost: 25,
-    materials: [{ id: 'roble', qty: 4 }, { id: 'cobre', qty: 1 }],
+    goldCost: 0,
+    materials: [{ id: 'roble', qty: 6 }, { id: 'piedra', qty: 2 }],
     maxLevel: 10,
     interactAction: 'chest',
     desc: 'Almacenamiento persistente (+6 ranuras por nivel al mejorar en la Mesa de Crafteo).'
@@ -150,11 +169,11 @@ export const BUILDINGS_DATA = [
     roofColor: '#8d5b3e',
     accentColor: '#d9cbb3',
     goldCost: 0,
-    materials: [{ id: 'piedra', qty: 50 }],
+    materials: [{ id: 'piedra', qty: 30 }, { id: 'roble', qty: 10 }],
     maxLevel: 3,
     energyBonus: 15,
     interactAction: 'station_menu',
-    desc: 'Primera casita pequeña con cama en tu isla privada (50 piedras). Permite descansar gratis al 100% HP/Energía.'
+    desc: 'Primera casita de piedra con cama en tu Isla Privada. Permite descansar gratis al 100% HP/Energía y suma +15 EN máx.'
   },
   {
     id: 'refuge_house',

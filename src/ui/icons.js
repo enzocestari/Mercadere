@@ -96,6 +96,16 @@ function ingotBar(grad, highlight = 'rgba(255,255,255,0.5)') {
   `;
 }
 
+function refinedMetalBloom(grad, glint = '#fff4c2') {
+  return `
+    <ellipse cx="24" cy="31" rx="15" ry="7.5" fill="rgba(0,0,0,0.35)"/>
+    <path d="M10 29 C10 18 16 12 24 12 C32 12 38 18 38 29 C34 35 14 35 10 29 Z" fill="url(#${grad})" stroke="#201812" stroke-width="1.8"/>
+    <path d="M14 23 C17 17 24 15 31 18" fill="none" stroke="rgba(255,255,255,0.52)" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="31" cy="24" r="2.2" fill="${glint}" opacity="0.8"/>
+    <path d="M16 10 L17 13 L20 14 L17 15 L16 18 L15 15 L12 14 L15 13 Z" fill="${glint}"/>
+  `;
+}
+
 function potionBottle(liquidGrad, glow = '#fff') {
   return `
     <rect x="20" y="7" width="8" height="5" rx="1.5" fill="#9c6434" stroke="#24160b" stroke-width="1.4"/>
@@ -619,6 +629,45 @@ const ICONS = {
     <circle cx="24" cy="24" r="12.5" fill="none" stroke="#f5d58c" stroke-width="1.5" stroke-dasharray="4 2"/>
     <path d="M24 12 L28 24 L24 36 L20 24 Z" fill="url(#ig-gold)" stroke="#4a2e09" stroke-width="1.2"/>
     <circle cx="24" cy="24" r="3.6" fill="#fff2bd" stroke="#5c3610" stroke-width="1.2"/>
+  `,
+  // Nivel 2: Metales Refinados en Horno + Lingote de Plata Nv.3
+  cobre_refinado: refinedMetalBloom('ig-copper', '#ffe0b8'),
+  hierro_refinado: refinedMetalBloom('ig-iron', '#e2e8f0'),
+  plata_refinada: refinedMetalBloom('ig-steel', '#ffffff'),
+  oro_refinado: refinedMetalBloom('ig-gold', '#fff9c4'),
+  oricalco_refinado: refinedMetalBloom('ig-mithril', '#e0fbff'),
+  lingote_plata: ingotBar('ig-steel', 'rgba(255,255,255,0.72)'),
+  // Armas, herramientas, hoguera, pergamino de receta y auto-minado
+  lanza_primitiva: `
+    <path d="M10 38 L32 16" stroke="url(#ig-wood)" stroke-width="3.8" stroke-linecap="round"/>
+    <path d="M27 14 L40 8 L34 21 Z" fill="url(#ig-stone)" stroke="#1f1c18" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M26 19 L30 23" stroke="#92400e" stroke-width="2.6" stroke-linecap="round"/>
+  `,
+  tool_hammer: `
+    <path d="M12 38 L31 19" stroke="url(#ig-wood)" stroke-width="3.8" stroke-linecap="round"/>
+    <path d="M24 10 L38 24 L32 30 L18 16 Z" fill="url(#ig-stone)" stroke="#1f1c18" stroke-width="1.7" stroke-linejoin="round"/>
+  `,
+  campfire: `
+    <path d="M11 35 L37 29 M11 29 L37 35" stroke="url(#ig-wood)" stroke-width="4.4" stroke-linecap="round"/>
+    <circle cx="13" cy="37" r="3" fill="url(#ig-stone)" stroke="#24201b" stroke-width="1.2"/>
+    <circle cx="24" cy="38.5" r="3.2" fill="url(#ig-stone)" stroke="#24201b" stroke-width="1.2"/>
+    <circle cx="35" cy="37" r="3" fill="url(#ig-stone)" stroke="#24201b" stroke-width="1.2"/>
+    <path d="M24 9 C32 17 33 27 24 31 C15 27 16 17 24 9 Z" fill="url(#ig-copper)" stroke="#5c2108" stroke-width="1.4"/>
+    <path d="M24 16 C28 21 28 28 24 30 C20 28 20 21 24 16 Z" fill="#fef08a"/>
+  `,
+  recipe_scroll: `
+    <path d="M13 10 H35 V37 H13 Z" fill="#f6e7c6" stroke="#4f361a" stroke-width="1.8"/>
+    <rect x="10" y="8" width="28" height="5" rx="2.5" fill="url(#ig-gold)" stroke="#4f320d" stroke-width="1.4"/>
+    <rect x="10" y="35" width="28" height="5" rx="2.5" fill="url(#ig-gold)" stroke="#4f320d" stroke-width="1.4"/>
+    <path d="M17 18 H31 M17 23 H28 M17 28 H24" stroke="#7c562c" stroke-width="1.9" stroke-linecap="round"/>
+    <path d="M30 25 L31.6 28.4 L35 29 L32.5 31.3 L33.1 34.8 L30 33 L26.9 34.8 L27.5 31.3 L25 29 L28.4 28.4 Z" fill="url(#ig-gold)" stroke="#7c470b" stroke-width="0.9"/>
+  `,
+  auto_mine: `
+    <path d="M11 22 A13 13 0 0 1 35 16" fill="none" stroke="url(#ig-gold)" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="36,11 38,19 30,17" fill="#f5c85b"/>
+    <path d="M37 26 A13 13 0 0 1 13 32" fill="none" stroke="url(#ig-emerald)" stroke-width="3" stroke-linecap="round"/>
+    <polygon points="12,37 10,29 18,31" fill="#56c286"/>
+    <path d="M18 30 L30 18 M21 17 C26 17 30 21 31 27" fill="none" stroke="#f8fafc" stroke-width="2.4" stroke-linecap="round"/>
   `,
   // Siluetas tenues para slots vacíos del Paper-Doll
   slot_helmet: `<path d="M15 28 C15 16 19 12 24 12 C29 12 33 16 33 28 L31 36 L26 33 V26 H22 V33 L17 36 Z" fill="none" stroke="rgba(182,152,104,0.34)" stroke-width="2"/>`,

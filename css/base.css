@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Mercadere — Base Reset, Canvas & Shared Primitives
+   Mercadere — Base Reset, Canvas & Modern Shared Primitives (v2.0)
    ========================================================================== */
 *,
 *::before,
@@ -22,6 +22,8 @@ body {
   color: var(--text-parchment);
   touch-action: none;
   -webkit-font-smoothing: antialiased;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 168, 92, 0.45) transparent;
 }
 
 #gameCanvas {
@@ -47,127 +49,54 @@ body {
   border: 0;
 }
 
-/* Ornate Buttons */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--border-bronze);
-  border-radius: var(--radius-sm);
-  padding: 7px 12px;
-  font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  color: var(--text-parchment);
-  background: linear-gradient(180deg, #3c3125 0%, #241d16 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 226, 171, 0.2), 0 3px 8px rgba(0, 0, 0, 0.45);
-  transition: transform 0.1s ease, filter 0.15s ease, border-color 0.15s ease;
-}
-
-.btn:hover:not(:disabled) {
-  filter: brightness(1.12);
-  border-color: var(--border-bronze-strong);
-}
-
-.btn:active:not(:disabled) {
-  transform: translateY(1px) scale(0.97);
-}
-
-.btn:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-  filter: grayscale(0.4);
-}
-
-.btn-primary {
-  background: linear-gradient(180deg, #2d7fa3 0%, #1c536e 100%);
-  border-color: rgba(114, 198, 232, 0.55);
-}
-
-.btn-success {
-  background: linear-gradient(180deg, #2f8b58 0%, #1d5c39 100%);
-  border-color: rgba(103, 214, 150, 0.52);
-}
-
-.btn-gold {
-  background: linear-gradient(180deg, #e5b34f 0%, #a9731e 100%);
-  border-color: #f8de9d;
-  color: #1c1308;
-  text-shadow: 0 1px 0 rgba(255, 235, 190, 0.45);
-}
-
-.btn-danger {
-  background: linear-gradient(180deg, #b83228 0%, #7d1e17 100%);
-  border-color: rgba(242, 114, 102, 0.52);
-}
-
-.btn-ghost {
-  background: rgba(255, 240, 215, 0.08);
-  border-color: var(--border-subtle);
-}
-
-.btn-sm {
-  padding: 5px 9px;
-  font-size: 11px;
-}
-
-.btn-lg {
-  padding: 11px 22px;
-  font-size: 14px;
-  font-family: var(--font-display);
-  letter-spacing: 0.05em;
-}
-
-/* Status Tags */
+/* Unified Modern Pill Tags */
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: 4px;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
   border: 1px solid transparent;
+  white-space: nowrap;
 }
 
 .tag-up {
-  background: rgba(56, 161, 105, 0.22);
-  border-color: rgba(86, 194, 134, 0.4);
-  color: #7ee2aa;
+  background: rgba(56, 178, 114, 0.16);
+  border-color: rgba(92, 224, 150, 0.36);
+  color: #86efac;
 }
 
 .tag-down {
-  background: rgba(212, 56, 44, 0.22);
-  border-color: rgba(239, 83, 71, 0.4);
-  color: #ff9a91;
+  background: rgba(220, 63, 53, 0.18);
+  border-color: rgba(248, 113, 113, 0.42);
+  color: #fca5a5;
 }
 
 .tag-gold {
-  background: rgba(245, 200, 91, 0.16);
-  border-color: rgba(245, 200, 91, 0.42);
-  color: #fae096;
+  background: rgba(246, 204, 98, 0.14);
+  border-color: rgba(246, 204, 98, 0.38);
+  color: #fde68a;
 }
 
 .tag-aegean {
-  background: rgba(56, 150, 189, 0.2);
-  border-color: rgba(103, 191, 224, 0.42);
-  color: #9edcf3;
+  background: rgba(56, 164, 206, 0.18);
+  border-color: rgba(103, 208, 242, 0.38);
+  color: #bae6fd;
 }
 
 .tag-tier {
-  background: rgba(182, 131, 60, 0.2);
-  border-color: rgba(229, 190, 117, 0.35);
+  background: rgba(189, 140, 70, 0.18);
+  border-color: rgba(232, 199, 132, 0.34);
   color: var(--bronze-light);
 }
 
-/* Toasts */
+/* Modern Frosted Toasts */
 .toast-container {
   position: fixed;
-  top: 66px;
+  top: 64px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -176,42 +105,52 @@ body {
   gap: 6px;
   z-index: 80;
   pointer-events: none;
-  max-width: min(360px, 88vw);
+  max-width: min(380px, 90vw);
 }
 
 .toast {
-  background: linear-gradient(90deg, rgba(28, 22, 17, 0.97), rgba(20, 16, 12, 0.96));
-  border: 1px solid var(--border-bronze-strong);
-  border-left: 4px solid var(--gold);
+  background: rgba(18, 15, 13, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(232, 199, 132, 0.42);
+  border-left: 3px solid var(--gold);
   padding: 9px 15px;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   font-size: 12px;
-  line-height: 1.35;
+  font-weight: 500;
+  line-height: 1.38;
   color: var(--text-parchment);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62);
   animation: toastSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes toastSlideIn {
   from {
     opacity: 0;
-    transform: translateY(-12px);
+    transform: translateY(-10px) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
-/* Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Modern Standard Scrollbars + WebKit Fallback */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 168, 92, 0.42) transparent;
 }
-::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.25);
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(182, 131, 60, 0.5);
-  border-radius: 99px;
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(212, 168, 92, 0.42);
+    border-radius: 99px;
+  }
 }

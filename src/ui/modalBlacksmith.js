@@ -1,9 +1,9 @@
 // ============================================================================
-// Mercadere — Ventana del Herrero (Mejora de Herramientas + Astillero)
+// Mercadere — Ventana del Herrero (Lingotes Nv.3 + Mejora de Herramientas + Astillero)
 // ============================================================================
-// - Coloca Hacha, Pico, Pala o Caña (y equipo .glb desbloqueado) en el yunque.
-// - Muestra exactamente la aleación requerida y el costo en oro por nivel.
-// - Evoluciona herramientas de Nv.1 -> Nv.6 usando `upgradeToolWithBlacksmith`.
+// - Pestaña 1: Forjar Lingotes Nivel 3 a partir de Metales Refinados del Horno.
+// - Pestaña 2: Evolucionar Hacha, Pico, Pala, Caña y equipo 3D con Lingotes Nv.3.
+// - Pestaña 3: Astillero (mejoras de casco y velas del barco).
 // ============================================================================
 
 import {
@@ -15,7 +15,6 @@ import {
   saveGame
 } from '../core/state.js';
 import {
-  ALLOY_TIERS,
   TOOL_BASE_NAMES,
   TOOL_ROLES,
   UPGRADEABLE_TOOL_IDS,
@@ -25,100 +24,25 @@ import {
   getToolUpgradePlan,
   calculateUpgradeGoldFee
 } from '../data/upgrades.js';
-import { crafting } from '../systems/crafting.js';
+import { crafting, BLACKSMITH_INGOT_RECIPES } from '../systems/crafting.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { iconHTML } from './icons.js';
 import { heroPreview3D } from '../render/heroPreview3d.js';
 
 const ALLOY_CANDIDATE_IDS = new Set([
-  'cobre',
-  'hierro',
-  'plata',
-  'oro_mineral',
-  'rubi',
-  'mitril',
   'lingote_bronce',
   'lingote_hierro',
+  'lingote_plata',
   'lingote_acero',
   'lingote_oro',
-  'lingote_oricalco'
+  'lingote_oricalco',
+  'cobre_refinado',
+  'hierro_refinado',
+  'plata_refinada',
+  'oro_refinado',
+  'oricalco_refinado'
 ]);
-
-function ensureBlacksmithStyles() {
-  if (document.getElementById('bs-forge-inline-style')) return;
-  const style = document.createElement('style');
-  style.id = 'bs-forge-inline-style';
-  style.textContent = `
-    .bs-top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-    .bs-gold-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: rgba(16, 13, 9, 0.9);
-      border: 1px solid rgba(212, 167, 88, 0.55);
-      color: #f5d27a;
-      font-size: 12px;
-      font-weight: 800;
-    }
-    .bs-req-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 5px;
-    }
-    .bs-req-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 5px;
-      font-size: 11px;
-      font-weight: 700;
-      border: 1px solid rgba(160, 140, 108, 0.4);
-      background: rgba(14, 12, 10, 0.85);
-      color: #e9dec7;
-    }
-    .bs-req-chip.ok {
-      border-color: rgba(86, 194, 134, 0.72);
-      color: #9bf0be;
-      background: rgba(20, 52, 34, 0.65);
-    }
-    .bs-req-chip.missing {
-      border-color: rgba(239, 83, 71, 0.72);
-      color: #fca5a5;
-      background: rgba(66, 22, 18, 0.65);
-    }
-    .bs-obj-row.unowned {
-      opacity: 0.56;
-      filter: grayscale(0.45);
-      cursor: not-allowed;
-    }
-    .bs-role-badge {
-      display: inline-block;
-      font-size: 9.5px;
-      font-weight: 700;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: rgba(196, 148, 72, 0.16);
-      border: 1px solid rgba(196, 148, 72, 0.35);
-      color: #e4c58a;
-      margin-left: 4px;
-    }
-    .bs-mat-accepted {
-      box-shadow: 0 0 0 1px rgba(86, 194, 134, 0.85), 0 0 10px rgba(86, 194, 134, 0.28);
-    }
-  `;
-  document.head.appendChild(style);
-}
 
 function getRarityForLevel(lv) {
   if (lv >= 6) return 'mythic';
@@ -131,7 +55,6 @@ function getRarityForLevel(lv) {
 function getBlacksmithCatalog() {
   const list = [];
 
-  // 1. Siempre mostrar las 4 herramientas del cinturón (Hacha, Pico, Pala, Caña)
   for (const toolKey of UPGRADEABLE_TOOL_IDS) {
     const lv = Math.max(0, Number(state.tools?.[toolKey]) || 0);
     const def = GameData.tools[toolKey];
@@ -143,17 +66,19 @@ function getBlacksmithCatalog() {
       owned: lv > 0,
       level: lv,
       role,
-      name: lv > 0 ? tierObj?.title || TOOL_BASE_NAMES[toolKey] || toolKey : `${TOOL_BASE_NAMES[toolKey] || toolKey} (Sin fabricar)`,
+      name:
+        lv > 0
+          ? tierObj?.title || TOOL_BASE_NAMES[toolKey] || toolKey
+          : `${TOOL_BASE_NAMES[toolKey] || toolKey} (Sin fabricar)`,
       baseName: TOOL_BASE_NAMES[toolKey] || toolKey,
       iconKey: def?.iconKey || `tool_${toolKey}`,
       statLine:
         lv > 0
           ? `Poder ${tierObj?.power || lv} · ${role}`
-          : `Fabrícala en Nv.1 en la Mesa de Crafteo`
+          : 'Fabrícala en Nv.1 a mano o en la Mesa de Crafteo'
     });
   }
 
-  // 2. Equipo 3D (.glb) desbloqueado (ej. Maza y Coraza Guardia de la Llanura)
   for (const wId of state.unlockedWeapons || []) {
     const w = GameData.weapons[wId];
     if (!w || w.id === 'none') continue;
@@ -204,6 +129,85 @@ function pickBestMatchingAlloy(currentLevel) {
     }
   }
   return bestId;
+}
+
+function renderIngotsForgeSubtab(ui, bodyEl) {
+  const banner = document.createElement('div');
+  banner.className = 'card highlight-card';
+  banner.innerHTML = `
+    <div style="flex:1">
+      <div class="metal-flow-strip" aria-label="Progresión de metales en 3 niveles">
+        <span class="metal-stage-pill">1. Mineral Bruto</span>
+        <span class="metal-stage-arrow">→</span>
+        <span class="metal-stage-pill">2. Metal Refinado (Horno)</span>
+        <span class="metal-stage-arrow">→</span>
+        <span class="metal-stage-pill active">3. Lingote (Herrero)</span>
+      </div>
+      <div class="card-title">${iconHTML('lingote_bronce', 20)} Forja de Lingotes (Nivel 3)</div>
+      <div class="card-sub">
+        Trae <strong>Metales Refinados</strong> de tu Horno y Carbón para templar Lingotes de Nivel 3, indispensables para herramientas Nv.2–6, joyas y reliquias avanzadas.
+      </div>
+    </div>
+  `;
+  bodyEl.appendChild(banner);
+
+  for (const rec of BLACKSMITH_INGOT_RECIPES) {
+    const check = crafting.canForgeBlacksmithIngot(rec.id);
+    const outItem = GameData.itemMap[rec.outputId];
+    const ownedOut = state.inventory[rec.outputId] || 0;
+
+    const chipsHtml = rec.inputs
+      .map((inp) => {
+        const it = GameData.itemMap[inp.id];
+        const have = state.inventory[inp.id] || 0;
+        return `<span class="mat-chip ${have >= inp.qty ? 'ok' : 'missing'}">${iconHTML(it?.iconKey || 'cobre_refinado', 14)} ${it?.name || inp.id}: ${have}/${inp.qty}</span>`;
+      })
+      .join('');
+
+    const goldChip =
+      check.goldCost > 0
+        ? `<span class="mat-chip ${state.gold >= check.goldCost ? 'ok' : 'missing'}">${iconHTML('gold_coin', 14)} ${check.goldCost}</span>`
+        : '';
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-info">
+        <div class="rpg-slot rarity-${outItem?.rarity || 'rare'}" style="width:48px;height:48px;pointer-events:none;flex-shrink:0">
+          ${iconHTML(outItem?.iconKey || rec.outputId, 32)}
+          <span class="slot-qty">×${ownedOut}</span>
+        </div>
+        <div>
+          <div class="card-title">
+            ${rec.name}
+            <span class="tag tag-gold">Nivel 3</span>
+            <span class="tag tag-up">+${rec.xp} XP</span>
+          </div>
+          <div class="card-sub">${rec.desc}</div>
+          <div class="mat-list">${chipsHtml}${goldChip}</div>
+        </div>
+      </div>
+      <div class="card-actions">
+        <button type="button" class="btn btn-gold btn-sm" data-bs-ingot="${rec.id}" ${check.ok ? '' : 'disabled'}>
+          ${check.ok ? 'Forjar Lingote' : 'Faltan mats'}
+        </button>
+      </div>
+    `;
+    bodyEl.appendChild(card);
+  }
+
+  bodyEl.querySelectorAll('[data-bs-ingot]').forEach((btn) => {
+    btn.onclick = () => {
+      const res = crafting.forgeBlacksmithIngot(btn.dataset.bsIngot);
+      if (res.ok) {
+        ui.toast(res.message);
+        ui.refreshHUD();
+        ui.renderModal();
+      } else {
+        ui.toast(res.reason || 'No se pudo forjar el lingote.');
+      }
+    };
+  });
 }
 
 function renderShipUpgradesSubtab(ui, bodyEl) {
@@ -270,18 +274,23 @@ function renderShipUpgradesSubtab(ui, bodyEl) {
 }
 
 export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
-  ensureBlacksmithStyles();
-  titleEl.textContent = 'Herrero Damón — Mejora de Herramientas';
+  titleEl.textContent = 'Herrero Damón — Forja de Lingotes y Mejoras';
 
-  if (!ui.blacksmithTab || ui.blacksmithTab === 'chaos') ui.blacksmithTab = 'forge';
+  if (!ui.blacksmithTab || !['ingots', 'forge', 'ship'].includes(ui.blacksmithTab)) {
+    ui.blacksmithTab = 'ingots';
+  }
   const tabs = [
+    { id: 'ingots', label: 'Forjar Lingotes (Nv.3)', iconKey: 'lingote_bronce' },
     { id: 'forge', label: 'Mejorar Herramientas', iconKey: 'craft_anvil' },
     { id: 'ship', label: 'Astillero (Barco)', iconKey: 'sail_ship' }
   ];
 
+  tabsEl.setAttribute('role', 'tablist');
   for (const t of tabs) {
     const b = document.createElement('button');
     b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(ui.blacksmithTab === t.id));
     b.className = `tab-btn ${ui.blacksmithTab === t.id ? 'active' : ''}`;
     b.innerHTML = `${iconHTML(t.iconKey, 16)} <span>${t.label}</span>`;
     b.onclick = () => {
@@ -289,6 +298,11 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
       ui.renderModal();
     };
     tabsEl.appendChild(b);
+  }
+
+  if (ui.blacksmithTab === 'ingots') {
+    renderIngotsForgeSubtab(ui, bodyEl);
+    return;
   }
 
   if (ui.blacksmithTab === 'ship') {
@@ -315,7 +329,6 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
     ([id, qty]) => qty > 0 && ALLOY_CANDIDATE_IDS.has(id)
   );
 
-  // Limpiar aleación si ya no hay stock o autoseleccionar la válida del siguiente nivel
   if (ui.bsAlloyId && !(state.inventory[ui.bsAlloyId] > 0)) {
     ui.bsAlloyId = null;
   }
@@ -349,7 +362,7 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
       canUpgrade: false,
       step: null,
       goldCost: 0,
-      hint: 'Primero fabrica una herramienta Nv.1 (Hacha, Pico, Pala o Caña) en tu Mesa de Crafteo.'
+      hint: 'Primero fabrica una herramienta primitiva Nv.1 a mano o en tu Mesa de Crafteo.'
     };
   }
 
@@ -362,22 +375,22 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
 
   const slot1Html = activeObj
     ? `<button type="button" class="rpg-slot rarity-${getRarityForLevel(activeObj.level)} selected" id="bs-slot-obj" title="${activeObj.name} (Nv.${activeObj.level})">
-        ${iconHTML(activeObj.iconKey, 38)}
+        ${iconHTML(activeObj.iconKey, 36)}
         <span class="slot-qty">Nv.${activeObj.level}</span>
       </button>`
-    : `<div class="rpg-slot empty-slot"><span style="font-size:10px;color:var(--text-muted)">Ranura 1<br/>Herramienta</span></div>`;
+    : `<div class="rpg-slot empty-slot"><span style="font-size:10px;color:var(--text-muted)">Ranura 1<br/>Equipo</span></div>`;
 
   const slot2Html = matItem
     ? `<button type="button" class="rpg-slot rarity-${matItem.rarity || 'common'} selected" id="bs-clear-mat" title="${matItem.name} (Toca para quitar)">
-        ${iconHTML(matItem.iconKey, 38)}
+        ${iconHTML(matItem.iconKey, 36)}
         <span class="slot-qty">×${matOwned}</span>
       </button>`
-    : `<div class="rpg-slot empty-slot"><span style="font-size:10px;color:var(--text-muted)">Ranura 2<br/>Material</span></div>`;
+    : `<div class="rpg-slot empty-slot"><span style="font-size:10px;color:var(--text-muted)">Ranura 2<br/>Lingote Nv.3</span></div>`;
 
   const previewHtml =
     activeObj && nextStep
       ? `<div class="rpg-slot bench-output-slot rarity-${nextStep.rarity} ${canForge ? 'ready-glow' : ''}">
-          ${iconHTML(activeObj.iconKey, 42)}
+          ${iconHTML(activeObj.iconKey, 40)}
           <span class="slot-qty" style="color:${canForge ? '#7ee2aa' : '#f5d27a'}">Nv.${nextStep.toLevel}</span>
         </div>`
       : `<div class="rpg-slot empty-slot bench-output-slot"><span style="font-size:10px;color:var(--text-muted)">${activeObj ? `Máx Nv.${MAX_TOOL_LEVEL}` : 'Resultado'}</span></div>`;
@@ -391,9 +404,10 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
           })
         : null;
 
-    const reqMatId = ui.bsAlloyId && nextStep.acceptedMaterials.includes(ui.bsAlloyId)
-      ? ui.bsAlloyId
-      : plan?.selectedMaterialId || nextStep.acceptedMaterials[0];
+    const reqMatId =
+      ui.bsAlloyId && nextStep.acceptedMaterials.includes(ui.bsAlloyId)
+        ? ui.bsAlloyId
+        : plan?.selectedMaterialId || nextStep.acceptedMaterials[0];
     const reqMatObj = GameData.itemMap[reqMatId];
     const reqMatOwned = Math.max(0, Number(state.inventory?.[reqMatId]) || 0);
     const hasEnoughMat = reqMatOwned >= nextStep.qty;
@@ -418,8 +432,8 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
       activeObj.kind === 'tool'
         ? `Poder ${GameData.tools[activeObj.id]?.tiers?.[nextStep.toLevel - 1]?.power || nextStep.toLevel}`
         : activeObj.kind === 'weapon'
-          ? `+5 ATK · +2% Crítico`
-          : `+3 DEF · +18 HP Máx.`;
+          ? '+5 ATK · +2% Crítico'
+          : '+3 DEF · +18 HP Máx.';
     detailHtml = `
       <div class="card-title">${activeObj.baseName} Nv.${activeObj.level} → <span style="color:#f5c85b">${nextStep.tierName} (Nv.${nextStep.toLevel})</span></div>
       <div class="card-sub">${nextPowerText}${evalRes.status !== 'ready' ? ` · <span style="color:#fca5a5">${evalRes.hint}</span>` : ''}</div>
@@ -435,13 +449,13 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
         ? `Subir a Nv.${nextStep.toLevel}`
         : state.gold < fee
           ? `Falta Oro (${fee})`
-          : 'Faltan Materiales';
+          : 'Falta Lingote Nv.3';
 
   forgePanel.innerHTML = `
     <div class="bs-top-bar">
       <div class="section-heading" style="margin:0;flex:1">
         <span>Yunque de Mejoras</span>
-        <span class="tag tag-gold">Nv.1 → Nv.${MAX_TOOL_LEVEL}</span>
+        <span class="tag tag-gold">Lingotes Nv.3 · Nv.1 → Nv.${MAX_TOOL_LEVEL}</span>
       </div>
       <div class="bs-gold-pill" title="Tu Oro">${iconHTML('gold_coin', 14)} <span>${state.gold.toLocaleString('es-AR')}</span></div>
     </div>
@@ -465,7 +479,7 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
   `;
   bodyEl.appendChild(forgePanel);
 
-  // ---- SELECTORES EN 2 COLUMNAS: 1) HERRAMIENTAS/EQUIPO  2) MATERIALES ----
+  // ---- SELECTORES EN 2 COLUMNAS: 1) HERRAMIENTAS/EQUIPO  2) LINGOTES ----
   const split = document.createElement('div');
   split.className = 'workbench-split';
 
@@ -507,10 +521,10 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
   const rightCol = document.createElement('div');
   rightCol.className = 'recipe-book-panel';
   rightCol.innerHTML = `
-    <div class="section-heading"><span>2. Materiales de Mejora</span><span>${alloyEntries.length}</span></div>
+    <div class="section-heading"><span>2. Lingotes Nv.3 Disponibles</span><span>${alloyEntries.length}</span></div>
     ${
       alloyEntries.length === 0
-        ? '<div class="card-sub" style="padding:8px">No llevas minerales ni lingotes. Mina en las cuevas de las islas y funde lingotes en el Horno.</div>'
+        ? '<div class="card-sub" style="padding:8px">No llevas Lingotes Nv.3. Refina mineral en tu Horno y usa la pestaña <strong>Forjar Lingotes (Nv.3)</strong> aquí mismo.</div>'
         : `<div class="slot-grid">
           ${alloyEntries
             .map(([id, qty]) => {
@@ -523,7 +537,7 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
                   type="button"
                   class="rpg-slot rarity-${it.rarity || 'common'} ${sel ? 'selected' : ''} ${isAccepted ? 'bs-mat-accepted' : ''}"
                   data-bs-mat="${id}"
-                  title="${it.name}${isAccepted ? ' (Compatible con el siguiente nivel)' : ''}"
+                  title="${it.name}${isAccepted ? ' (Compatible con el siguiente nivel)' : ' (Forja Lingotes Nv.3 en la pestaña 1)'}"
                 >
                   ${iconHTML(it.iconKey, 34)}
                   <span class="slot-qty">×${qty}</span>
@@ -575,7 +589,6 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
       if (activeObj.kind === 'tool') {
         const res = upgradeToolWithBlacksmith(activeObj.id, ui.bsAlloyId);
         if (res.ok) {
-          // Sincronizar nivel si existe entrada heredada de herramienta en bagGrid
           for (const entry of state.bagGrid || []) {
             if (entry.kind === 'tool' && entry.id === activeObj.id) {
               entry.level = res.newLevel;
@@ -598,7 +611,6 @@ export function renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl) {
         return;
       }
 
-      // Mejora de arma/pechera .glb desbloqueada
       const res = crafting.forgeBlacksmithUpgrade(activeObj.kind, activeObj.id, ui.bsAlloyId);
       if (res.ok) {
         audio.playUpgrade();

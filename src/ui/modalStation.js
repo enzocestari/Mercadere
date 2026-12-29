@@ -139,6 +139,10 @@ export function renderPhysicalUpgradeCard(ui, islandId, c, parentEl, allowDemoli
 function getActiveBonusSummary(c, def) {
   const lv = c.level || 1;
   switch (c.type) {
+    case 'campfire':
+      return 'Descanso gratuito junto al fuego (100% HP y Energía al instante).';
+    case 'stone_cottage':
+      return `Descanso gratuito en tu primera casita (100% HP/Energía) y +${lv * 15} Energía máxima.`;
     case 'refuge_house':
       return `Descanso gratuito (100% HP/Energía) y +${lv * 20} Energía máxima permanente.`;
     case 'healing_shrine':
@@ -196,8 +200,10 @@ export function renderStationModal(ui, titleEl, tabsEl, bodyEl) {
   actionsCard.style.gap = '8px';
 
   const quickButtons = [];
-  if (c.type === 'refuge_house' || c.type === 'stone_cottage') {
-    quickButtons.push(`<button class="btn btn-success" id="st-rest">Dormir en la Cama (100% HP/EN · Día +1)</button>`);
+  if (c.type === 'campfire') {
+    quickButtons.push(`<button class="btn btn-success" id="st-rest">Descansar en la Hoguera (100% HP/EN Gratis)</button>`);
+  } else if (c.type === 'refuge_house' || c.type === 'stone_cottage') {
+    quickButtons.push(`<button class="btn btn-success" id="st-rest">Descansar en la Cama (100% HP/EN Gratis)</button>`);
   } else if (c.type === 'alchemy_tower') {
     quickButtons.push(`<button class="btn btn-success" id="st-open-alchemy">Abrir Alquimia</button>`);
   } else if (c.type === 'private_shipyard') {

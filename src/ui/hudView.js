@@ -17,6 +17,7 @@ import { getZoneAtPosition } from '../data/islands.js';
 import { economy } from '../systems/economy.js';
 import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
+import { getGatherProfile } from '../systems/world.js';
 import { iconHTML } from './icons.js';
 
 const FOG_COLS = 28;
@@ -265,6 +266,103 @@ function syncEnemyTargetBar() {
   }
 }
 
+let lastGatherIconKey = '';
+
+function syncGatherHUD(world) {
+  const barEl = document.getElementById('hud-gather-bar');
+  const vignetteEl = document.getElementById('hud-danger-vignette');
+  const autoBtn = document.getElementById('btn-auto-gather');
+  const autoLabel = document.getElementById('auto-gather-label');
+
+  const session = world?.gatherSession?.active ? world.gatherSession : null;
+  const near = world?.nearestTarget;
+  const nearNode = near && (near.kind === 'tree' || near.kind === 'rock') ? near.ref : null;
+  const underAttack = Boolean(session && session.attackedAlertTimer > 0);
+
+  if (vignetteEl) {
+    vignetteEl.classList.toggle('active', underAttack);
+  }
+
+  if (barEl) {
+    if (!session || !session.node) {
+      barEl.classList.add('hidden');
+      barEl.classList.remove('is-auto', 'is-danger');
+    } else {
+      const n = session.node;
+      const itemObj = GameData.itemMap[n.item];
+      const maxC = Math.max(1, n.maxCharges || 10);
+      const curC = Math.max(0, n.charges ?? maxC);
+      const pct = Math.max(0, Math.min(100, Math.round((session.elapsed / Math.max(0.1, session.duration)) * 100)));
+      const remSec = Math.max(0, session.duration - session.elapsed).toFixed(1);
+
+      barEl.classList.remove('hidden');
+      barEl.classList.toggle('is-auto', Boolean(session.auto));
+      barEl.classList.toggle('is-danger', underAttack);
+
+      const icoEl = document.getElementById('hud-gather-icon');
+      const iconKey = itemObj?.iconKey || (session.isTree ? 'roble' : 'piedra');
+      if (icoEl && iconKey !== lastGatherIconKey) {
+        lastGatherIconKey = iconKey;
+        icoEl.innerHTML = iconHTML(iconKey, 24);
+      }
+
+      const nameEl = document.getElementById('hud-gather-name');
+      if (nameEl) nameEl.textContent = itemObj?.name || n.item;
+
+      const chEl = document.getElementById('hud-gather-charges');
+      if (chEl) chEl.textContent = `${curC}/${maxC}`;
+
+      const modeEl = document.getElementById('hud-gather-mode');
+      if (modeEl) {
+        modeEl.textContent = underAttack
+          ? '⚠ ¡BAJO ATAQUE!'
+          : session.auto
+            ? session.isTree
+              ? 'AUTO-TALAR'
+              : 'AUTO-MINAR'
+            : 'EXTRAYENDO';
+      }
+
+      const subEl = document.getElementById('hud-gather-sub');
+      if (subEl) {
+        const toolTag = session.bareHand
+          ? 'Mano limpia'
+          : `${session.isTree ? 'Hacha' : 'Pico'} Nv.${session.toolLevel}`;
+        const penTag = session.penalized ? ' · Nodo duro' : '';
+        const riskTag = session.auto && !world?.island?.isSafeZone ? ' · Ruido activo' : '';
+        subEl.textContent = underAttack
+          ? `¡Recibiste -${session.lastHitDmg || 1} HP! Cancela o defiéndete.`
+          : `${toolTag}${penTag}${riskTag} · ${remSec}s`;
+      }
+
+      const fillEl = document.getElementById('hud-gather-fill');
+      if (fillEl) fillEl.style.width = `${pct}%`;
+
+      const defBtn = document.getElementById('btn-gather-defend');
+      if (defBtn) defBtn.classList.toggle('hidden', !underAttack);
+    }
+  }
+
+  if (autoBtn && autoLabel) {
+    const activeAuto = Boolean(session?.auto);
+    let canShow = Boolean(session);
+    let isTree = Boolean(session?.isTree);
+
+    if (!canShow && nearNode && !building.isBuildMode()) {
+      const toolKey = nearNode.kind === 'tree' ? 'axe' : 'pickaxe';
+      const prof = getGatherProfile(nearNode, state.tools?.[toolKey] || 0);
+      if (prof.allowed) {
+        canShow = true;
+        isTree = nearNode.kind === 'tree';
+      }
+    }
+
+    autoBtn.classList.toggle('hidden', !canShow);
+    autoBtn.classList.toggle('is-active', activeAuto);
+    autoLabel.textContent = activeAuto ? 'Parar' : isTree ? 'Auto-talar' : 'Auto-minar';
+  }
+}
+
 export function refreshHUD(world) {
   bindMinimapToggle();
 
@@ -346,6 +444,7 @@ export function refreshHUD(world) {
   if (potEl) potEl.textContent = potionQty;
 
   syncEnemyTargetBar();
+  syncGatherHUD(world);
   renderMinimap(world);
 
   const btn = document.getElementById('btn-action');
@@ -360,7 +459,7 @@ export function refreshHUD(world) {
     ? activeTool.iconKey
     : stats.weapon?.id && stats.weapon.id !== 'none'
       ? stats.weapon.iconKey
-      : 'gl_mace';
+      : 'hand_craft';
 
   if (building.isBuildMode()) {
     desiredIconKey = 'build_temple';
@@ -371,7 +470,7 @@ export function refreshHUD(world) {
     labelEl.textContent = t.label || 'Usar';
     if (t.kind === 'enemy') btn.classList.add('combat-mode');
   } else {
-    labelEl.textContent = 'Atacar';
+    labelEl.textContent = stats.weapon?.id && stats.weapon.id !== 'none' ? 'Atacar' : 'Golpear';
     btn.classList.add('idle-mode');
   }
 

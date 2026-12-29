@@ -124,6 +124,24 @@ export class UIController {
       this.refreshHUD();
     });
 
+    document.getElementById('btn-auto-gather')?.addEventListener('click', () => {
+      if (this.isBlockingOverlay()) return;
+      audio.unlock();
+      this.world.toggleAutoGather?.();
+      this.refreshHUD();
+    });
+
+    document.getElementById('btn-gather-cancel')?.addEventListener('click', () => {
+      this.world.cancelGather?.('user');
+      this.refreshHUD();
+    });
+
+    document.getElementById('btn-gather-defend')?.addEventListener('click', () => {
+      audio.unlock();
+      this.world.defendFromGather?.();
+      this.refreshHUD();
+    });
+
     document.getElementById('btn-potion')?.addEventListener('click', () => {
       if (!this.isBlockingOverlay()) this.quickDrinkPotion();
     });
@@ -146,7 +164,22 @@ export class UIController {
     bus.on('day_rollover', () => this.advanceDay());
     bus.on('level_up', ({ level }) => {
       audio.playUpgrade();
-      this.toast(`¡Subiste a Nivel ${level}! +2 puntos de maestría en Héroe.`);
+      this.toast(`¡Subiste a Nivel ${level}! +2 puntos de maestría en Héroe y +1% éxito en Horno.`);
+    });
+    bus.on('furnace_cycle_done', ({ uid, ok, outputId, successPct }) => {
+      if (this.currentModal === 'furnace' && this.modalContext?.uid === uid) {
+        const outName = GameData.itemMap[outputId]?.name || outputId;
+        this.toast(
+          ok
+            ? `🔥 Horno (${successPct}%): +1 ${outName}`
+            : `💨 Horno (${successPct}%): mineral perdido en escoria.`
+        );
+        this.renderModal();
+      }
+    });
+    bus.on('gather_under_attack', ({ enemyName, dmg }) => {
+      this.toast(`⚠ ¡Te atacan mientras recolectas! ${enemyName || 'Enemigo'} (-${dmg} HP)`);
+      this.refreshHUD();
     });
     bus.on('build_mode_changed', ({ active, def }) => {
       const bar = document.getElementById('build-mode-bar');
@@ -198,6 +231,14 @@ export class UIController {
 
   refreshHUD() {
     renderHUD(this.world);
+    // Actualizar barra de progreso del Horno en vivo si está abierto
+    if (this.currentModal === 'furnace' && this.modalContext?.uid) {
+      const now = performance.now();
+      if (!this._lastFurnaceTick || now - this._lastFurnaceTick >= 420) {
+        this._lastFurnaceTick = now;
+        this.renderModal();
+      }
+    }
   }
 
   advanceDay(fullHeal = false) {
@@ -211,7 +252,7 @@ export class UIController {
     const extras = [];
     if (summary.passiveGold > 0) extras.push(`+${summary.passiveGold} oro de tus bazares`);
     if (summary.producedCount > 0) extras.push(`+${summary.producedCount} recursos en talleres`);
-    if (summary.smeltedCount > 0) extras.push(`+${summary.smeltedCount} lingotes en hornos`);
+    if (summary.smeltedCount > 0) extras.push(`+${summary.smeltedCount} metales refinados en hornos`);
     const extraText = extras.length ? ` · ${extras.join(' · ')}` : '';
     this.toast(`Amanece el Día ${state.day}. ${fullHeal ? 'HP y Energía al 100%' : 'Energía restaurada'}${extraText}.`);
 
@@ -335,8 +376,16 @@ export class UIController {
     else if (this.currentModal === 'chest') renderChestModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'station') renderStationModal(this, titleEl, tabsEl, bodyEl);
 
-    // Ocultar por completo la barra .modal-tabs si no hay pestañas (CERO pestañas en Héroe/Inventario)
-    tabsEl.classList.toggle('hidden', tabsEl.children.length === 0);
+    // Normalizar accesibilidad ARIA en todas las pestañas de modales
+    const hasTabs = tabsEl.children.length > 0;
+    tabsEl.classList.toggle('hidden', !hasTabs);
+    if (hasTabs) {
+      tabsEl.setAttribute('role', 'tablist');
+      tabsEl.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(btn.classList.contains('active')));
+      });
+    }
 
     bodyEl.scrollTop = keepScroll ? prevScrollTop : 0;
   }

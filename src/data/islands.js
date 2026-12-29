@@ -226,8 +226,14 @@ export const ISLANDS_DATA = [
       { id: 'refuge_fish_e', type: ZONE_TYPES.FISHING, name: 'Costa Serena', x: 1720, y: 1400, radius: 160 }
     ],
     resources: {
-      trees: [],
-      rocks: [],
+      trees: [
+        { item: 'roble', count: 10 }
+      ],
+      rocks: [
+        { item: 'piedra', count: 8 },
+        { item: 'carbon', count: 3 },
+        { item: 'cobre', count: 3 }
+      ],
       fish: [
         { pool: ['sardina', 'atun'], x: 680, y: 1410 },
         { pool: ['sardina', 'atun'], x: 1720, y: 1400 }

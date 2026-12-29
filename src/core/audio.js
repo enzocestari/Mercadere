@@ -150,6 +150,12 @@ class AudioEngine {
     this.tone(175, 'sawtooth', 0.15, 0.08, 115);
     this.vibrate(30);
   }
+
+  playDangerAlert() {
+    this.tone(620, 'sawtooth', 0.11, 0.1, 440, 0);
+    this.tone(860, 'square', 0.14, 0.11, 520, 0.12);
+    this.vibrate([45, 35, 70]);
+  }
 }
 
 export const audio = new AudioEngine();

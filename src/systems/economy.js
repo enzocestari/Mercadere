@@ -31,7 +31,7 @@ export class EconomySystem {
         cycleDaysLeft: 4,
         activeEpisode: null,
         pendingRumor: null,
-        newsLog: ['Día 1: Desembarcas en Ágora Segura (Safety) con 180 dracmas de oro.'],
+        newsLog: ['Día 1: Comienzas desde cero en tu Isla Privada virgen. Recolecta madera y piedra a mano para fabricar tus primeras herramientas.'],
         markets: {}
       };
     }

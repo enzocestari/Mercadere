@@ -1380,7 +1380,7 @@ export class GameRenderer {
           const outQty = refuge.getFurnaceOutputTotal(c.uid);
           const lit = refuge.isFurnaceLit(c.uid);
           if (outQty > 0) {
-            drawPlaque(pos.x, pos.y - 19, `+${outQty} lingotes`, 'rgba(245, 200, 91, 0.9)', '#fde68a');
+            drawPlaque(pos.x, pos.y - 19, `+${outQty} refinados`, 'rgba(245, 200, 91, 0.9)', '#fde68a');
           } else if (lit) {
             drawPlaque(pos.x, pos.y - 19, 'Fundiendo...', 'rgba(249, 115, 22, 0.9)', '#fed7aa');
           }
@@ -1422,22 +1422,64 @@ export class GameRenderer {
       drawPlaque(pos.x, pos.y, npc.name);
     }
 
-    // 5. Barras de vida de árboles y vetas al golpear
+    // 5. Contador de cargas y barra de extracción sobre árboles y vetas (Punto 4)
+    const activeGather = world.gatherSession?.active ? world.gatherSession : null;
+    const nearNodeRef =
+      world.nearestTarget && (world.nearestTarget.kind === 'tree' || world.nearestTarget.kind === 'rock')
+        ? world.nearestTarget.ref
+        : null;
+    ctx.font = '700 10px Inter, system-ui, sans-serif';
+
     for (let i = 0; i < world.nodes.length; i++) {
       const n = world.nodes[i];
-      if (n.depleted || n.hp >= n.maxHp) continue;
-      const pos = this.projectToScreen(n.x, n.kind === 'tree' ? 66 : 36, n.y);
-      if (!pos) continue;
-      const bw = 42;
+      if (n.depleted) continue;
+      const isGathering = Boolean(activeGather && activeGather.node === n);
+      const isTargeted = n === nearNodeRef;
+      const maxC = Math.max(1, n.maxCharges || n.maxHp || 10);
+      const curC = Math.max(0, n.charges ?? n.hp ?? maxC);
+      const isDamaged = curC < maxC;
+      const dist = Math.hypot(n.x - px, n.y - py);
+      if (!isGathering && !isTargeted && !isDamaged && !(n.isRichVein && dist < 240)) continue;
+
+      const scaleH = n.visualScale || 1;
+      const pos = this.projectToScreen(n.x, (n.kind === 'tree' ? 62 : 36) * scaleH, n.y);
+      if (!pos || pos.x < -70 || pos.x > this.w + 70 || pos.y < 14 || pos.y > this.h - 14) continue;
+
+      const itemObj = GameData.itemMap[n.item];
+      const badgeLabel = n.isRichVein
+        ? `★ ${itemObj?.name || n.item} ${curC}/${maxC}`
+        : `${itemObj?.name || n.item} · ${curC}/${maxC}`;
+      drawPlaque(
+        pos.x,
+        pos.y - 11,
+        badgeLabel,
+        isGathering
+          ? activeGather.auto
+            ? 'rgba(245, 200, 91, 0.95)'
+            : 'rgba(86, 194, 134, 0.9)'
+          : n.isRichVein
+            ? 'rgba(56, 189, 248, 0.9)'
+            : 'rgba(182, 148, 92, 0.65)',
+        isGathering ? '#fff7d6' : n.isRichVein ? '#bae6fd' : '#f3ece0'
+      );
+
+      // Barra de cargas restantes
+      const bw = isGathering ? 58 : 44;
       const bh = 5;
-      const ratio = Math.max(0, Math.min(1, n.hp / Math.max(1, n.maxHp)));
-      ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
-      ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
-      ctx.fillStyle = n.kind === 'tree' ? '#56c286' : '#e5b853';
-      ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
-      ctx.strokeStyle = 'rgba(210, 168, 96, 0.55)';
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
+      const chargeRatio = Math.max(0, Math.min(1, curC / maxC));
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.9)';
+      ctx.fillRect(pos.x - bw / 2 - 1, pos.y + 1, bw + 2, bh + 2);
+      ctx.fillStyle = n.kind === 'tree' ? '#4ade80' : n.isRichVein ? '#38bdf8' : '#f5c85b';
+      ctx.fillRect(pos.x - bw / 2, pos.y + 2, bw * chargeRatio, bh);
+
+      // Barra de progreso continuo de la unidad en extracción
+      if (isGathering) {
+        const progRatio = Math.max(0, Math.min(1, activeGather.elapsed / Math.max(0.1, activeGather.duration)));
+        ctx.fillStyle = 'rgba(10, 12, 16, 0.92)';
+        ctx.fillRect(pos.x - bw / 2 - 1, pos.y + 9, bw + 2, 5);
+        ctx.fillStyle = activeGather.attackedAlertTimer > 0 ? '#ef4444' : '#38bdf8';
+        ctx.fillRect(pos.x - bw / 2, pos.y + 10, bw * progRatio, 3);
+      }
     }
 
     // 6. Barras de vida de Enemigos, Élites y Monstruos Finales

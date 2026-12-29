@@ -54,7 +54,7 @@
         <span class="hud-chip-stat" title="Nivel">Nv.<strong id="hud-level">1</strong></span>
         <span class="hud-chip-stat hud-chip-gold" title="Oro">
           <span data-icon="gold_coin" data-size="11"></span>
-          <span id="hud-gold">180</span>
+          <span id="hud-gold">0</span>
         </span>
       </div>
 
@@ -99,6 +99,33 @@
     <div class="economy-ticker hidden" id="hud-ticker" aria-hidden="true">
       <span class="herald-badge" id="hud-cycle">Estabilidad</span>
       <span id="hud-event-text"></span>
+    </div>
+  </div>
+
+  <!-- Alerta visual de peligro al recibir daño durante Auto-minar / Auto-talar -->
+  <div id="hud-danger-vignette" class="hud-danger-vignette" aria-hidden="true"></div>
+
+  <!-- Barra en vivo de Extracción de Vetas / Auto-minar -->
+  <div id="hud-gather-bar" class="hud-gather-bar hidden" role="status" aria-live="polite">
+    <div class="hud-gather-top">
+      <div class="hud-gather-id">
+        <span id="hud-gather-icon" class="hud-gather-icon"></span>
+        <div class="hud-gather-titles">
+          <div class="hud-gather-title-row">
+            <strong id="hud-gather-name">Veta</strong>
+            <span id="hud-gather-charges" class="hud-gather-charges">10/10</span>
+            <span id="hud-gather-mode" class="hud-gather-mode-chip">Extrayendo</span>
+          </div>
+          <div id="hud-gather-sub" class="hud-gather-sub">Mano limpia · 16.0s</div>
+        </div>
+      </div>
+      <div class="hud-gather-actions">
+        <button id="btn-gather-defend" class="btn btn-danger btn-sm hidden" type="button">¡Defenderse!</button>
+        <button id="btn-gather-cancel" class="btn btn-ghost btn-sm" type="button">Cancelar</button>
+      </div>
+    </div>
+    <div class="hud-gather-track">
+      <div id="hud-gather-fill" class="hud-gather-fill" style="width:0%"></div>
     </div>
   </div>
 
@@ -159,12 +186,18 @@
     </div>
 
     <div class="action-cluster">
-      <button id="btn-potion" class="potion-action-btn" type="button" title="Poción de Vida (1)">
-        <span data-icon="pocion_ambrosia" data-size="22"></span>
-        <span id="hud-potion-count" class="potion-count-badge">2</span>
-      </button>
+      <div class="action-secondary-row">
+        <button id="btn-auto-gather" class="auto-gather-btn hidden" type="button" title="Auto-minar / Auto-talar">
+          <span data-icon="auto_mine" data-size="20"></span>
+          <small id="auto-gather-label">Auto</small>
+        </button>
+        <button id="btn-potion" class="potion-action-btn" type="button" title="Poción de Vida (1)">
+          <span data-icon="pocion_ambrosia" data-size="22"></span>
+          <span id="hud-potion-count" class="potion-count-badge">0</span>
+        </button>
+      </div>
       <button id="btn-action" class="primary-action idle-mode" type="button" title="Atacar / Interactuar (Espacio / E)">
-        <span id="action-icon" data-icon="espada_bronce" data-size="28"></span>
+        <span id="action-icon" data-icon="hand_craft" data-size="28"></span>
         <small id="action-label">Atacar</small>
       </button>
     </div>

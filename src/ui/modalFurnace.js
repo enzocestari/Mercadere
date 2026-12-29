@@ -3,20 +3,6 @@ import { refuge, SMELT_RECIPES, FURNACE_FUELS } from '../systems/refuge.js';
 import { iconHTML } from './icons.js';
 import { renderPhysicalUpgradeCard } from './modalStation.js';
 
-function renderCostChips(materials, gold) {
-  const chips = [
-    `<span class="mat-chip ${state.gold >= gold ? 'ok' : 'missing'}">${iconHTML('gold_coin', 14)} ${gold}</span>`
-  ];
-  for (const m of materials) {
-    const item = GameData.itemMap[m.id];
-    const have = state.inventory[m.id] || 0;
-    chips.push(
-      `<span class="mat-chip ${have >= m.qty ? 'ok' : 'missing'}">${iconHTML(item?.iconKey || 'roble', 14)} ${item?.name || m.id}: ${have}/${m.qty}</span>`
-    );
-  }
-  return `<div class="mat-list">${chips.join('')}</div>`;
-}
-
 export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   const ctx = ui.modalContext || {};
   const islandId = ctx.islandId || state.currentIslandId;
@@ -42,50 +28,101 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   const outItem = GameData.itemMap[rec.outputId];
   const outEntries = Object.entries(f.outputs || {}).filter(([, q]) => q > 0);
   const totalOut = outEntries.reduce((s, [, q]) => s + q, 0);
+  const prob = refuge.getSmeltSuccessInfo();
+  const stats = f.stats || { success: 0, failed: 0 };
 
-  // Estado del fuego y progreso
+  // Flujo visual de 3 niveles de metal + Estado y Probabilidad en vivo (Punto 2)
   const statusCard = document.createElement('div');
-  statusCard.className = 'card highlight-card';
+  statusCard.className = 'card highlight-card furnace-status-card';
   statusCard.innerHTML = `
-    <div style="flex:1">
-      <div class="card-title">
-        ${iconHTML('furnace', 20)} ${lvName}
-        <span class="tag ${lit ? 'tag-gold' : 'tag-aegean'}">${lit ? '🔥 FUNDICIÓN ACTIVA' : 'APAGADO'}</span>
+    <div class="furnace-status-body">
+      <div class="metal-flow-strip" aria-label="Progresión de metales en 3 niveles">
+        <span class="metal-stage-pill">1. Mineral Bruto</span>
+        <span class="metal-stage-arrow">→</span>
+        <span class="metal-stage-pill active">2. Metal Refinado (Horno)</span>
+        <span class="metal-stage-arrow">→</span>
+        <span class="metal-stage-pill">3. Lingote (Herrero)</span>
+      </div>
+
+      <div class="card-title furnace-head-row">
+        <span class="furnace-title-left">${iconHTML('furnace', 20)} ${lvName}</span>
+        <span class="tag ${lit ? 'tag-gold' : 'tag-aegean'}">${lit ? '🔥 FUNDIENDO' : 'APAGADO'}</span>
         ${lv >= 2 ? '<span class="tag tag-up">+45% Velocidad</span>' : ''}
       </div>
+
       <div class="card-sub">
-        Receta activa: <strong>${rec.oreQty}× ${oreItem?.name || rec.oreId} → ${rec.outputQty}× ${outItem?.name || rec.outputId}</strong> (${rec.seconds}s o al avanzar día)
+        Proceso: <strong>${rec.oreQty}× ${oreItem?.name || rec.oreId} + Madera → ${rec.outputQty}× ${outItem?.name || rec.outputId}</strong> (${rec.seconds}s por ciclo)
       </div>
-      <div style="margin-top:8px;height:10px;background:rgba(0,0,0,0.45);border-radius:6px;overflow:hidden;border:1px solid rgba(215,168,92,0.35)">
-        <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#ea580c,#facc15);transition:width 0.2s"></div>
+
+      <div class="furnace-prob-box">
+        <div class="furnace-prob-head">
+          <span class="furnace-prob-ok">Éxito: <strong>${prob.successPct}%</strong></span>
+          <span class="furnace-prob-formula">50% base + ${prob.levelBonusPct}% (Nv.${prob.playerLevel} jugador)</span>
+          <span class="furnace-prob-fail">Pérdida: <strong>${prob.lossPct}%</strong></span>
+        </div>
+        <div class="furnace-prob-track" role="img" aria-label="Probabilidad de éxito ${prob.successPct} por ciento">
+          <div class="furnace-prob-fill-ok" style="width:${prob.successPct}%"></div>
+          <div class="furnace-prob-fill-fail" style="width:${prob.lossPct}%"></div>
+        </div>
       </div>
-      <div style="display:flex;gap:14px;margin-top:6px;font-size:11.5px;color:var(--text-parchment)">
-        <span>Mineral cargado: <strong>${f.oreCount}</strong></span>
-        <span>Combustible: <strong>${f.fuelCharges} cargas</strong></span>
-        <span>Progreso: <strong>${pct}%</strong></span>
+
+      <div class="furnace-progress-wrap">
+        <div class="furnace-progress-track">
+          <div class="furnace-progress-fill ${lit ? 'is-lit' : ''}" style="width:${pct}%"></div>
+        </div>
+        <div class="furnace-meta-row">
+          <span>Mineral: <strong>${f.oreCount}</strong></span>
+          <span>Fuego (Madera): <strong>${f.fuelCharges} cargas</strong></span>
+          <span>Ciclo: <strong>${pct}%</strong></span>
+          ${
+            stats.success + stats.failed > 0
+              ? `<span class="furnace-history">✓ ${stats.success} · ✕ ${stats.failed}</span>`
+              : ''
+          }
+        </div>
+        ${
+          f.lastResult
+            ? `<div class="furnace-last-result ${f.lastResult.ok ? 'ok' : 'fail'}">
+                ${
+                  f.lastResult.ok
+                    ? `✓ Último ciclo exitoso (${f.lastResult.successPct}%): +1 ${GameData.itemMap[f.lastResult.outputId]?.name || f.lastResult.outputId}`
+                    : `✕ Último ciclo fallido (${f.lastResult.successPct}%): el mineral se perdió en escoria.`
+                }
+              </div>`
+            : ''
+        }
       </div>
     </div>
   `;
   bodyEl.appendChild(statusCard);
 
-  // Selector de Lingote a fundir
+  // 1. Selector de Metal Refinado (Nivel 2)
   const recCard = document.createElement('div');
-  recCard.className = 'card';
-  recCard.style.flexDirection = 'column';
-  recCard.style.alignItems = 'stretch';
+  recCard.className = 'card card-col';
   recCard.innerHTML = `
-    <div class="section-heading"><span>1. Selecciona el Lingote a Fundir</span></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px">
+    <div class="section-heading">
+      <span>1. Elige el Metal Refinado (Nv.2)</span>
+      <span>Refinado para equipo inicial y Herrero</span>
+    </div>
+    <div class="furnace-recipe-grid">
       ${SMELT_RECIPES.map((r) => {
         const locked = lv < r.minLevel;
         const active = f.recipeId === r.id;
         const haveOre = state.inventory[r.oreId] || 0;
+        const oreObj = GameData.itemMap[r.oreId];
         return `
-          <button class="btn ${active ? 'btn-gold' : 'btn-ghost'} btn-sm" data-smelt-rec="${r.id}" ${locked ? 'disabled' : ''} style="justify-content:flex-start;gap:6px;padding:7px 8px">
-            ${iconHTML(r.outputId, 20)}
-            <span style="text-align:left;line-height:1.15">
-              <strong>${r.name.replace('Lingote de ', '')}</strong><br/>
-              <small style="opacity:0.8">${locked ? `Requiere Nv.${r.minLevel}` : `Tienes ${haveOre} min.`}</small>
+          <button
+            type="button"
+            class="furnace-rec-btn ${active ? 'active' : ''}"
+            data-smelt-rec="${r.id}"
+            ${locked ? 'disabled' : ''}
+          >
+            <span class="rpg-slot rarity-${GameData.itemMap[r.outputId]?.rarity || 'uncommon'}" style="width:40px;height:40px;pointer-events:none">
+              ${iconHTML(r.outputId, 26)}
+            </span>
+            <span class="furnace-rec-meta">
+              <strong>${r.name}</strong>
+              <small>${locked ? `Requiere Horno Nv.${r.minLevel}` : `${oreObj?.name || r.oreId}: ${haveOre}`}</small>
             </span>
           </button>
         `;
@@ -94,33 +131,48 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   `;
   bodyEl.appendChild(recCard);
 
-  // Cargar Mineral y Combustible
+  // 2. Cargar Mineral Bruto y Madera (Combustible obligatorio)
   const loadCard = document.createElement('div');
-  loadCard.className = 'card';
-  loadCard.style.flexDirection = 'column';
-  loadCard.style.alignItems = 'stretch';
+  loadCard.className = 'card card-col';
   const haveOre = state.inventory[rec.oreId] || 0;
   loadCard.innerHTML = `
-    <div class="section-heading"><span>2. Cargar Mineral y Combustible</span></div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-      <div style="display:flex;align-items:center;gap:8px">
-        ${iconHTML(oreItem?.iconKey || 'cobre', 28)}
+    <div class="section-heading">
+      <span>2. Cargar Mineral Bruto y Madera</span>
+      <span>Solo Madera como combustible</span>
+    </div>
+    <div class="furnace-load-row">
+      <div class="furnace-ore-info">
+        <span class="rpg-slot rarity-${oreItem?.rarity || 'common'}" style="width:44px;height:44px;pointer-events:none">
+          ${iconHTML(oreItem?.iconKey || 'cobre', 28)}
+          <span class="slot-qty">×${haveOre}</span>
+        </span>
         <div>
           <div class="card-title" style="font-size:13px">${oreItem?.name || rec.oreId}</div>
-          <div class="card-sub">En mochila: <strong>${haveOre}</strong> · Cargados: <strong>${f.oreCount}</strong></div>
+          <div class="card-sub">En mochila: <strong>${haveOre}</strong> · En horno: <strong>${f.oreCount}</strong></div>
         </div>
       </div>
-      <div style="display:flex;gap:6px">
-        <button class="btn btn-primary btn-sm" id="fn-load-ore-2" ${haveOre <= 0 ? 'disabled' : ''}>Cargar ×${Math.min(2, haveOre || 2)}</button>
-        <button class="btn btn-ghost btn-sm" id="fn-load-ore-all" ${haveOre <= 0 ? 'disabled' : ''}>Cargar Todo</button>
+      <div class="furnace-load-btns">
+        <button type="button" class="btn btn-primary btn-sm" id="fn-load-ore-2" ${haveOre <= 0 ? 'disabled' : ''}>
+          Cargar ×${Math.min(2, haveOre || 2)}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="fn-load-ore-all" ${haveOre <= 0 ? 'disabled' : ''}>
+          Cargar Todo
+        </button>
       </div>
     </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <div class="furnace-fuel-row">
       ${FURNACE_FUELS.map((fl) => {
         const haveF = state.inventory[fl.id] || 0;
         return `
-          <button class="btn btn-ghost btn-sm" data-load-fuel="${fl.id}" ${haveF <= 0 ? 'disabled' : ''} style="gap:5px">
-            ${iconHTML(fl.id, 18)} +${fl.charges} fuego (${haveF})
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm furnace-fuel-btn"
+            data-load-fuel="${fl.id}"
+            ${haveF <= 0 ? 'disabled' : ''}
+          >
+            ${iconHTML(fl.id, 18)}
+            <span>${fl.label}</span>
+            <span class="tag tag-gold">+${fl.charges} 🔥 (${haveF})</span>
           </button>
         `;
       }).join('')}
@@ -128,25 +180,25 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   `;
   bodyEl.appendChild(loadCard);
 
-  // Lingotes listos para retirar
+  // 3. Bandeja de Metales Refinados listos para retirar
   const outCard = document.createElement('div');
   outCard.className = 'card';
   outCard.innerHTML = `
     <div class="card-info">
-      <div class="card-ico">${iconHTML(outItem?.iconKey || 'lingote_bronce', 34)}</div>
+      <div class="card-ico">${iconHTML(outItem?.iconKey || 'cobre_refinado', 34)}</div>
       <div>
-        <div class="card-title">Bandeja de Lingotes Refinados</div>
+        <div class="card-title">Bandeja de Metales Refinados (Nv.2)</div>
         <div class="card-sub">
           ${
             outEntries.length === 0
-              ? 'Aún no hay lingotes listos. Carga mineral + combustible para encender el horno.'
+              ? 'Carga mineral bruto + madera para refinar. Úsalos para el set Guardia de la Llanura o llévalos al Herrero para forjar Lingotes (Nv.3).'
               : outEntries.map(([id, q]) => `<strong>×${q} ${GameData.itemMap[id]?.name || id}</strong>`).join(' · ')
           }
         </div>
       </div>
     </div>
     <div class="card-actions">
-      <button class="btn btn-success" id="fn-collect" ${totalOut <= 0 ? 'disabled' : ''}>Retirar (${totalOut})</button>
+      <button type="button" class="btn btn-success" id="fn-collect" ${totalOut <= 0 ? 'disabled' : ''}>Retirar (${totalOut})</button>
     </div>
   `;
   bodyEl.appendChild(outCard);
@@ -175,7 +227,8 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   };
   loadCard.querySelectorAll('[data-load-fuel]').forEach((btn) => {
     btn.onclick = () => {
-      refuge.loadFuel(c.uid, btn.dataset.loadFuel, 1);
+      const res = refuge.loadFuel(c.uid, btn.dataset.loadFuel, 1);
+      if (!res.ok && res.reason) ui.toast(res.reason);
       ui.refreshHUD();
       ui.renderModal();
     };
@@ -183,8 +236,8 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
 
   outCard.querySelector('#fn-collect').onclick = () => {
     const got = refuge.collectFurnaceOutputs(c.uid);
-    if (got > 0) ui.toast(`Retiraste ×${got} lingotes refinados.`);
-    else ui.toast('Tu bodega está llena o no hay lingotes.');
+    if (got > 0) ui.toast(`Retiraste ×${got} metales refinados (Nv.2).`);
+    else ui.toast('Tu bodega está llena o no hay metales refinados.');
     ui.refreshHUD();
     ui.renderModal();
   };

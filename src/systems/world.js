@@ -22,9 +22,91 @@ import { worldLoot } from './loot.js';
 import { isPointInsideIsland } from '../render/textures.js';
 
 const MAX_PARTICLES = 160;
-const TOOL_DAMAGE_TABLE = Object.freeze([5, 10, 18, 28, 40, 55, 75]);
 const LOCO_DEADZONE = 0.06;
 const LOCO_WALK_THRESHOLD = 0.52;
+const BARE_HAND_ITEMS = new Set(['roble', 'piedra']);
+
+// Cargas por nivel de veta/árbol (Punto 4)
+const NODE_CHARGES_BY_TIER = Object.freeze({
+  1: { charges: 10, scale: 1.0, treeR: 18, rockR: 19 },
+  2: { charges: 15, scale: 1.15, treeR: 20, rockR: 22 },
+  3: { charges: 20, scale: 1.29, treeR: 22, rockR: 25 },
+  4: { charges: 25, scale: 1.42, treeR: 24, rockR: 26 }
+});
+
+/**
+ * Calcula elegibilidad, tiempo continuo por unidad y costo energético
+ * según el nivel del nodo y el nivel de herramienta equipada/poseída.
+ */
+export function getGatherProfile(node, ownedToolLevel = 0) {
+  if (!node) {
+    return { allowed: false, bareHand: false, penalized: false, duration: 0, energyCost: 0, toolLevel: 0, reason: '' };
+  }
+  const isTree = node.kind === 'tree';
+  const toolName = isTree ? 'Hacha' : 'Pico';
+  const tier = Math.max(1, Math.min(4, Number(node.tier) || 1));
+  const toolLv = Math.max(0, Math.floor(Number(ownedToolLevel) || 0));
+
+  // Mano limpia (Punto 1): solo árboles comunes (roble) y piedra básica (piedra), lento (~16s) y mayor gasto de energía
+  if (toolLv <= 0) {
+    if (!BARE_HAND_ITEMS.has(node.item)) {
+      return {
+        allowed: false,
+        bareHand: true,
+        penalized: false,
+        duration: 0,
+        energyCost: CONFIG.PLAYER.GATHER_ENERGY_HAND,
+        toolLevel: 0,
+        reason: isTree ? 'Requiere Hacha Primitiva (Nv.1)' : 'Requiere Pico Primitivo (Nv.1)'
+      };
+    }
+    return {
+      allowed: true,
+      bareHand: true,
+      penalized: false,
+      duration: 16.0,
+      energyCost: CONFIG.PLAYER.GATHER_ENERGY_HAND,
+      toolLevel: 0,
+      reason: ''
+    };
+  }
+
+  // Bloquear nodos 2 o más niveles por encima de la herramienta (Punto 4)
+  const diff = tier - toolLv;
+  if (diff >= 2) {
+    return {
+      allowed: false,
+      bareHand: false,
+      penalized: false,
+      duration: 0,
+      energyCost: CONFIG.PLAYER.GATHER_ENERGY_TOOL,
+      toolLevel: toolLv,
+      reason: `Requiere ${toolName} Nv.${tier - 1}+ (Herrero)`
+    };
+  }
+
+  // Matriz de tiempos por unidad (segundos) según herramienta vs tier del nodo
+  const durationTable = {
+    1: { 1: 11.5, 2: 21.5 },
+    2: { 1: 8.5, 2: 12.0, 3: 21.0 },
+    3: { 1: 5.5, 2: 8.0, 3: 11.5, 4: 20.0 },
+    4: { 1: 3.5, 2: 5.5, 3: 8.0, 4: 11.5 },
+    5: { 1: 3.2, 2: 5.2, 3: 7.5, 4: 10.8 },
+    6: { 1: 3.0, 2: 4.8, 3: 7.0, 4: 10.0 }
+  };
+  const row = durationTable[Math.min(6, toolLv)] || durationTable[4];
+  const duration = row[tier] || 12.0;
+
+  return {
+    allowed: true,
+    bareHand: false,
+    penalized: diff === 1,
+    duration,
+    energyCost: CONFIG.PLAYER.GATHER_ENERGY_TOOL,
+    toolLevel: toolLv,
+    reason: ''
+  };
+}
 
 function emitBus(event, payload) {
   const b = globalThis.bus;
@@ -106,7 +188,7 @@ export class WorldSystem {
     this.nearestTarget = null;
     this.moveTarget = null;
     this.hitStopTimer = 0;
-    this.pendingGather = null;
+    this.gatherSession = null;
 
     this.player = {
       x: 800,
@@ -149,7 +231,7 @@ export class WorldSystem {
     this.player.moving = false;
     this.player.swingTimer = 0;
     this.player.invulnTimer = 0;
-    this.pendingGather = null;
+    this.gatherSession = null;
     this.currentZoneId = null;
     this.clearMoveTarget();
     this.particles.length = 0;
@@ -276,8 +358,12 @@ export class WorldSystem {
     const placeNode = (kind, itemId, zoneId = null) => {
       const item = GameData.itemMap[itemId];
       const zone = zoneId ? zoneMap.get(zoneId) : null;
-      const nodeTier = item ? item.tier : 1;
-      const maxHp = nodeTier <= 1 ? 100 : 100 + (nodeTier - 1) * 50;
+      const nodeTier = Math.max(1, Math.min(4, item ? item.tier : 1));
+      const spec = NODE_CHARGES_BY_TIER[nodeTier] || NODE_CHARGES_BY_TIER[1];
+      const isRichVein = nodeTier >= 4 && rand() < 0.28;
+      const maxCharges = isRichVein ? 30 : spec.charges;
+      const visualScale = isRichVein ? 1.54 : spec.scale;
+      const baseRadius = kind === 'tree' ? spec.treeR : spec.rockR;
 
       for (let tries = 0; tries < 75; tries++) {
         let x;
@@ -304,10 +390,14 @@ export class WorldSystem {
           tier: nodeTier,
           x,
           y,
-          radius: kind === 'tree' ? 18 : 20,
+          radius: isRichVein ? baseRadius + 2 : baseRadius,
+          visualScale,
+          isRichVein,
           variant: Math.floor(rand() * 3),
-          hp: maxHp,
-          maxHp,
+          charges: maxCharges,
+          maxCharges,
+          hp: maxCharges,
+          maxHp: maxCharges,
           hitFlash: 0,
           depleted: false,
           respawnTimer: 0
@@ -578,15 +668,6 @@ export class WorldSystem {
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
-    if (!paused && this.pendingGather) {
-      this.pendingGather.timer -= dt;
-      if (this.pendingGather.timer <= 0) {
-        const g = this.pendingGather;
-        this.pendingGather = null;
-        this.resolvePendingGather(g);
-      }
-    }
-
     if (!paused && this.island) {
       // Empuje físico al recibir golpes
       if (Math.abs(p.vx) > 4 || Math.abs(p.vy) > 4) {
@@ -611,12 +692,14 @@ export class WorldSystem {
         const rawMag =
           input.magnitude !== undefined ? input.magnitude : Math.min(1, Math.hypot(input.x, input.y));
         if (rawMag >= LOCO_DEADZONE) {
+          if (this.gatherSession?.active) this.cancelGather('moved');
           const len = Math.hypot(input.x, input.y) || 1;
           dirX = input.x / len;
           dirY = input.y / len;
           desiredMag = Math.min(1, rawMag);
         }
       } else if (this.moveTarget) {
+        if (this.gatherSession?.active) this.cancelGather('moved');
         if (this.moveTarget.enemyRef) {
           if (this.moveTarget.enemyRef.dead) {
             this.clearMoveTarget();
@@ -780,6 +863,7 @@ export class WorldSystem {
         );
       }
 
+      this.updateGatherSession(dt);
       this.updatePassiveHealing(dt, stats);
       this.updateZoneIndicator();
     } else {
@@ -802,7 +886,8 @@ export class WorldSystem {
         n.respawnTimer -= dt;
         if (n.respawnTimer <= 0) {
           n.depleted = false;
-          n.hp = n.maxHp;
+          n.charges = n.maxCharges;
+          n.hp = n.maxCharges;
         }
       }
     }
@@ -1127,6 +1212,7 @@ export class WorldSystem {
     // 6. Construcciones de Isla Privada y estaciones de Safety
     if (!this.isInCave) {
       const stationShortLabels = {
+        campfire: 'Hoguera',
         stone_cottage: 'Casa',
         refuge_house: 'Refugio',
         healing_shrine: 'Templo',
@@ -1281,8 +1367,10 @@ export class WorldSystem {
           ref: n,
           x: n.x,
           y: n.y,
+          charges: n.charges,
+          maxCharges: n.maxCharges,
           iconKey: n.kind === 'tree' ? 'tool_axe' : 'tool_pickaxe',
-          label: n.kind === 'tree' ? 'Talar' : 'Picar'
+          label: n.kind === 'tree' ? `Talar ${n.charges}/${n.maxCharges}` : `Picar ${n.charges}/${n.maxCharges}`
         });
       }
     }
@@ -1377,120 +1465,311 @@ export class WorldSystem {
     }
 
     if (t.kind === 'tree' || t.kind === 'rock') {
-      this.handleGather(t.ref);
+      this.handleGather(t.ref, false);
     }
   }
 
-  handleGather(node) {
-    if (this.player.swingTimer > 0) return;
+  isAutoGathering() {
+    return Boolean(this.gatherSession?.active && this.gatherSession.auto);
+  }
 
-    const activeHand = state.equipment?.activeHand || 'none';
-    const hasWeaponInHand =
-      activeHand === 'weapon' && state.equipment?.weapon && state.equipment.weapon !== 'none';
+  handleGather(node, auto = false) {
+    return this.startGather(node, auto);
+  }
+
+  startGather(node, auto = false) {
+    if (!node || node.depleted || (node.charges || 0) <= 0) return false;
+    const dist = Math.hypot(node.x - this.player.x, node.y - this.player.y);
+    if (dist > CONFIG.PLAYER.INTERACT_NODE_RANGE + 20) return false;
 
     const isTree = node.kind === 'tree';
     const matchingToolKey = isTree ? 'axe' : 'pickaxe';
-    const matchingToolName = isTree ? 'Hacha' : 'Pico';
-    const ownedMatchLevel = state.tools[matchingToolKey] || 0;
+    const ownedMatchLevel = Math.max(0, Number(state.tools?.[matchingToolKey]) || 0);
+    const profile = getGatherProfile(node, ownedMatchLevel);
 
-    if (hasWeaponInHand) {
+    if (!profile.allowed) {
       audio.playError();
-      this.addFloatingText(
-        node.x,
-        node.y - 38,
-        ownedMatchLevel > 0 ? `Equipa el ${matchingToolName} desde el cinturón` : `Guarda el arma o fabrica un ${matchingToolName}`,
-        '#ff7b72'
-      );
-      return;
+      this.addFloatingText(node.x, node.y - 38, profile.reason || 'Herramienta insuficiente', '#ff7b72');
+      return false;
     }
 
-    if (state.energy < CONFIG.PLAYER.GATHER_ENERGY) return this.noEnergy();
-
-    // Nodos Tier 2+ requieren la herramienta correspondiente mejorada en el Herrero
-    if (node.tier > 1 && ownedMatchLevel < node.tier) {
-      audio.playError();
-      this.addFloatingText(node.x, node.y - 38, `Requiere ${matchingToolName} Nv.${node.tier} (Herrero)`, '#ff7b72');
-      return;
+    if (state.energy < profile.energyCost) {
+      this.noEnergy();
+      return false;
     }
 
-    if (node.tier > 1 && activeHand !== matchingToolKey) {
-      audio.playError();
-      this.addFloatingText(node.x, node.y - 38, `Usa tu ${matchingToolName} desde el cinturón`, '#f5c85b');
-      return;
+    // Equipar automáticamente la herramienta correspondiente (o manos libres si recolecta a mano)
+    if (ownedMatchLevel > 0) {
+      state.equipment.activeHand = matchingToolKey;
+    } else if (state.equipment.activeHand === 'weapon') {
+      state.equipment.activeHand = 'none';
     }
 
-    const effectiveLevel = activeHand === matchingToolKey ? ownedMatchLevel : 0;
+    // Si ya estamos extrayendo el mismo nodo, activar auto-minar sin reiniciar progreso
+    if (this.gatherSession?.active && this.gatherSession.node === node) {
+      if (auto && !this.gatherSession.auto) {
+        this.gatherSession.auto = true;
+        audio.playPlant();
+        this.addFloatingText(
+          this.player.x,
+          this.player.y - 52,
+          isTree ? 'Auto-talar activado' : 'Auto-minar activado',
+          '#f5c85b'
+        );
+        emitBus('state_changed');
+      }
+      return true;
+    }
 
+    this.clearMoveTarget();
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
-    const swingDur = effectiveLevel > 0 ? CONFIG.PLAYER.GATHER_SWING_TOOL : CONFIG.PLAYER.GATHER_SWING_HAND;
-    this.player.swingDuration = swingDur;
-    this.player.swingTimer = swingDur;
-    this.player.swingSeq = (this.player.swingSeq || 0) + 1;
-    this.player.swingType = isTree ? 'axe' : 'pick';
-    state.energy = Math.max(0, state.energy - CONFIG.PLAYER.GATHER_ENERGY);
 
-    const hitPower = TOOL_DAMAGE_TABLE[Math.max(0, Math.min(TOOL_DAMAGE_TABLE.length - 1, effectiveLevel))] || 5;
-    this.pendingGather = {
-      timer: swingDur * 0.45,
+    this.gatherSession = {
+      active: true,
       node,
       isTree,
-      effectiveLevel,
-      hitPower
+      auto: Boolean(auto),
+      elapsed: 0,
+      duration: profile.duration,
+      energyCost: profile.energyCost,
+      toolLevel: profile.toolLevel,
+      bareHand: profile.bareHand,
+      penalized: profile.penalized,
+      swingPulse: 0.08,
+      ambushTimer: 12.5 + Math.random() * 5.0,
+      attackedAlertTimer: 0,
+      lastAttacker: null,
+      lastHitDmg: 0,
+      extractedCount: 0
     };
+
+    if (profile.penalized) {
+      this.addFloatingText(node.x, node.y - 46, 'Nodo duro · Extracción lenta', '#f5c85b');
+    } else if (auto) {
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 52,
+        isTree ? 'Auto-talar activado' : 'Auto-minar activado',
+        '#f5c85b'
+      );
+    }
+
+    emitBus('state_changed');
+    return true;
+  }
+
+  toggleAutoGather() {
+    if (this.gatherSession?.active) {
+      if (this.gatherSession.auto) {
+        this.cancelGather('user');
+        return false;
+      }
+      this.gatherSession.auto = true;
+      audio.playPlant();
+      this.addFloatingText(
+        this.player.x,
+        this.player.y - 52,
+        this.gatherSession.isTree ? 'Auto-talar activado' : 'Auto-minar activado',
+        '#f5c85b'
+      );
+      emitBus('state_changed');
+      return true;
+    }
+    const t = this.nearestTarget;
+    if (t && (t.kind === 'tree' || t.kind === 'rock')) {
+      return this.startGather(t.ref, true);
+    }
+    return false;
+  }
+
+  cancelGather(reason = 'user') {
+    if (!this.gatherSession) return;
+    this.gatherSession = null;
+    if (reason === 'user') {
+      audio.playPlant();
+    }
     emitBus('state_changed');
   }
 
-  resolvePendingGather(g) {
-    const { node, isTree, effectiveLevel, hitPower } = g;
-    if (!node || node.depleted) return;
+  defendFromGather() {
+    const attacker =
+      (this.gatherSession?.lastAttacker && !this.gatherSession.lastAttacker.dead
+        ? this.gatherSession.lastAttacker
+        : null) || combat.findNearestEnemy(this.player.x, this.player.y, 240);
+    this.cancelGather('defend');
+    if (state.equipment?.weapon && state.equipment.weapon !== 'none') {
+      state.equipment.activeHand = 'weapon';
+    }
+    if (attacker && !attacker.dead) {
+      combat.setActiveTarget(attacker);
+      const dist = Math.hypot(attacker.x - this.player.x, attacker.y - this.player.y);
+      if (dist <= CONFIG.PLAYER.MELEE_RANGE + attacker.radius + 10) {
+        combat.performMeleeAttack(this, attacker);
+      } else {
+        this.moveTarget = {
+          x: attacker.x,
+          y: attacker.y,
+          ripple: 0.9,
+          enemyRef: attacker
+        };
+      }
+    }
+    emitBus('state_changed');
+  }
 
-    node.hp = Math.max(0, node.hp - hitPower);
-    node.hitFlash = 0.22;
+  notifyPlayerDamaged(attacker, dmg) {
+    if (!this.gatherSession?.active) return;
+    this.gatherSession.attackedAlertTimer = 4.2;
+    this.gatherSession.lastAttacker = attacker || null;
+    this.gatherSession.lastHitDmg = dmg || 1;
+    audio.playDangerAlert();
+    emitBus('gather_under_attack', {
+      enemyName: attacker?.name || 'Enemigo',
+      dmg: dmg || 1
+    });
+  }
 
-    if (isTree) audio.playChop();
-    else audio.playMine();
+  updateGatherSession(dt) {
+    const s = this.gatherSession;
+    if (!s || !s.active) return;
+    const node = s.node;
 
-    this.renderer.triggerShake(3.8);
-    const sparkColor =
-      node.item === 'oro_mineral'
-        ? '#f5c84c'
-        : node.item === 'mitril'
-          ? '#38bdf8'
-          : isTree
-            ? '#c4863b'
-            : '#cbd5e1';
-    this.spawnParticles(node.x, node.y - 16, sparkColor, 9, 'shard');
+    if (!node || node.depleted || (node.charges || 0) <= 0) {
+      this.cancelGather('depleted');
+      return;
+    }
+
+    const dist = Math.hypot(node.x - this.player.x, node.y - this.player.y);
+    if (dist > CONFIG.PLAYER.INTERACT_NODE_RANGE + 36) {
+      this.cancelGather('range');
+      return;
+    }
+
+    if (s.attackedAlertTimer > 0) {
+      s.attackedAlertTimer = Math.max(0, s.attackedAlertTimer - dt);
+    }
+
+    // Mantener al personaje orientado hacia la veta o árbol
+    this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
+    this.player.facing = node.x >= this.player.x ? 1 : -1;
+
+    // Golpes rítmicos visuales y sonoros mientras extrae cada unidad
+    s.swingPulse -= dt;
+    if (s.swingPulse <= 0) {
+      s.swingPulse = s.bareHand ? 1.45 : Math.max(0.78, Math.min(1.25, s.duration / 4));
+      const swingDur = s.bareHand ? CONFIG.PLAYER.GATHER_SWING_HAND : CONFIG.PLAYER.GATHER_SWING_TOOL;
+      this.player.swingDuration = swingDur;
+      this.player.swingTimer = swingDur;
+      this.player.swingSeq = (this.player.swingSeq || 0) + 1;
+      this.player.swingType = s.isTree ? 'axe' : 'pick';
+      node.hitFlash = 0.16;
+
+      if (s.isTree) audio.playChop();
+      else audio.playMine();
+
+      this.renderer.triggerShake(1.6);
+      const sparkColor =
+        node.item === 'oro_mineral'
+          ? '#f5c84c'
+          : node.item === 'mitril'
+            ? '#38bdf8'
+            : node.item === 'rubi'
+              ? '#fb7185'
+              : s.isTree
+                ? '#c4863b'
+                : '#cbd5e1';
+      this.spawnParticles(node.x, node.y - 16, sparkColor, 4, 'shard');
+    }
+
+    // Emboscadas periódicas en vetas medianas/grandes fuera de zona segura durante Auto-minar/Auto-talar
+    if (s.auto && !this.island?.isSafeZone && (node.maxCharges || 10) >= 15) {
+      s.ambushTimer -= dt;
+      if (s.ambushTimer <= 0) {
+        s.ambushTimer = 13.0 + Math.random() * 6.0;
+        const chance =
+          node.maxCharges >= 25 ? 0.36 : node.maxCharges >= 20 ? 0.28 : 0.20;
+        if (Math.random() < chance) {
+          combat.spawnMiningAmbush(this, node);
+        }
+      }
+    }
+
+    s.elapsed += dt;
+    if (s.elapsed >= s.duration) {
+      this.completeGatherUnit(s);
+    }
+  }
+
+  completeGatherUnit(s) {
+    const node = s.node;
+    if (!node || node.depleted) {
+      this.cancelGather('depleted');
+      return;
+    }
+
+    if (state.energy < s.energyCost) {
+      this.noEnergy();
+      this.cancelGather('energy');
+      return;
+    }
+
+    const added = addItem(node.item, 1);
+    if (added <= 0) {
+      audio.playError();
+      this.addFloatingText(this.player.x, this.player.y - 46, '¡Mochila llena!', '#f5c85b');
+      emitBus('toast', 'Mochila llena · Extracción detenida.');
+      this.cancelGather('bag_full');
+      return;
+    }
+
+    state.energy = Math.max(0, state.energy - s.energyCost);
+    node.charges = Math.max(0, (node.charges || 1) - 1);
+    node.hp = node.charges;
+    node.hitFlash = 0.25;
+    s.extractedCount += 1;
+
+    recordGathered(node.item, added);
+    const itemObj = GameData.itemMap[node.item];
+    this.renderer.triggerShake(3.0);
     this.addFloatingText(
-      node.x + (Math.random() - 0.5) * 12,
-      node.y - (isTree ? 44 : 28),
-      `-${hitPower}`,
-      hitPower >= 10 ? '#f8d275' : '#e2e8f0'
+      node.x,
+      node.y - 44,
+      `+1 ${itemObj?.name || node.item} (${node.charges}/${node.maxCharges})`,
+      '#56c286'
     );
 
-    if (node.hp <= 0) {
-      node.depleted = true;
-      node.respawnTimer = this.isInCave ? 22 : 26;
-      const qty = 1 + (effectiveLevel >= 3 ? 1 : 0) + (effectiveLevel >= 5 ? 1 : 0);
-      const added = addItem(node.item, qty);
-      const itemObj = GameData.itemMap[node.item];
-      if (added > 0) {
-        recordGathered(node.item, added);
-        this.addFloatingText(node.x, node.y - 42, `+${added} ${itemObj.name}`, '#56c286');
-        if (isTree && Math.random() < 0.26 && addItem('resina_ambar', 1) > 0) {
-          this.addFloatingText(node.x, node.y - 60, '+1 Ámbar del Olivo', '#f5c85b');
-        } else if (!isTree && node.tier >= 2 && Math.random() < 0.24) {
-          const gem = node.tier >= 3 ? 'rubi' : 'plata';
-          if (addItem(gem, 1) > 0) {
-            this.addFloatingText(node.x, node.y - 60, `+1 ${GameData.itemMap[gem].name}`, '#fda4af');
-          }
-        }
-        if (addXP(12 * node.tier)) emitBus('level_up', { level: state.level });
-      } else {
-        this.addFloatingText(node.x, node.y - 42, '¡Inventario lleno!', '#f5c85b');
+    // Hallazgos secundarios raros en cada carga extraída
+    if (s.isTree && Math.random() < 0.08 && addItem('resina_ambar', 1) > 0) {
+      this.addFloatingText(node.x, node.y - 62, '+1 Ámbar del Olivo', '#f5c85b');
+    } else if (!s.isTree && node.tier >= 2 && Math.random() < 0.07) {
+      const gem = node.tier >= 3 ? 'rubi' : 'plata';
+      if (addItem(gem, 1) > 0) {
+        this.addFloatingText(node.x, node.y - 62, `+1 ${GameData.itemMap[gem].name}`, '#fda4af');
       }
-      saveGame();
     }
+
+    const xpGain = Math.max(4, Math.round(5 * node.tier));
+    if (addXP(xpGain)) emitBus('level_up', { level: state.level });
+
+    if (node.charges <= 0) {
+      node.depleted = true;
+      node.respawnTimer = this.isInCave ? 28 : 34;
+      this.spawnParticles(node.x, node.y - 16, s.isTree ? '#b77935' : '#cbd5e1', 12, 'shard');
+      this.addFloatingText(node.x, node.y - 60, s.isTree ? 'Árbol agotado' : 'Veta agotada', '#e2e8f0');
+      this.cancelGather('depleted');
+    } else if (s.auto) {
+      if (state.energy < s.energyCost) {
+        this.noEnergy();
+        this.cancelGather('energy');
+      } else {
+        s.elapsed = 0;
+      }
+    } else {
+      this.cancelGather('single_done');
+    }
+
+    saveGame();
     emitBus('state_changed');
   }
 

@@ -25,11 +25,11 @@ import { bus } from '../core/eventBus.js';
 
 export const SMELT_RECIPES = [
   {
-    id: 'smelt_bronce',
-    name: 'Lingote de Bronce',
+    id: 'smelt_cobre',
+    name: 'Cobre Refinado',
     oreId: 'cobre',
     oreQty: 2,
-    outputId: 'lingote_bronce',
+    outputId: 'cobre_refinado',
     outputQty: 1,
     seconds: 10,
     minLevel: 1,
@@ -37,74 +37,106 @@ export const SMELT_RECIPES = [
   },
   {
     id: 'smelt_hierro',
-    name: 'Lingote de Hierro',
+    name: 'Hierro Refinado',
     oreId: 'hierro',
     oreQty: 2,
-    outputId: 'lingote_hierro',
+    outputId: 'hierro_refinado',
     outputQty: 1,
     seconds: 12,
     minLevel: 1,
     xp: 20
   },
   {
-    id: 'smelt_acero',
-    name: 'Lingote de Acero',
-    oreId: 'hierro',
+    id: 'smelt_plata',
+    name: 'Plata Refinada',
+    oreId: 'plata',
     oreQty: 2,
-    outputId: 'lingote_acero',
+    outputId: 'plata_refinada',
     outputQty: 1,
-    seconds: 16,
-    minLevel: 2,
-    xp: 28
+    seconds: 14,
+    minLevel: 1,
+    xp: 26
   },
   {
     id: 'smelt_oro',
-    name: 'Lingote de Oro Real',
+    name: 'Oro Refinado',
     oreId: 'oro_mineral',
     oreQty: 2,
-    outputId: 'lingote_oro',
+    outputId: 'oro_refinado',
     outputQty: 1,
-    seconds: 18,
-    minLevel: 1,
+    seconds: 16,
+    minLevel: 2,
     xp: 34
   },
   {
     id: 'smelt_oricalco',
-    name: 'Lingote de Oricalco',
+    name: 'Oricalco Refinado',
     oreId: 'mitril',
     oreQty: 2,
-    outputId: 'lingote_oricalco',
+    outputId: 'oricalco_refinado',
     outputQty: 1,
-    seconds: 22,
+    seconds: 20,
     minLevel: 2,
-    xp: 52
+    xp: 48
   }
 ];
 
+// Combustible obligatorio del Horno: Madera (Punto 2)
 export const FURNACE_FUELS = [
   { id: 'roble', label: 'Madera de Olivo', charges: 2 },
   { id: 'pino', label: 'Ciprés del Egeo', charges: 3 },
-  { id: 'carbon', label: 'Carbón de Fragua', charges: 5 }
+  { id: 'caoba', label: 'Cedro Dorado', charges: 4 },
+  { id: 'ebano', label: 'Ébano Mítico', charges: 6 }
 ];
 
+const LEGACY_SMELT_RECIPE_MAP = {
+  smelt_bronce: 'smelt_cobre',
+  smelt_acero: 'smelt_hierro'
+};
+
 class RefugeSystem {
-  // ---------------- HORNOS DE FUNDICIÓN ----------------
+  // ---------------- HORNOS DE FUNDICIÓN (NIVEL 2: METAL REFINADO) ----------------
+  getSmeltSuccessInfo() {
+    const playerLevel = Math.max(1, Math.floor(Number(state.level) || 1));
+    const basePct = 50;
+    const levelBonusPct = Math.max(0, playerLevel - 1);
+    const successPct = Math.min(95, basePct + levelBonusPct);
+    const lossPct = Math.max(5, 100 - successPct);
+    return {
+      playerLevel,
+      basePct,
+      levelBonusPct,
+      successPct,
+      lossPct
+    };
+  }
+
   getFurnaceState(uid) {
     if (!state.furnaces) state.furnaces = {};
     if (!state.furnaces[uid]) {
       state.furnaces[uid] = {
-        recipeId: 'smelt_bronce',
+        recipeId: 'smelt_cobre',
         oreCount: 0,
         fuelCharges: 0,
         progress: 0,
-        outputs: {}
+        outputs: {},
+        stats: { success: 0, failed: 0 },
+        lastResult: null
       };
     }
-    return state.furnaces[uid];
+    const f = state.furnaces[uid];
+    // Compatibilidad retroactiva con partidas guardadas de recetas viejas
+    if (LEGACY_SMELT_RECIPE_MAP[f.recipeId]) {
+      f.recipeId = LEGACY_SMELT_RECIPE_MAP[f.recipeId];
+    }
+    if (!f.stats) f.stats = { success: 0, failed: 0 };
+    if (f.lastResult === undefined) f.lastResult = null;
+    return f;
   }
 
   getSmeltRecipe(recipeId) {
-    return SMELT_RECIPES.find((r) => r.id === recipeId) || SMELT_RECIPES[0];
+    const normalized = LEGACY_SMELT_RECIPE_MAP[recipeId] || recipeId;
+    return SMELT_RECIPES.find((r) => r.id === normalized) || SMELT_RECIPES[0];
   }
 
   selectFurnaceRecipe(uid, recipeId, furnaceLevel = 1) {
@@ -153,12 +185,12 @@ class RefugeSystem {
 
   loadFuel(uid, fuelId, qty = 1) {
     const fuel = FURNACE_FUELS.find((x) => x.id === fuelId);
-    if (!fuel) return { ok: false, reason: 'Combustible inválido' };
+    if (!fuel) return { ok: false, reason: 'El horno solo acepta Madera como combustible' };
     const have = state.inventory[fuelId] || 0;
     const toLoad = Math.min(qty, have);
     if (toLoad <= 0) {
       audio.playError();
-      return { ok: false, reason: 'Sin combustible disponible' };
+      return { ok: false, reason: 'Sin madera disponible' };
     }
     removeItem(fuelId, toLoad);
     const f = this.getFurnaceState(uid);
@@ -182,6 +214,37 @@ class RefugeSystem {
     return Object.values(f.outputs).reduce((s, v) => s + (v > 0 ? v : 0), 0);
   }
 
+  resolveSingleSmeltCycle(f, rec) {
+    const { successPct } = this.getSmeltSuccessInfo();
+    f.oreCount -= rec.oreQty;
+    f.fuelCharges -= 1;
+    if (!f.stats) f.stats = { success: 0, failed: 0 };
+
+    const succeeded = Math.random() * 100 < successPct;
+    if (succeeded) {
+      f.outputs[rec.outputId] = (f.outputs[rec.outputId] || 0) + rec.outputQty;
+      f.stats.success = (f.stats.success || 0) + 1;
+      f.lastResult = {
+        ok: true,
+        outputId: rec.outputId,
+        qty: rec.outputQty,
+        chancePct: successPct,
+        ts: Date.now()
+      };
+      return { ok: true, qty: rec.outputQty };
+    }
+
+    f.stats.failed = (f.stats.failed || 0) + 1;
+    f.lastResult = {
+      ok: false,
+      oreId: rec.oreId,
+      qty: rec.oreQty,
+      chancePct: successPct,
+      ts: Date.now()
+    };
+    return { ok: false, qty: 0 };
+  }
+
   updateFurnaces(dt) {
     if (!state.furnaces) return;
     const all = getAllConstructions();
@@ -189,7 +252,7 @@ class RefugeSystem {
 
     for (const c of all) {
       if (c.type !== 'furnace') continue;
-      const f = state.furnaces[c.uid];
+      const f = this.getFurnaceState(c.uid);
       if (!f) continue;
       const rec = this.getSmeltRecipe(f.recipeId);
       if (f.oreCount < rec.oreQty || f.fuelCharges <= 0) continue;
@@ -199,9 +262,8 @@ class RefugeSystem {
 
       while (f.progress >= rec.seconds && f.oreCount >= rec.oreQty && f.fuelCharges > 0) {
         f.progress -= rec.seconds;
-        f.oreCount -= rec.oreQty;
-        f.fuelCharges -= 1;
-        f.outputs[rec.outputId] = (f.outputs[rec.outputId] || 0) + rec.outputQty;
+        const outcome = this.resolveSingleSmeltCycle(f, rec);
+        bus.emit('furnace_cycle_done', { uid: c.uid, recipe: rec, ...outcome });
         changed = true;
       }
       if (f.oreCount < rec.oreQty || f.fuelCharges <= 0) {
@@ -220,17 +282,15 @@ class RefugeSystem {
     let totalSmelted = 0;
     for (const c of getAllConstructions()) {
       if (c.type !== 'furnace') continue;
-      const f = state.furnaces[c.uid];
+      const f = this.getFurnaceState(c.uid);
       if (!f) continue;
       const rec = this.getSmeltRecipe(f.recipeId);
       const maxBatch = (c.level || 1) >= 2 ? 5 : 3;
       let done = 0;
       while (done < maxBatch && f.oreCount >= rec.oreQty && f.fuelCharges > 0) {
-        f.oreCount -= rec.oreQty;
-        f.fuelCharges -= 1;
-        f.outputs[rec.outputId] = (f.outputs[rec.outputId] || 0) + rec.outputQty;
+        const outcome = this.resolveSingleSmeltCycle(f, rec);
         done++;
-        totalSmelted += rec.outputQty;
+        if (outcome.ok) totalSmelted += outcome.qty;
       }
       f.progress = 0;
     }

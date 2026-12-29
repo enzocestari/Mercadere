@@ -1,64 +1,68 @@
 /* ==========================================================================
-   Mercadere — Modern Hellenic Dark-Fantasy ARPG Design Tokens (v1.5)
+   Mercadere — Modern Mediterranean Dark-Fantasy ARPG Design Tokens (v2.0)
    ========================================================================== */
 :root {
-  /* Obsidian, Slate & Forged Stone Surfaces */
-  --surface-obsidian: rgba(14, 12, 11, 0.94);
-  --surface-panel: linear-gradient(180deg, rgba(35, 29, 24, 0.97) 0%, rgba(19, 15, 13, 0.98) 55%, rgba(13, 11, 9, 0.99) 100%);
-  --surface-card: linear-gradient(180deg, rgba(46, 38, 30, 0.88) 0%, rgba(25, 20, 16, 0.94) 100%);
-  --surface-card-hover: linear-gradient(180deg, rgba(60, 49, 38, 0.94) 0%, rgba(33, 26, 20, 0.96) 100%);
-  --surface-recessed: rgba(8, 7, 6, 0.82);
-  --surface-slot: radial-gradient(circle at 50% 35%, #27211c 0%, #14110e 68%, #0c0a08 100%);
-  --surface-slot-empty: linear-gradient(180deg, rgba(10, 9, 8, 0.92) 0%, rgba(16, 13, 11, 0.86) 100%);
+  /* Modern Obsidian Glass & Forged Slate Surfaces */
+  --surface-obsidian: rgba(13, 12, 11, 0.88);
+  --surface-glass: rgba(20, 18, 16, 0.78);
+  --surface-glass-strong: rgba(16, 14, 12, 0.90);
+  --surface-panel: linear-gradient(180deg, rgba(31, 27, 23, 0.94) 0%, rgba(18, 15, 13, 0.96) 55%, rgba(12, 10, 9, 0.98) 100%);
+  --surface-card: linear-gradient(180deg, rgba(38, 33, 27, 0.82) 0%, rgba(22, 19, 16, 0.90) 100%);
+  --surface-card-hover: linear-gradient(180deg, rgba(50, 42, 34, 0.90) 0%, rgba(28, 24, 19, 0.94) 100%);
+  --surface-recessed: rgba(9, 8, 7, 0.78);
+  --surface-slot: radial-gradient(circle at 50% 30%, rgba(44, 38, 31, 0.96) 0%, rgba(21, 18, 15, 0.98) 70%, rgba(12, 10, 9, 1) 100%);
+  --surface-slot-empty: linear-gradient(180deg, rgba(11, 10, 9, 0.88) 0%, rgba(18, 16, 13, 0.82) 100%);
 
   /* Antique Bronze & Forged Gold Trim */
-  --bronze-highlight: #fff0c2;
-  --bronze-light: #e7c278;
-  --bronze-mid: #b6833c;
-  --bronze-dark: #634017;
-  --border-bronze: rgba(210, 162, 88, 0.48);
-  --border-bronze-strong: rgba(242, 203, 125, 0.86);
-  --border-subtle: rgba(182, 146, 98, 0.24);
+  --bronze-highlight: #fff3cc;
+  --bronze-light: #e8c784;
+  --bronze-mid: #bd8c46;
+  --bronze-dark: #6b491c;
+  --border-bronze: rgba(214, 170, 98, 0.36);
+  --border-bronze-strong: rgba(245, 208, 130, 0.78);
+  --border-subtle: rgba(210, 176, 122, 0.16);
+  --border-hairline: rgba(255, 236, 196, 0.11);
 
   /* Semantic Gameplay Accents */
-  --gold: #f7cc5e;
-  --gold-deep: #b37818;
-  --crimson: #d4382c;
-  --crimson-bright: #f25c50;
-  --stamina: #d8962c;
-  --stamina-bright: #f4be55;
+  --gold: #f6cc62;
+  --gold-deep: #b87e1e;
+  --crimson: #dc3f35;
+  --crimson-bright: #f87171;
+  --stamina: #dd9b2f;
+  --stamina-bright: #f6c358;
   --aegean: #2e8eb8;
-  --aegean-bright: #67c5e8;
-  --emerald: #2f9960;
-  --emerald-bright: #56cf8c;
-  --terracotta: #c85d38;
+  --aegean-bright: #67d0f2;
+  --emerald: #2f9c62;
+  --emerald-bright: #5ce096;
+  --terracotta: #cc633c;
 
-  /* MU-Style Item Rarity Colors */
-  --rarity-common: #786a59;
-  --rarity-uncommon: #38b873;
-  --rarity-rare: #3ea8e8;
-  --rarity-epic: #f5bf42;
-  --rarity-mythic: #47e3ff;
+  /* Item Rarity Colors */
+  --rarity-common: #7a6e5f;
+  --rarity-uncommon: #3cc67b;
+  --rarity-rare: #48b4f2;
+  --rarity-epic: #f7c548;
+  --rarity-mythic: #4ee6ff;
 
   /* Typography Colors */
-  --text-parchment: #f7efe0;
-  --text-warm: #dfd2bc;
-  --text-muted: #a19179;
+  --text-parchment: #f8f2e6;
+  --text-warm: #dfd4c2;
+  --text-muted: #a69984;
 
   /* Typography Families */
   --font-display: "Cinzel", Georgia, "Times New Roman", serif;
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
   /* Elevation & Radii */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
   --shadow-panel:
-    0 20px 54px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(255, 232, 180, 0.26),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+    0 24px 64px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 238, 196, 0.18);
   --shadow-card:
-    0 6px 18px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 228, 173, 0.14);
-  --shadow-glow-gold: 0 0 18px rgba(247, 204, 94, 0.38);
+    0 6px 20px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 236, 192, 0.10);
+  --shadow-glow-gold: 0 0 20px rgba(246, 204, 98, 0.32);
 }

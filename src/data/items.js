@@ -87,16 +87,26 @@ export const ITEMS_DATA = {
     { id: 'nucleo_obsidiana', name: 'Núcleo Titánico', iconKey: 'nucleo_obsidiana', category: 'monster', rarity: 'mythic', basePrice: 145, volatility: 0.30, tier: 4, buyable: false, source: 'Caza', desc: 'Corazón ardiente de un Coloso de Obsidiana.' },
 
     // ========================================================================
-    // Materiales Refinados
+    // Materiales Refinados (Nivel 2 Horno: Metales Refinados | Nivel 3 Herrero: Lingotes)
     // ========================================================================
-    { id: 'tablon_noble', name: 'Tablón Labrado', iconKey: 'tablon_noble', category: 'refined', rarity: 'common', basePrice: 28, volatility: 0.14, tier: 1, buyable: false, source: 'Refinado', desc: 'Madera cepillada para barcos, armas y casas.' },
-    { id: 'bloque_marmol', name: 'Bloque de Mármol', iconKey: 'bloque_marmol', category: 'refined', rarity: 'common', basePrice: 32, volatility: 0.14, tier: 1, buyable: false, source: 'Refinado', desc: 'Bloque tallado para templos y esculturas.' },
-    { id: 'cuero_curtido', name: 'Cuero Curtido', iconKey: 'cuero_curtido', category: 'refined', rarity: 'uncommon', basePrice: 54, volatility: 0.16, tier: 1, buyable: false, source: 'Refinado', desc: 'Cuero tratado y cosido con remaches de bronce.' },
-    { id: 'lingote_bronce', name: 'Lingote de Bronce', iconKey: 'lingote_bronce', category: 'refined', rarity: 'uncommon', basePrice: 50, volatility: 0.18, tier: 2, buyable: false, source: 'Refinado', desc: 'Metal clásico fundido en crisol u horno.' },
-    { id: 'lingote_hierro', name: 'Lingote de Hierro', iconKey: 'lingote_hierro', category: 'refined', rarity: 'uncommon', basePrice: 68, volatility: 0.19, tier: 2, buyable: false, source: 'Refinado', desc: 'Hierro puro fundido en horno, base del acero y cofres.' },
-    { id: 'lingote_acero', name: 'Lingote de Acero', iconKey: 'lingote_acero', category: 'refined', rarity: 'rare', basePrice: 92, volatility: 0.20, tier: 3, buyable: false, source: 'Refinado', desc: 'Acero templado al rojo vivo para equipo de élite.' },
-    { id: 'lingote_oro', name: 'Lingote de Oro Real', iconKey: 'lingote_oro', category: 'refined', rarity: 'epic', basePrice: 190, volatility: 0.24, tier: 3, buyable: false, source: 'Refinado', desc: 'Oro puro fundido, moneda de reyes y orfebres.' },
-    { id: 'lingote_oricalco', name: 'Lingote de Oricalco', iconKey: 'lingote_oricalco', category: 'refined', rarity: 'mythic', basePrice: 340, volatility: 0.28, tier: 4, buyable: false, source: 'Refinado', desc: 'Aleación mítica que brilla con fuego celeste.' },
+    { id: 'tablon_noble', name: 'Tablón Labrado', iconKey: 'tablon_noble', category: 'refined', rarity: 'common', basePrice: 28, volatility: 0.14, tier: 1, buyable: false, source: 'Mesa de Crafteo', desc: 'Madera cepillada para barcos, armas y casas.' },
+    { id: 'bloque_marmol', name: 'Bloque de Mármol', iconKey: 'bloque_marmol', category: 'refined', rarity: 'common', basePrice: 32, volatility: 0.14, tier: 1, buyable: false, source: 'Mesa de Crafteo', desc: 'Bloque tallado para templos y esculturas.' },
+    { id: 'cuero_curtido', name: 'Cuero Curtido', iconKey: 'cuero_curtido', category: 'refined', rarity: 'uncommon', basePrice: 54, volatility: 0.16, tier: 1, buyable: false, source: 'Mesa de Crafteo', desc: 'Cuero tratado y cosido con remaches para armaduras.' },
+
+    // Nivel 2 — Metales Refinados (obtenidos en el Horno de Fundición con Madera)
+    { id: 'cobre_refinado', name: 'Cobre Refinado', iconKey: 'cobre_refinado', category: 'refined', metalStage: 2, rarity: 'uncommon', basePrice: 36, volatility: 0.16, tier: 1, buyable: false, source: 'Horno de Fundición (Nv.2)', desc: 'Metal Nivel 2 purificado en Horno con Madera. Sirve para Set Guardia de la Llanura y forjar Lingotes en el Herrero.' },
+    { id: 'hierro_refinado', name: 'Hierro Refinado', iconKey: 'hierro_refinado', category: 'refined', metalStage: 2, rarity: 'uncommon', basePrice: 54, volatility: 0.18, tier: 2, buyable: false, source: 'Horno de Fundición (Nv.2)', desc: 'Metal Nivel 2 purificado en Horno con Madera. Sirve para equipo inicial y forjar Lingotes en el Herrero.' },
+    { id: 'plata_refinada', name: 'Plata Refinada', iconKey: 'plata_refinada', category: 'refined', metalStage: 2, rarity: 'rare', basePrice: 82, volatility: 0.20, tier: 2, buyable: false, source: 'Horno de Fundición (Nv.2)', desc: 'Metal lunar Nivel 2 purificado en Horno. Llévalo al Herrero para forjar Lingotes de Plata.' },
+    { id: 'oro_refinado', name: 'Oro Refinado', iconKey: 'oro_refinado', category: 'refined', metalStage: 2, rarity: 'epic', basePrice: 135, volatility: 0.22, tier: 3, buyable: false, source: 'Horno de Fundición (Nv.2)', desc: 'Oro puro Nivel 2 obtenido en Horno. Llévalo al Herrero para forjar Lingotes de Oro Real.' },
+    { id: 'oricalco_refinado', name: 'Oricalco Refinado', iconKey: 'oricalco_refinado', category: 'refined', metalStage: 2, rarity: 'mythic', basePrice: 240, volatility: 0.25, tier: 4, buyable: false, source: 'Horno de Fundición (Nv.2)', desc: 'Cristal metálico Nivel 2 fundido en Horno. Llévalo al Herrero para forjar Lingotes de Oricalco.' },
+
+    // Nivel 3 — Lingotes Forjados (creados en el Herrero a partir de Metales Refinados)
+    { id: 'lingote_bronce', name: 'Lingote de Bronce', iconKey: 'lingote_bronce', category: 'refined', metalStage: 3, rarity: 'uncommon', basePrice: 64, volatility: 0.18, tier: 2, buyable: false, source: 'Herrero (Nv.3)', desc: 'Lingote Nivel 3 forjado por el Herrero con Cobre Refinado. Exigido para mejorar herramientas y obras.' },
+    { id: 'lingote_hierro', name: 'Lingote de Hierro', iconKey: 'lingote_hierro', category: 'refined', metalStage: 3, rarity: 'uncommon', basePrice: 88, volatility: 0.19, tier: 2, buyable: false, source: 'Herrero (Nv.3)', desc: 'Lingote Nivel 3 forjado por el Herrero con Hierro Refinado. Base de herramientas y acero.' },
+    { id: 'lingote_plata', name: 'Lingote de Plata', iconKey: 'lingote_plata', category: 'refined', metalStage: 3, rarity: 'rare', basePrice: 128, volatility: 0.21, tier: 3, buyable: false, source: 'Herrero (Nv.3)', desc: 'Lingote Nivel 3 forjado por el Herrero con Plata Refinada. Exigido para equipo y herramientas rúnicas.' },
+    { id: 'lingote_acero', name: 'Lingote de Acero', iconKey: 'lingote_acero', category: 'refined', metalStage: 3, rarity: 'rare', basePrice: 136, volatility: 0.20, tier: 3, buyable: false, source: 'Herrero (Nv.3)', desc: 'Lingote Nivel 3 templado por el Herrero con Hierro Refinado y Carbón para equipo de élite.' },
+    { id: 'lingote_oro', name: 'Lingote de Oro Real', iconKey: 'lingote_oro', category: 'refined', metalStage: 3, rarity: 'epic', basePrice: 230, volatility: 0.24, tier: 3, buyable: false, source: 'Herrero (Nv.3)', desc: 'Lingote Nivel 3 forjado por el Herrero con Oro Refinado para reliquias y herramientas imperiales.' },
+    { id: 'lingote_oricalco', name: 'Lingote de Oricalco', iconKey: 'lingote_oricalco', category: 'refined', metalStage: 3, rarity: 'mythic', basePrice: 410, volatility: 0.28, tier: 4, buyable: false, source: 'Herrero (Nv.3)', desc: 'Lingote Nivel 3 mítico forjado por el Herrero con Oricalco Refinado y Oro Real.' },
 
     // ========================================================================
     // Mercancía de Lujo
@@ -118,12 +128,13 @@ export const ITEMS_DATA = {
     // ========================================================================
     // Edificios y Estaciones Colocables (Solo Isla Privada)
     // ========================================================================
-    { id: 'kit_workbench', name: 'Mesa de Crafteo', iconKey: 'workbench', category: 'building', invGroup: 'tools', buildingId: 'workbench', rarity: 'common', basePrice: 40, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Privada para fabricar objetos y mejorar baúles.' },
+    { id: 'kit_campfire', name: 'Hoguera de Campamento', iconKey: 'campfire', category: 'building', invGroup: 'buildings', buildingId: 'campfire', rarity: 'common', basePrice: 25, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo a Mano', desc: 'Colócala en tu Isla Privada para descansar gratis y recuperar 100% HP y Energía.' },
+    { id: 'kit_workbench', name: 'Mesa de Crafteo', iconKey: 'workbench', category: 'building', invGroup: 'tools', buildingId: 'workbench', rarity: 'common', basePrice: 40, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo a Mano', desc: 'Colócala en tu Isla Privada para desbloquear Horno, Baúl, Mesa de Construcción y crafteo libre.' },
     { id: 'kit_build_table', name: 'Mesa de Construcción', iconKey: 'build_temple', category: 'building', invGroup: 'tools', buildingId: 'build_table', rarity: 'common', basePrice: 55, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Privada para fabricar estaciones y edificios.' },
-    { id: 'kit_furnace', name: 'Horno de Fundición', iconKey: 'furnace', category: 'building', invGroup: 'tools', buildingId: 'furnace', rarity: 'uncommon', basePrice: 65, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócalo en tu Isla Privada para fundir minerales y aleaciones.' },
+    { id: 'kit_furnace', name: 'Horno de Fundición', iconKey: 'furnace', category: 'building', invGroup: 'tools', buildingId: 'furnace', rarity: 'uncommon', basePrice: 65, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócalo en tu Isla Privada para refinar minerales con Madera (50% base + 1%/nivel).' },
     { id: 'kit_storage_chest', name: 'Baúl de Almacenamiento', iconKey: 'storage_chest', category: 'building', invGroup: 'tools', buildingId: 'storage_chest', rarity: 'common', basePrice: 50, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Almacenamiento ampliable (+6 ranuras por nivel en la Mesa de Trabajo).' },
     { id: 'kit_farm_terrace', name: 'Parcela de Granja', iconKey: 'farm_terrace', category: 'building', invGroup: 'tools', buildingId: 'farm_terrace', rarity: 'common', basePrice: 30, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Colócala en tu Isla Privada para sembrar cultivos con tu Pala.' },
-    { id: 'kit_stone_cottage', name: 'Casita de Piedra', iconKey: 'refuge_house', category: 'building', invGroup: 'buildings', buildingId: 'stone_cottage', rarity: 'common', basePrice: 100, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Primera casita con cama para tu Isla Privada. Permite descansar al 100% HP/EN.' },
+    { id: 'kit_stone_cottage', name: 'Casita de Piedra', iconKey: 'refuge_house', category: 'building', invGroup: 'buildings', buildingId: 'stone_cottage', rarity: 'common', basePrice: 100, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Primera casita con cama para tu Isla Privada. Permite descansar al 100% HP/EN gratis.' },
     { id: 'kit_refuge_house', name: 'Refugio Personal', iconKey: 'refuge_house', category: 'building', invGroup: 'buildings', buildingId: 'refuge_house', rarity: 'uncommon', basePrice: 120, volatility: 0.05, tier: 1, buyable: false, source: 'Crafteo', desc: 'Descanso gratis al 100% HP/EN y +20 Energía máx. por nivel.' },
     { id: 'kit_healing_shrine', name: 'Templo de Asclepio', iconKey: 'healing_shrine', category: 'building', invGroup: 'buildings', buildingId: 'healing_shrine', rarity: 'rare', basePrice: 220, volatility: 0.05, tier: 2, buyable: false, source: 'Crafteo', desc: 'Edificio Único: +25/+50/+75 HP máx. global y regeneración pasiva.' },
     { id: 'kit_alchemy_tower', name: 'Torre Alquímica', iconKey: 'alchemy_tower', category: 'building', invGroup: 'buildings', buildingId: 'alchemy_tower', rarity: 'rare', basePrice: 240, volatility: 0.05, tier: 2, buyable: false, source: 'Crafteo', desc: 'Edificio Único: probabilidad de +1 poción extra gratis al destilar.' },
@@ -134,7 +145,7 @@ export const ITEMS_DATA = {
   ],
 
   // ==========================================================================
-  // ARMAS (Únicamente modelos .glb cargados)
+  // ARMAS (Arma Primitiva inicial + Modelos .glb)
   // ==========================================================================
   weapons: {
     none: {
@@ -151,6 +162,25 @@ export const ITEMS_DATA = {
       bladeColor: null,
       hasModel3D: false,
       desc: 'Sin arma equipada.'
+    },
+    lanza_primitiva: {
+      id: 'lanza_primitiva',
+      name: 'Lanza Primitiva',
+      iconKey: 'lanza_primitiva',
+      rarity: 'common',
+      atk: 8,
+      crit: 0.06,
+      attackSpeed: 1.24,
+      tier: 1,
+      gridSize: [1, 3],
+      weaponShape: 'spear',
+      buyable: false,
+      priceGold: 28,
+      sellPrice: 12,
+      bladeColor: '#b8b0a2',
+      hasModel3D: false,
+      isPrimitiveGear: true,
+      desc: 'Asta de madera con punta de piedra tallada. Ideal para cazar jabalíes y conseguir tus primeras pieles.'
     },
     gl_mace: {
       id: 'gl_mace',

@@ -1,10 +1,12 @@
 // ============================================================================
-// Mercadere — Mesa de Crafteo (2 Columnas) y Alquimia
+// Mercadere — Crafteo a Mano, Mesa de Crafteo por Descubrimiento y Alquimia
 // ============================================================================
-// - Herramientas de cinturón (Hacha, Pico, Pala, Caña): creación solo Nv.1.
-// - Recetas de Monstruos Finales (`requiresScroll`): bloqueadas hasta aprender
-//   su pergamino desde el inventario (`hasLearnedRecipe`).
-// - Mejora de Baúles (+6 ranuras con 4 de madera) integrada en la mesa.
+// - Crafteo rápido de mano (sin mesa): herramientas primitivas 3+2, Lanza,
+//   Hoguera (5+4) y Mesa de Crafteo (15 Madera + 10 Piedra).
+// - Punto 3: CERO bloqueos por pergamino. Toda combinación válida puede
+//   fabricarse manualmente y queda registrada en el Libro de Recetas.
+// - Conocer una receta (por descubrimiento o pergamino) muestra la fórmula
+//   limpia y permite cargarla o fabricarla con un toque.
 // ============================================================================
 
 import {
@@ -12,9 +14,10 @@ import {
   state,
   getPlayerStats,
   getIslandConstructions,
-  hasLearnedRecipe
+  hasKnownRecipe
 } from '../core/state.js';
-import { BELT_TOOL_KEYS, isRecipeScroll } from '../data/items.js';
+import { isRecipeScroll } from '../data/items.js';
+import { getHandCraftRecipes } from '../data/recipes.js';
 import { crafting } from '../systems/crafting.js';
 import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
@@ -24,61 +27,6 @@ import { renderPhysicalUpgradeCard } from './modalStation.js';
 
 const CARRIED_CHEST_SLOT_ID = '__carried_chest__';
 const WOOD_IDS = new Set(['roble', 'pino', 'caoba', 'ebano']);
-
-function ensureCraftModalStyles() {
-  if (document.getElementById('craft-scroll-inline-style')) return;
-  const style = document.createElement('style');
-  style.id = 'craft-scroll-inline-style';
-  style.textContent = `
-    .craft-match-row.locked-scroll {
-      opacity: 0.68;
-      border-style: dashed;
-      border-color: rgba(250, 204, 21, 0.45);
-    }
-    .craft-tag-scroll {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      font-size: 9.5px;
-      font-weight: 800;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: rgba(138, 94, 20, 0.35);
-      border: 1px solid rgba(250, 204, 21, 0.65);
-      color: #fde047;
-      white-space: nowrap;
-    }
-    .craft-tag-belt {
-      font-size: 9.5px;
-      font-weight: 700;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: rgba(37, 100, 68, 0.4);
-      border: 1px solid rgba(86, 194, 134, 0.65);
-      color: #9bf0be;
-      white-space: nowrap;
-    }
-    .craft-book-section {
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: #d8bc88;
-      margin: 10px 2px 6px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .craft-book-section:first-child {
-      margin-top: 2px;
-    }
-    .card.locked-recipe-card {
-      opacity: 0.72;
-      border-color: rgba(250, 204, 21, 0.35);
-    }
-  `;
-  document.head.appendChild(style);
-}
 
 function initWorkbenchState(ui) {
   if (!ui.workbenchSlots) ui.workbenchSlots = [null, null, null];
@@ -158,7 +106,7 @@ function changeBenchSlotQty(ui, slotIdx, delta) {
 }
 
 function loadRecipeIntoBench(ui, recipe) {
-  if (!recipe || !hasLearnedRecipe(recipe.id)) {
+  if (!recipe) {
     audio.playError();
     return false;
   }
@@ -176,7 +124,6 @@ function loadRecipeIntoBench(ui, recipe) {
 // 1. ALQUIMIA DEDICADA (Alquimista Circe en Safety / Torre Alquímica)
 // ============================================================================
 export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
-  ensureCraftModalStyles();
   titleEl.textContent = 'Alquimista Circe — Pociones y Elíxires';
   const { refugeBonuses } = getPlayerStats();
   const extraPct = Math.round((refugeBonuses?.alchemyExtraChance || 0) * 100);
@@ -188,7 +135,7 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
     <div>
       <div class="card-title">${iconHTML('pocion_ambrosia', 20)} Boticario y Alquimia</div>
       <div class="card-sub">
-        Prepara pociones y elíxires con cultivos y hierbas medicinales.
+        Prepara pociones y elíxires libremente si tienes los ingredientes. Al preparar una fórmula por primera vez queda registrada en tu Libro de Recetas.
         ${
           extraPct > 0
             ? `<strong style="color:#7ee2aa"> · Torre Alquímica activa: ${extraPct}% de +1 poción extra.</strong>`
@@ -200,8 +147,8 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
   bodyEl.appendChild(banner);
 
   for (const r of recipes) {
-    const unlocked = hasLearnedRecipe(r.id);
-    const check = unlocked ? crafting.canCraft(r.id) : { ok: false, reason: 'Requiere Pergamino' };
+    const known = hasKnownRecipe(r.id);
+    const check = crafting.canCraft(r.id);
     const goldCost = crafting.getEffectiveGoldCost(r);
     const matsHtml = r.inputs
       .map((inp) => {
@@ -216,7 +163,7 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
         : '';
 
     const card = document.createElement('div');
-    card.className = `card ${unlocked ? '' : 'locked-recipe-card'}`;
+    card.className = 'card';
     card.innerHTML = `
       <div class="card-info">
         <div class="card-ico">${iconHTML(r.iconKey, 36)}</div>
@@ -225,15 +172,15 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
             ${r.name}
             <span class="tag tag-tier">×${r.output.qty || 1}</span>
             <span class="tag tag-up">+${r.xp} XP</span>
-            ${r.requiresScroll ? `<span class="craft-tag-scroll">${unlocked ? '📜 Aprendida' : '🔒 Pergamino de Jefe'}</span>` : ''}
+            ${known ? '<span class="craft-tag-known">📜 Conocida</span>' : '<span class="craft-tag-discover">✨ Nueva</span>'}
           </div>
           <div class="card-sub">${r.desc}</div>
           <div class="mat-list">${matsHtml}${goldChip}</div>
         </div>
       </div>
       <div class="card-actions">
-        <button type="button" class="btn btn-success" data-alch-craft="${r.id}" ${unlocked && check.ok ? '' : 'disabled'}>
-          ${unlocked ? (check.ok ? 'Alquimizar' : check.reason) : 'Sin aprender'}
+        <button type="button" class="btn btn-success" data-alch-craft="${r.id}" ${check.ok ? '' : 'disabled'}>
+          ${check.ok ? 'Alquimizar' : check.reason}
         </button>
       </div>
     `;
@@ -243,14 +190,9 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
   bodyEl.querySelectorAll('[data-alch-craft]').forEach((btn) => {
     btn.onclick = () => {
       const recId = btn.dataset.alchCraft;
-      if (!hasLearnedRecipe(recId)) {
-        audio.playError();
-        ui.toast('Debes aprender primero el pergamino de esta receta (botín de Monstruo Final).');
-        return;
-      }
       const res = crafting.craft(recId);
       if (res.ok) {
-        ui.toast(res.message);
+        ui.toast(res.newlyDiscovered ? `¡Receta registrada! ${res.message}` : res.message);
         bus.emit('state_changed');
         ui.refreshHUD();
         ui.renderModal();
@@ -263,10 +205,98 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
 }
 
 // ============================================================================
-// 2. MESA DE CRAFTEO FÍSICA (2 Columnas Compactas + Mejora Baúl + Recetas)
+// 2. PESTAÑA DE CRAFTEO RÁPIDO A MANO (PUNTO 1 — SIN MESA DE CRAFTEO)
+// ============================================================================
+function renderHandCraftTab(ui, benchLv, bodyEl) {
+  const handRecipes = getHandCraftRecipes();
+
+  const intro = document.createElement('div');
+  intro.className = 'card highlight-card';
+  intro.innerHTML = `
+    <div style="flex:1">
+      <div class="card-title">
+        ${iconHTML('tool_axe', 20)} Crafteo Rápido a Mano
+        <span class="tag ${benchLv > 0 ? 'tag-up' : 'tag-gold'}">${benchLv > 0 ? `Mesa Nv.${benchLv} activa` : 'Sin mesa'}</span>
+      </div>
+      <div class="card-sub">
+        ${
+          benchLv > 0
+            ? 'Recetas primitivas de supervivencia sin metal. Usa la pestaña <strong>Combinar</strong> para forjar libremente en tu Mesa de Crafteo.'
+            : 'Recolecta Madera y Piedra a mano para fabricar tus herramientas primitivas (3+2) y luego tu <strong>Mesa de Crafteo (15 Madera + 10 Piedra)</strong>. Al plantarla en la isla desbloquearás el Horno, Baúles y la Mesa de Construcción.'
+        }
+      </div>
+    </div>
+  `;
+  bodyEl.appendChild(intro);
+
+  for (const r of handRecipes) {
+    const ownedTool = isToolRecipeAlreadyOwned(r);
+    const ownedWeapon =
+      r.output?.type === 'weapon' && (state.unlockedWeapons || []).includes(r.output.id);
+    const alreadyOwned = ownedTool || ownedWeapon;
+    const check = alreadyOwned ? { ok: false, reason: 'Ya fabricado' } : crafting.canCraft(r.id);
+
+    const matsHtml = r.inputs
+      .map((inp) => {
+        const it = GameData.itemMap[inp.id];
+        const have = state.inventory[inp.id] || 0;
+        return `<span class="mat-chip ${have >= inp.qty ? 'ok' : 'missing'}">${iconHTML(it?.iconKey || 'roble', 14)} ${it?.name || inp.id}: ${have}/${inp.qty}</span>`;
+      })
+      .join('');
+
+    const isWorkbenchKit = r.output?.id === 'kit_workbench';
+    const card = document.createElement('div');
+    card.className = `card ${isWorkbenchKit ? 'highlight-card' : ''}`;
+    card.innerHTML = `
+      <div class="card-info">
+        <div class="rpg-slot rarity-${isWorkbenchKit ? 'rare' : 'common'}" style="width:48px;height:48px;pointer-events:none;flex-shrink:0">
+          ${iconHTML(r.iconKey, 32)}
+        </div>
+        <div>
+          <div class="card-title">
+            ${r.name}
+            ${ownedTool ? '<span class="craft-tag-belt">En cinturón</span>' : ''}
+            ${ownedWeapon ? '<span class="craft-tag-belt">En equipo</span>' : ''}
+            ${isWorkbenchKit ? '<span class="tag tag-gold">Salto de Base</span>' : ''}
+          </div>
+          <div class="card-sub">${r.desc}</div>
+          <div class="mat-list">${matsHtml}</div>
+        </div>
+      </div>
+      <div class="card-actions">
+        ${
+          alreadyOwned
+            ? '<span class="tag tag-up">Listo</span>'
+            : `<button type="button" class="btn ${isWorkbenchKit ? 'btn-gold' : 'btn-primary'} btn-sm" data-hand-craft="${r.id}" ${check.ok ? '' : 'disabled'}>
+                ${check.ok ? 'Fabricar' : 'Faltan mats'}
+              </button>`
+        }
+      </div>
+    `;
+    bodyEl.appendChild(card);
+  }
+
+  bodyEl.querySelectorAll('[data-hand-craft]').forEach((btn) => {
+    btn.onclick = () => {
+      const recId = btn.dataset.handCraft;
+      const res = crafting.craft(recId);
+      if (res.ok) {
+        ui.toast(res.message);
+        bus.emit('state_changed');
+        ui.refreshHUD();
+        ui.renderModal();
+      } else {
+        audio.playError();
+        ui.toast(res.reason || 'No se pudo fabricar.');
+      }
+    };
+  });
+}
+
+// ============================================================================
+// 3. MESA DE CRAFTEO FÍSICA (Crafteo Libre por Descubrimiento + Libro)
 // ============================================================================
 export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
-  ensureCraftModalStyles();
   initWorkbenchState(ui);
 
   const ctx = ui.modalContext || {};
@@ -276,28 +306,37 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     : null;
   const benchLv = placedBench ? placedBench.level || 1 : crafting.getEffectiveWorkbenchLevel();
 
-  const discoveredSet = new Set([
-    ...(Array.isArray(state.discoveredRecipes) ? state.discoveredRecipes : []),
-    ...(Array.isArray(state.learnedRecipes) ? state.learnedRecipes : [])
-  ]);
-  const knownIds = Array.from(discoveredSet).filter((id) => Boolean(GameData.recipeMap[id]));
+  const knownIds = GameData.recipes
+    .filter((r) => hasKnownRecipe(r.id))
+    .map((r) => r.id);
 
-  titleEl.textContent = `Mesa de Crafteo Nv.${benchLv}`;
+  titleEl.textContent =
+    benchLv > 0 ? `Mesa de Crafteo Nv.${benchLv}` : 'Crafteo a Mano (Sin Mesa)';
 
-  const tabs = [
-    { id: 'workbench', label: 'Combinar', iconKey: 'workbench' },
-    { id: 'discovered', label: `Recetas (${knownIds.length})`, iconKey: 'quest_scroll' }
-  ];
+  const tabs = [];
+  if (benchLv > 0) {
+    tabs.push({ id: 'workbench', label: 'Combinar', iconKey: 'workbench' });
+    tabs.push({ id: 'discovered', label: `Recetas (${knownIds.length})`, iconKey: 'quest_scroll' });
+    tabs.push({ id: 'handcraft', label: 'A Mano', iconKey: 'tool_axe' });
+  } else {
+    tabs.push({ id: 'handcraft', label: 'A Mano', iconKey: 'tool_axe' });
+    tabs.push({ id: 'discovered', label: `Recetas (${knownIds.length})`, iconKey: 'quest_scroll' });
+  }
   if (placedBench) {
     tabs.push({ id: 'upgrade', label: 'Mejorar Mesa', iconKey: 'build_temple' });
   }
-  if (!tabs.some((t) => t.id === ui.craftTab)) ui.craftTab = 'workbench';
+  if (!tabs.some((t) => t.id === ui.craftTab)) {
+    ui.craftTab = benchLv > 0 ? 'workbench' : 'handcraft';
+  }
 
+  tabsEl.setAttribute('role', 'tablist');
   for (const t of tabs) {
     const b = document.createElement('button');
     b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(ui.craftTab === t.id));
     b.className = `tab-btn ${ui.craftTab === t.id ? 'active' : ''}`;
-    b.innerHTML = `${iconHTML(t.iconKey, 14)} <span>${t.label}</span>`;
+    b.innerHTML = `${iconHTML(t.iconKey, 15)} <span>${t.label}</span>`;
     b.onclick = () => {
       ui.craftTab = t.id;
       ui.renderModal();
@@ -310,12 +349,17 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     return;
   }
 
-  if (ui.craftTab === 'discovered') {
-    renderRecipesBookTab(ui, knownIds, bodyEl);
+  if (ui.craftTab === 'handcraft') {
+    renderHandCraftTab(ui, benchLv, bodyEl);
     return;
   }
 
-  // ---- TAB 1: LAYOUT HORIZONTAL COMPACTO 2 COLUMNAS ----
+  if (ui.craftTab === 'discovered') {
+    renderRecipesBookTab(ui, knownIds, benchLv, bodyEl);
+    return;
+  }
+
+  // ---- TAB COMBINAR (DESCUBRIMIENTO LIBRE SIN BLOQUEOS POR PERGAMINO) ----
   const regularSlots = ui.workbenchSlots.filter((s) => s && s.id !== CARRIED_CHEST_SLOT_ID);
   const hasChestInSlot = ui.workbenchSlots.some((s) => s && s.id === CARRIED_CHEST_SLOT_ID);
   const woodSlot = ui.workbenchSlots.find((s) => s && WOOD_IDS.has(s.id));
@@ -324,31 +368,28 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   const rawMatches = hasChestInSlot ? [] : crafting.matchWorkbenchAll(regularSlots);
   const matches = rawMatches
     .map((m) => {
-      const unlocked = hasLearnedRecipe(m.recipe.id);
+      const known = hasKnownRecipe(m.recipe.id);
       const toolOwned = isToolRecipeAlreadyOwned(m.recipe);
       return {
         ...m,
-        unlocked,
+        known,
         alreadyOwned: Boolean(m.alreadyOwned || toolOwned),
         toolOwned
       };
     })
-    .sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || Number(a.alreadyOwned) - Number(b.alreadyOwned));
+    .sort((a, b) => Number(a.alreadyOwned) - Number(b.alreadyOwned) || Number(b.enoughQty) - Number(a.enoughQty));
 
   if (!ui.selectedMatchRecipeId || !matches.some((m) => m.recipe.id === ui.selectedMatchRecipeId)) {
     ui.selectedMatchRecipeId =
-      matches.find((m) => m.unlocked && !m.alreadyOwned)?.recipe?.id ||
+      matches.find((m) => !m.alreadyOwned && m.enoughQty)?.recipe?.id ||
+      matches.find((m) => !m.alreadyOwned)?.recipe?.id ||
       matches[0]?.recipe?.id ||
       null;
   }
 
   const activeMatch = matches.find((m) => m.recipe.id === ui.selectedMatchRecipeId) || null;
   const activeRecipe = activeMatch ? activeMatch.recipe : null;
-  const activeUnlocked = activeRecipe ? activeMatch.unlocked : false;
-  const craftCheck =
-    activeRecipe && activeUnlocked
-      ? crafting.canCraft(activeRecipe.id)
-      : { ok: false, reason: activeRecipe ? 'Requiere Pergamino' : 'Sin receta' };
+  const craftCheck = activeRecipe ? crafting.canCraft(activeRecipe.id) : { ok: false, reason: 'Sin receta' };
   const chestUpgradeCheck = state.carriedChest
     ? crafting.canUpgradeCarriedChest(preferredWoodId)
     : null;
@@ -356,7 +397,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   const split = document.createElement('div');
   split.className = 'craft-two-col';
 
-  // ---- COLUMNA IZQUIERDA: TABLERO DE COMBINACIÓN + RESULTADO / MEJORA ----
+  // ---- COLUMNA IZQUIERDA: TABLERO DE COMBINACIÓN + RESULTADO ----
   const leftCol = document.createElement('div');
   leftCol.className = 'craft-col-left';
 
@@ -387,14 +428,13 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
           <span class="slot-qty ${lacks ? 'missing-qty' : ''}">${lacks ? `${owned}/${slot.qty}` : `×${slot.qty}`}</span>
         </button>
         <div class="craft-slot-step">
-          <button type="button" class="craft-step-btn" data-bench-dec="${idx}">-</button>
+          <button type="button" class="craft-step-btn" data-bench-dec="${idx}">−</button>
           <button type="button" class="craft-step-btn" data-bench-inc="${idx}">+</button>
         </div>
       </div>`;
     })
     .join('');
 
-  // Bloque Resultado / Mejora de Baúl
   let resultHtml = '';
   if (state.carriedChest && (hasChestInSlot || matches.length === 0)) {
     const ch = chestUpgradeCheck;
@@ -426,23 +466,25 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
       .map((m) => {
         const r = m.recipe;
         const sel = activeRecipe && activeRecipe.id === r.id;
-        const check = m.unlocked ? crafting.canCraft(r.id) : { ok: false };
+        const check = crafting.canCraft(r.id);
         const effGold = crafting.getEffectiveGoldCost(r);
         let badge = '';
-        if (!m.unlocked) {
-          badge = '<span class="craft-tag-scroll">🔒 Pergamino</span>';
-        } else if (m.toolOwned) {
+        if (m.toolOwned) {
           badge = '<span class="craft-tag-belt">En cinturón</span>';
         } else if (m.alreadyOwned) {
-          badge = '<span class="tag tag-up">OK</span>';
+          badge = '<span class="tag tag-up">Poseído</span>';
+        } else if (!m.known) {
+          badge = '<span class="craft-tag-discover">✨ Descubrir</span>';
         } else if (!m.enoughQty) {
           badge = '<span class="tag tag-down">Cant.</span>';
+        } else {
+          badge = '<span class="craft-tag-known">📜</span>';
         }
 
         return `
           <button
             type="button"
-            class="craft-match-row ${sel ? 'active-recipe' : ''} ${m.unlocked && check.ok && m.enoughQty && !m.alreadyOwned ? 'craftable-row' : ''} ${m.unlocked ? '' : 'locked-scroll'}"
+            class="craft-match-row ${sel ? 'active-recipe' : ''} ${check.ok && m.enoughQty && !m.alreadyOwned ? 'craftable-row' : ''}"
             data-pick-match="${r.id}"
           >
             <span class="craft-match-ico">${iconHTML(r.iconKey, 22)}</span>
@@ -456,7 +498,6 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
 
     const canCreateNow = Boolean(
       activeRecipe &&
-        activeUnlocked &&
         activeMatch.enoughQty &&
         !activeMatch.alreadyOwned &&
         craftCheck.ok
@@ -464,11 +505,15 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
 
     const execLabel = !activeRecipe
       ? 'Crear'
-      : !activeUnlocked
-        ? 'Sin aprender'
-        : activeMatch.toolOwned
-          ? 'En cinturón'
-          : 'Crear';
+      : activeMatch.toolOwned
+        ? 'En cinturón'
+        : !activeMatch.enoughQty
+          ? 'Ajusta cant.'
+          : !craftCheck.ok
+            ? craftCheck.reason
+            : !activeMatch.known
+              ? '✨ Descubrir y Crear'
+              : 'Crear';
 
     resultHtml = `
       <div class="craft-result-panel">
@@ -483,10 +528,10 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     resultHtml = `
       <div class="craft-result-panel">
         <div class="craft-panel-head">
-          <span>Resultado</span>
+          <span>Descubrimiento Libre</span>
           <span class="tq1-cap-txt">0</span>
         </div>
-        <div class="craft-empty-result">—</div>
+        <div class="craft-empty-result">Combina materiales de tu mochila para descubrir y fabricar recetas libremente.</div>
       </div>
     `;
   }
@@ -500,7 +545,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     ${resultHtml}
   `;
 
-  // ---- COLUMNA DERECHA: GRILLA COMPACTA DE MOCHILA / MATERIALES ----
+  // ---- COLUMNA DERECHA: GRILLA DE MATERIALES ----
   const rightCol = document.createElement('div');
   rightCol.className = 'craft-col-right';
 
@@ -527,7 +572,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
       <button type="button" class="craft-bag-tile rarity-${item.rarity || 'common'} ${placed > 0 ? 'selected' : ''}" data-bag-item="${id}" title="${item.name}">
         ${iconHTML(item.iconKey, 26)}
         <span class="slot-qty">×${qty}</span>
-        ${placed > 0 ? `<span class="slot-badge-top" style="color:#7ee2aa">+${placed}</span>` : ''}
+        ${placed > 0 ? `<span class="slot-badge-top">+${placed}</span>` : ''}
       </button>
     `);
   }
@@ -611,11 +656,6 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
   const execBtn = leftCol.querySelector('#btn-forge-execute');
   if (execBtn && activeRecipe) {
     execBtn.onclick = () => {
-      if (!hasLearnedRecipe(activeRecipe.id)) {
-        audio.playError();
-        ui.toast('Requiere aprender el pergamino de un Monstruo Final.');
-        return;
-      }
       if (isToolRecipeAlreadyOwned(activeRecipe)) {
         audio.playError();
         ui.toast('Ya tienes esta herramienta en tu cinturón. Mejórala en el Herrero.');
@@ -628,7 +668,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
           isTool
             ? `${res.message} · Equípala desde tu Cinturón y mejórala en el Herrero.`
             : res.newlyDiscovered
-              ? `¡Nueva receta! ${res.message}`
+              ? `¡Receta descubierta y guardada! ${res.message}`
               : res.message
         );
         ui.workbenchSlots = ui.workbenchSlots.map((s) => {
@@ -649,25 +689,46 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
 }
 
 // ============================================================================
-// 3. PESTAÑA DE RECETAS (Herramientas Nv.1 + Descubiertas + Pergaminos de Jefe)
+// 4. LIBRO DE RECETAS (Conocidas por Descubrimiento o Pergamino — 1-Tap Cargar)
 // ============================================================================
-function renderRecipesBookTab(ui, knownIds, bodyEl) {
-  const missingToolRecipes = GameData.recipes.filter(
-    (r) =>
-      r.category === 'tool' &&
-      BELT_TOOL_KEYS.includes(r.output?.id) &&
-      (state.tools?.[r.output.id] || 0) <= 0
-  );
-
+function renderRecipesBookTab(ui, knownIds, benchLv, bodyEl) {
+  const totalRecipes = GameData.recipes.length;
   const knownRecipes = knownIds
     .map((id) => GameData.recipeMap[id])
-    .filter((r) => Boolean(r) && hasLearnedRecipe(r.id));
+    .filter(Boolean);
 
-  const lockedBossRecipes = GameData.recipes.filter(
-    (r) => r.requiresScroll && !hasLearnedRecipe(r.id)
-  );
+  const summary = document.createElement('div');
+  summary.className = 'card highlight-card';
+  summary.innerHTML = `
+    <div style="flex:1">
+      <div class="card-title">
+        ${iconHTML('quest_scroll', 18)} Libro de Recetas Conocidas
+        <span class="tag tag-gold">${knownRecipes.length}/${totalRecipes}</span>
+      </div>
+      <div class="card-sub">
+        Puedes descubrir cualquier fórmula combinando materiales en la Mesa o aprendiendo Pergaminos de Élites y Jefes. Las recetas aquí se cargan o fabrican con un toque.
+      </div>
+    </div>
+  `;
+  bodyEl.appendChild(summary);
 
-  const buildRecipeCard = (r, locked = false) => {
+  if (knownRecipes.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'card';
+    empty.innerHTML = `
+      <div class="card-sub">
+        Aún no registraste recetas. Fabrica tus primeras herramientas a mano, experimenta en la Mesa de Crafteo o aprende pergaminos caídos de Élites y Jefes.
+      </div>
+    `;
+    bodyEl.appendChild(empty);
+    return;
+  }
+
+  for (const r of knownRecipes) {
+    const ownedTool = isToolRecipeAlreadyOwned(r);
+    const check = ownedTool ? { ok: false, reason: 'En cinturón' } : crafting.canCraft(r.id);
+    const goldCost = crafting.getEffectiveGoldCost(r);
+
     const matsHtml = r.inputs
       .map((inp) => {
         const it = GameData.itemMap[inp.id];
@@ -675,77 +736,40 @@ function renderRecipesBookTab(ui, knownIds, bodyEl) {
         return `<span class="mat-chip ${have >= inp.qty ? 'ok' : 'missing'}">${iconHTML(it?.iconKey || 'roble', 14)} ${it?.name || inp.id}: ${have}/${inp.qty}</span>`;
       })
       .join('');
+    const goldChip =
+      goldCost > 0
+        ? `<span class="mat-chip ${state.gold >= goldCost ? 'ok' : 'missing'}">${iconHTML('gold_coin', 14)} ${goldCost}</span>`
+        : '';
 
-    const ownedTool = isToolRecipeAlreadyOwned(r);
     const card = document.createElement('div');
-    card.className = `card ${locked ? 'locked-recipe-card' : ''}`;
+    card.className = 'card';
     card.innerHTML = `
       <div class="card-info">
-        <div class="card-ico">${iconHTML(r.iconKey, 34)}</div>
+        <div class="rpg-slot rarity-uncommon" style="width:46px;height:46px;pointer-events:none;flex-shrink:0">
+          ${iconHTML(r.iconKey, 30)}
+        </div>
         <div>
           <div class="card-title">
             ${r.name}
-            ${r.requiresScroll ? `<span class="craft-tag-scroll">${locked ? '🔒 Pergamino de Jefe' : '📜 Aprendida'}</span>` : ''}
+            <span class="craft-tag-known">📜 Conocida</span>
             ${ownedTool ? '<span class="craft-tag-belt">En cinturón</span>' : ''}
           </div>
           <div class="card-sub">${r.desc}</div>
-          <div class="mat-list">${matsHtml}</div>
+          <div class="mat-list">${matsHtml}${goldChip}</div>
         </div>
       </div>
-      <div class="card-actions">
+      <div class="card-actions" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
         ${
-          locked
-            ? '<span class="tag tag-gold">Botín de Jefe</span>'
-            : ownedTool
-              ? '<span class="tag tag-up">Mejorar en Herrero</span>'
-              : `<button type="button" class="btn btn-primary btn-sm" data-load-disc="${r.id}">Cargar</button>`
+          ownedTool
+            ? '<span class="tag tag-up">Mejorar en Herrero</span>'
+            : `
+              ${benchLv > 0 ? `<button type="button" class="btn btn-ghost btn-sm" data-load-disc="${r.id}">Cargar</button>` : ''}
+              <button type="button" class="btn btn-gold btn-sm" data-quick-craft="${r.id}" ${check.ok ? '' : 'disabled'}>Crear</button>
+            `
         }
       </div>
     `;
-    return card;
-  };
-
-  // Sección 1: Herramientas Nv.1 faltantes (acceso rápido)
-  if (missingToolRecipes.length > 0) {
-    const hdr = document.createElement('div');
-    hdr.className = 'craft-book-section';
-    hdr.innerHTML = `<span>Herramientas Nv.1 (Cinturón)</span><span>${4 - missingToolRecipes.length}/4</span>`;
-    bodyEl.appendChild(hdr);
-    for (const r of missingToolRecipes) {
-      bodyEl.appendChild(buildRecipeCard(r, false));
-    }
-  }
-
-  // Sección 2: Recetas conocidas / aprendidas
-  const knownHdr = document.createElement('div');
-  knownHdr.className = 'craft-book-section';
-  knownHdr.innerHTML = `<span>Recetas Descubiertas y Aprendidas</span><span>${knownRecipes.length}</span>`;
-  bodyEl.appendChild(knownHdr);
-
-  if (knownRecipes.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'card';
-    empty.innerHTML = `
-      <div class="card-sub">
-        Combina materiales en la mesa o aprende pergaminos caídos de Monstruos Finales para registrar tus recetas aquí.
-      </div>
-    `;
-    bodyEl.appendChild(empty);
-  } else {
-    for (const r of knownRecipes) {
-      bodyEl.appendChild(buildRecipeCard(r, false));
-    }
-  }
-
-  // Sección 3: Recetas de Monstruos Finales todavía por conseguir
-  if (lockedBossRecipes.length > 0) {
-    const lockHdr = document.createElement('div');
-    lockHdr.className = 'craft-book-section';
-    lockHdr.innerHTML = `<span>Pergaminos de Monstruos Finales por Aprender</span><span>${lockedBossRecipes.length}</span>`;
-    bodyEl.appendChild(lockHdr);
-    for (const r of lockedBossRecipes) {
-      bodyEl.appendChild(buildRecipeCard(r, true));
-    }
+    bodyEl.appendChild(card);
   }
 
   bodyEl.querySelectorAll('[data-load-disc]').forEach((btn) => {
@@ -753,6 +777,21 @@ function renderRecipesBookTab(ui, knownIds, bodyEl) {
       const r = GameData.recipeMap[btn.dataset.loadDisc];
       if (r && loadRecipeIntoBench(ui, r)) {
         ui.renderModal();
+      }
+    };
+  });
+
+  bodyEl.querySelectorAll('[data-quick-craft]').forEach((btn) => {
+    btn.onclick = () => {
+      const res = crafting.craft(btn.dataset.quickCraft);
+      if (res.ok) {
+        ui.toast(res.message);
+        bus.emit('state_changed');
+        ui.refreshHUD();
+        ui.renderModal();
+      } else {
+        audio.playError();
+        ui.toast(res.reason || 'Faltan materiales o nivel de mesa.');
       }
     };
   });

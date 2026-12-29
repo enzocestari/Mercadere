@@ -247,6 +247,11 @@ export class CombatSystem {
 
         en.respawnTimer -= dt;
         if (en.respawnTimer <= 0) {
+          if (en.isAmbush) {
+            this.enemies.splice(i, 1);
+            i--;
+            continue;
+          }
           en.dead = false;
           en.deathAnim = 0;
           en.deathZ = 0;
@@ -294,13 +299,16 @@ export class CombatSystem {
       const distFromHome = Math.hypot(en.x - en.homeX, en.y - en.homeY);
 
       const baseAggro = CONFIG.COMBAT.AGGRO_RANGE;
-      const aggroR = en.isBoss
-        ? baseAggro + 75
-        : en.role === 'ranged' || en.role === 'support'
-          ? baseAggro + 55
-          : baseAggro;
-      const leashR = en.isBoss ? CONFIG.COMBAT.LEASH_RANGE * 1.18 : CONFIG.COMBAT.LEASH_RANGE;
-      const shouldAggro = !playerInSafeZone && distToPlayer < aggroR && distFromHome < leashR;
+      const noiseMult = world.isAutoGathering?.() ? 1.55 : 1.0;
+      const aggroR = (
+        en.isBoss
+          ? baseAggro + 75
+          : en.role === 'ranged' || en.role === 'support'
+            ? baseAggro + 55
+            : baseAggro
+      ) * noiseMult;
+      const leashR = (en.isBoss ? CONFIG.COMBAT.LEASH_RANGE * 1.18 : CONFIG.COMBAT.LEASH_RANGE) * (en.isAmbush ? 1.5 : 1.0);
+      const shouldAggro = !playerInSafeZone && (en.isAmbush || (distToPlayer < aggroR && distFromHome < leashR));
 
       if (shouldAggro) {
         en.angle = Math.atan2(p.y - en.y, p.x - en.x);
@@ -882,6 +890,7 @@ export class CombatSystem {
     audio.playHurt();
     world.spawnParticles(p.x, p.y - 18, '#d4382c', 8, 'circle');
     world.addFloatingText(p.x, p.y - 46, `-${dmg}`, '#ff7b72');
+    world.notifyPlayerDamaged?.(en, dmg);
 
     if (state.hp <= 0) {
       const levelXpCap = state.level * 120;
@@ -893,6 +902,7 @@ export class CombatSystem {
       p.y = world.island.spawn.y;
       p.vx = 0;
       p.vy = 0;
+      world.cancelGather?.('death');
       world.clearMoveTarget();
       bus.emit(
         'toast',
@@ -902,6 +912,123 @@ export class CombatSystem {
 
     saveGame();
     bus.emit('state_changed');
+  }
+
+  // Emboscada controlada al auto-minar/auto-talar vetas grandes fuera de zona segura (Punto 4)
+  spawnMiningAmbush(world, node) {
+    const isl = world?.island;
+    if (!isl || isl.isSafeZone) return false;
+    const liveAmbush = this.enemies.filter((e) => !e.dead && e.isAmbush).length;
+    if (liveAmbush >= 2) return false;
+
+    const tier = Math.max(1, Number(isl.tier) || 1);
+    const pools = {
+      1: ['wild_boar', 'satyr_raider'],
+      2: ['satyr_raider', 'skeleton_hoplite', 'wild_boar'],
+      3: ['skeleton_hoplite', 'skeleton_archer', 'satyr_shaman'],
+      4: ['obsidian_golem', 'skeleton_hoplite', 'skeleton_archer']
+    };
+    const pool = (pools[Math.min(4, tier)] || pools[1]).filter((t) => Boolean(GameData.enemies[t]));
+    if (pool.length === 0) return false;
+
+    const enemyType = pool[Math.floor(Math.random() * pool.length)];
+    const scaled = createScaledEnemyStats(enemyType, { promoteToElite: false });
+    if (!scaled || !scaled.def) return false;
+
+    const { def } = scaled;
+    const p = world.player;
+    let spawnPos = null;
+    for (let tries = 0; tries < 12; tries++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 205 + Math.random() * 45;
+      const cand = clampSpawnPosition(p.x + Math.cos(ang) * dist, p.y + Math.sin(ang) * dist, isl);
+      if (Math.hypot(cand.x - p.x, cand.y - p.y) >= 135 && !world.collidesPoint(cand.x, cand.y, true)) {
+        spawnPos = cand;
+        break;
+      }
+    }
+    if (!spawnPos) {
+      spawnPos = clampSpawnPosition(p.x + 185, p.y + 85, isl);
+    }
+
+    const loadout = rollLoadout(def, false);
+    const maxHp = scaled.maxHp;
+    const atk = Math.round(scaled.atk + (loadout?.atkBonus || 0));
+    const armorDef = Math.round(scaled.defStat + (loadout?.defBonus || 0));
+
+    const ambushEnemy = {
+      uid: `amb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      type: enemyType,
+      modelKey: def.modelKey || null,
+      fallbackRigType: def.fallbackRigType || enemyType,
+      name: `${def.name} (Emboscada)`,
+      title: 'Emboscada',
+      category: def.category || 'Bestia',
+      level: def.level || tier,
+      role: def.role || 'melee',
+      tier: def.tier || tier,
+      isHeroElite: false,
+      isBoss: false,
+      isAmbush: true,
+      scale: scaled.scale,
+      dropChanceBoost: scaled.dropChanceBoost || 0,
+      xpReward: scaled.xpReward,
+      goldMin: scaled.goldMin,
+      goldMax: scaled.goldMax,
+      respawnSeconds: 6,
+      loadout,
+      homeX: node?.x ?? p.x,
+      homeY: node?.y ?? p.y,
+      x: spawnPos.x,
+      y: spawnPos.y,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      facing: p.x >= spawnPos.x ? 1 : -1,
+      angle: Math.atan2(p.y - spawnPos.y, p.x - spawnPos.x),
+      hp: maxHp,
+      maxHp,
+      atk,
+      def: armorDef,
+      speed: def.speed,
+      radius: def.radius,
+      attackRange: def.attackRange,
+      preferredDist: def.preferredDist || def.attackRange,
+      attackCooldown: def.attackCooldown,
+      attackTimer: 0.9,
+      attackCounter: 0,
+      healTimer: 2.0,
+      windupTimer: 0,
+      windupDuration: 0,
+      attackAnimTimer: 0,
+      telegraphX: spawnPos.x,
+      telegraphY: spawnPos.y,
+      telegraphRadius: 32,
+      telegraphKind: 'melee',
+      hitFlash: 0,
+      walkCycle: 0,
+      patrolAngle: 0,
+      patrolTimer: 2,
+      dead: false,
+      deathAnim: 0,
+      deathMaxAnim: 0.95,
+      deathVx: 0,
+      deathVy: 0,
+      deathVz: 0,
+      deathZ: 0,
+      deathBounced: false,
+      deathPitch: 0,
+      deathWasCrit: false,
+      respawnTimer: 0
+    };
+
+    this.enemies.push(ambushEnemy);
+    this.setActiveTarget(ambushEnemy);
+    audio.playDangerAlert();
+    world.addFloatingText(spawnPos.x, spawnPos.y - 44, '⚠ ¡Emboscada!', '#ff7b72');
+    bus.emit('toast', `⚠ ¡El ruido atrajo a un ${def.name}!`);
+    return true;
   }
 }
 
