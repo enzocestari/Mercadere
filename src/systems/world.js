@@ -1613,25 +1613,26 @@ export class WorldSystem {
       state.equipment.activeHand = 'none';
     }
 
-    const computeManaPerSec = (isAuto, bareHand, energyCost, duration) => {
-      if (isAuto) {
-        return bareHand
-          ? CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_HAND
-          : CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_TOOL;
-      }
-      return energyCost / Math.max(1, duration);
+    const computeGatherMana = (isAuto, energyCost, duration) => {
+      const mult = isAuto ? CONFIG.PLAYER.AUTO_GATHER_MANA_MULT : 1;
+      const unitManaCost = energyCost * mult;
+      return {
+        unitManaCost,
+        manaPerSec: unitManaCost / Math.max(1, duration)
+      };
     };
 
     // Si ya estamos extrayendo el mismo nodo, activar auto-minar/auto-talar sin reiniciar progreso
     if (this.gatherSession?.active && this.gatherSession.node === node) {
       if (auto && !this.gatherSession.auto) {
         this.gatherSession.auto = true;
-        this.gatherSession.manaPerSec = computeManaPerSec(
+        const manaCfg = computeGatherMana(
           true,
-          this.gatherSession.bareHand,
           this.gatherSession.energyCost,
           this.gatherSession.duration
         );
+        this.gatherSession.unitManaCost = manaCfg.unitManaCost;
+        this.gatherSession.manaPerSec = manaCfg.manaPerSec;
         audio.playPlant();
         this.addFloatingText(
           this.player.x,
@@ -1648,6 +1649,8 @@ export class WorldSystem {
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
 
+    const initialManaCfg = computeGatherMana(Boolean(auto), profile.energyCost, profile.duration);
+
     this.gatherSession = {
       active: true,
       node,
@@ -1656,7 +1659,8 @@ export class WorldSystem {
       elapsed: 0,
       duration: profile.duration,
       energyCost: profile.energyCost,
-      manaPerSec: computeManaPerSec(Boolean(auto), profile.bareHand, profile.energyCost, profile.duration),
+      unitManaCost: initialManaCfg.unitManaCost,
+      manaPerSec: initialManaCfg.manaPerSec,
       toolLevel: profile.toolLevel,
       bareHand: profile.bareHand,
       penalized: profile.penalized,
@@ -1690,9 +1694,9 @@ export class WorldSystem {
         return false;
       }
       this.gatherSession.auto = true;
-      this.gatherSession.manaPerSec = this.gatherSession.bareHand
-        ? CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_HAND
-        : CONFIG.PLAYER.AUTO_GATHER_MANA_PER_SEC_TOOL;
+      const unitManaCost = this.gatherSession.energyCost * CONFIG.PLAYER.AUTO_GATHER_MANA_MULT;
+      this.gatherSession.unitManaCost = unitManaCost;
+      this.gatherSession.manaPerSec = unitManaCost / Math.max(1, this.gatherSession.duration);
       audio.playPlant();
       this.addFloatingText(
         this.player.x,

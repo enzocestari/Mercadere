@@ -331,7 +331,9 @@ function syncGatherHUD(world) {
         const toolTag = session.bareHand
           ? 'Mano limpia'
           : `${session.isTree ? 'Hacha' : 'Pico'} Nv.${session.toolLevel}`;
-        const manaTag = session.manaPerSec ? ` · -${session.manaPerSec.toFixed(1)} maná/s` : '';
+        const manaTag = session.unitManaCost
+          ? ` · -${session.unitManaCost} maná/u${session.auto ? ' (×2)' : ''}`
+          : '';
         const penTag = session.penalized ? ' · Nodo duro' : '';
         const riskTag = session.auto && !world?.island?.isSafeZone ? ' · Ruido activo' : '';
         subEl.textContent = underAttack
