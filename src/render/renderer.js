@@ -22,75 +22,388 @@ import {
   lerpAngle
 } from './meshes3d.js';
 
+const BIOME_LIGHTING = Object.freeze({
+  mediterranean: {
+    sunHex: 0xfff1d0,
+    sunIntensity: 2.35,
+    rimHex: 0x9ad4ff,
+    rimIntensity: 0.72,
+    hemiSky: 0xfff8e8,
+    hemiGround: 0x6c7c59,
+    hemiIntensity: 1.05,
+    ambientHex: 0xfff4e0,
+    ambientIntensity: 0.42,
+    fogHex: 0x8cc3dd
+  },
+  aegean: {
+    sunHex: 0xfff5d8,
+    sunIntensity: 2.45,
+    rimHex: 0x7dd3fc,
+    rimIntensity: 0.78,
+    hemiSky: 0xe8f9ff,
+    hemiGround: 0x5c8056,
+    hemiIntensity: 1.08,
+    ambientHex: 0xf4fbff,
+    ambientIntensity: 0.42,
+    fogHex: 0x74c6db
+  },
+  volcanic: {
+    sunHex: 0xffd5a6,
+    sunIntensity: 2.25,
+    rimHex: 0xff8a4c,
+    rimIntensity: 0.85,
+    hemiSky: 0xffe4cc,
+    hemiGround: 0x57483e,
+    hemiIntensity: 0.96,
+    ambientHex: 0xffdfc4,
+    ambientIntensity: 0.42,
+    fogHex: 0x6e5c52
+  },
+  acropolis: {
+    sunHex: 0xfff6dc,
+    sunIntensity: 2.4,
+    rimHex: 0xcbe8ff,
+    rimIntensity: 0.76,
+    hemiSky: 0xffffff,
+    hemiGround: 0x7c7b67,
+    hemiIntensity: 1.08,
+    ambientHex: 0xfff8eb,
+    ambientIntensity: 0.44,
+    fogHex: 0xa2c8df
+  },
+  cave: {
+    sunHex: 0x93b5d9,
+    sunIntensity: 0.82,
+    rimHex: 0x5ec6ff,
+    rimIntensity: 0.65,
+    hemiSky: 0x596c85,
+    hemiGround: 0x2a2420,
+    hemiIntensity: 0.78,
+    ambientHex: 0x6c7d96,
+    ambientIntensity: 0.48,
+    fogHex: 0x121117
+  }
+});
+
+/**
+ * Genera una textura procedural nítida para el suelo rocoso de las Cuevas de Minería.
+ */
+function bakeCaveFloorCanvas(island) {
+  const w = 1024;
+  const h = 768;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const pal = island.palette || {};
+  ctx.fillStyle = pal.grass || '#2b2725';
+  ctx.fillRect(0, 0, w, h);
+
+  // Vetas y losas naturales de piedra subterránea
+  let seed = island.id.split('').reduce((a, c) => a + c.charCodeAt(0) * 19, 31);
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const rx = 18 + rand() * 58;
+    const ry = 12 + rand() * 40;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(72, 65, 60, 0.28)' : 'rgba(18, 16, 15, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Grietas sutiles
+  ctx.strokeStyle = 'rgba(10, 9, 10, 0.42)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 42; i++) {
+    let x = 60 + rand() * (w - 120);
+    let y = 60 + rand() * (h - 120);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 4; s++) {
+      x += (rand() - 0.5) * 70;
+      y += (rand() - 0.5) * 55;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Destellos minerales tenues en el suelo
+  const crystalHex = pal.crystal || '#38bdf8';
+  ctx.fillStyle = crystalHex;
+  for (let i = 0; i < 55; i++) {
+    ctx.globalAlpha = 0.14 + rand() * 0.22;
+    ctx.beginPath();
+    ctx.arc(80 + rand() * (w - 160), 80 + rand() * (h - 160), 2 + rand() * 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Sombra ambiental de borde contra los muros de la cueva
+  const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.24, w / 2, h / 2, Math.max(w, h) * 0.56);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(8,7,10,0.72)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  return canvas;
+}
+
+/**
+ * Construye el portal 3D de entrada/salida de Cueva de Minería (arco de piedra,
+ * antorchas animadas, cristales y anillo de piso).
+ */
+function createCavePortalMesh3D(pos, isExit, crystalHex = '#38bdf8') {
+  const group = new THREE.Group();
+  group.position.set(pos.x, 0, pos.y);
+
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: isExit ? 0x5c554d : 0x3b3634,
+    roughness: 0.92,
+    metalness: 0.06
+  });
+  const rockDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x24201f,
+    roughness: 0.95,
+    metalness: 0.04
+  });
+
+  // Pilares de roca laterales y dintel curvo
+  const pillarGeo = new THREE.DodecahedronGeometry(22, 0);
+  const leftPillar = new THREE.Mesh(pillarGeo, rockMat);
+  leftPillar.position.set(-34, 22, 0);
+  leftPillar.scale.set(0.95, 1.45, 0.9);
+  leftPillar.castShadow = true;
+  leftPillar.receiveShadow = true;
+
+  const rightPillar = new THREE.Mesh(pillarGeo, rockMat);
+  rightPillar.position.set(34, 22, 0);
+  rightPillar.scale.set(0.95, 1.45, 0.9);
+  rightPillar.castShadow = true;
+  rightPillar.receiveShadow = true;
+
+  const topArch = new THREE.Mesh(new THREE.DodecahedronGeometry(28, 0), rockDarkMat);
+  topArch.position.set(0, 52, -2);
+  topArch.scale.set(1.85, 0.72, 1.0);
+  topArch.castShadow = true;
+
+  // Boca de la cueva (oscura al entrar, luz diurna cálida al salir)
+  const mouthMat = new THREE.MeshBasicMaterial({
+    color: isExit ? 0xfff0c2 : 0x09080c,
+    transparent: isExit,
+    opacity: isExit ? 0.72 : 1.0,
+    side: THREE.DoubleSide
+  });
+  const mouth = new THREE.Mesh(new THREE.CircleGeometry(28, 18, 0, Math.PI), mouthMat);
+  mouth.position.set(0, 2, -6);
+
+  // Anillo indicador en el suelo
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: isExit ? 0xfde047 : new THREE.Color(crystalHex),
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const floorRing = new THREE.Mesh(new THREE.RingGeometry(28, 36, 28), ringMat);
+  floorRing.rotation.x = -Math.PI / 2;
+  floorRing.position.y = 1.6;
+
+  // Cristales luminosos a los costados
+  const crysMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(crystalHex),
+    emissive: new THREE.Color(crystalHex),
+    emissiveIntensity: 0.65,
+    roughness: 0.25,
+    metalness: 0.35
+  });
+  const crysL = new THREE.Mesh(new THREE.OctahedronGeometry(7, 0), crysMat);
+  crysL.position.set(-46, 10, 12);
+  crysL.scale.set(0.7, 1.8, 0.7);
+  crysL.rotation.z = 0.22;
+
+  const crysR = new THREE.Mesh(new THREE.OctahedronGeometry(6.5, 0), crysMat);
+  crysR.position.set(46, 9, 12);
+  crysR.scale.set(0.7, 1.65, 0.7);
+  crysR.rotation.z = -0.2;
+
+  // Antorchas gemelas
+  const torchFlames = [];
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x4b3322, roughness: 0.85 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa73b });
+  for (const side of [-1, 1]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 28, 7), poleMat);
+    pole.position.set(side * 38, 14, 18);
+    pole.castShadow = true;
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(5, 11, 7), flameMat);
+    flame.position.set(side * 38, 32, 18);
+    group.add(pole, flame);
+    torchFlames.push(flame);
+  }
+
+  group.add(leftPillar, rightPillar, topArch, mouth, floorRing, crysL, crysR);
+  group.userData = {
+    isCavePortal: true,
+    isExit,
+    floorRing,
+    torchFlames
+  };
+  return group;
+}
+
+/**
+ * Construye muros rocosos y cúmulos de cristales alrededor de una Cueva de Minería.
+ */
+function buildCavePerimeter3D(island) {
+  const group = new THREE.Group();
+  const w = island.size.w;
+  const h = island.size.h;
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x262221,
+    roughness: 0.94,
+    metalness: 0.05
+  });
+  const crystalColor = new THREE.Color(island.palette?.crystal || '#38bdf8');
+  const crysMat = new THREE.MeshStandardMaterial({
+    color: crystalColor,
+    emissive: crystalColor,
+    emissiveIntensity: 0.6,
+    roughness: 0.22,
+    metalness: 0.35
+  });
+
+  const boulderGeo = new THREE.DodecahedronGeometry(68, 0);
+  const crysGeo = new THREE.OctahedronGeometry(10, 0);
+  const step = 115;
+
+  const addWallBoulder = (x, z, idx) => {
+    const m = new THREE.Mesh(boulderGeo, wallMat);
+    const sx = 0.95 + ((idx * 37) % 10) * 0.05;
+    const sy = 1.2 + ((idx * 23) % 10) * 0.06;
+    const sz = 0.95 + ((idx * 17) % 10) * 0.05;
+    m.scale.set(sx, sy, sz);
+    m.position.set(x, 38 * sy, z);
+    m.rotation.set((idx % 5) * 0.3, (idx % 7) * 0.5, 0);
+    m.receiveShadow = true;
+    group.add(m);
+
+    if (idx % 4 === 0) {
+      const c = new THREE.Mesh(crysGeo, crysMat);
+      c.scale.set(0.75, 1.9, 0.75);
+      c.position.set(x * 0.92 + (w / 2) * 0.08, 16, z * 0.92 + (h / 2) * 0.08);
+      c.rotation.z = ((idx % 3) - 1) * 0.25;
+      group.add(c);
+    }
+  };
+
+  let idx = 0;
+  for (let x = 60; x <= w - 60; x += step) {
+    addWallBoulder(x, 55, idx++);
+    // Dejar libre la zona de salida en el borde sur
+    if (!island.exit || Math.abs(x - island.exit.x) > 125) {
+      addWallBoulder(x, h - 55, idx++);
+    }
+  }
+  for (let z = 140; z <= h - 140; z += step) {
+    addWallBoulder(55, z, idx++);
+    addWallBoulder(w - 55, z, idx++);
+  }
+
+  return group;
+}
+
 export class GameRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.camera = { x: 0, y: 0, shake: 0 };
+    this.lookAhead = { x: 0, z: 0 };
     this.minimapTop = 148;
     this.lastTime = 0;
+    this.currentBiome = 'mediterranean';
+    this.isCaveMode = false;
 
-    // 1. WebGLRenderer optimizado para GPU móvil con exposición luminosa
+    // 1. WebGLRenderer PBR optimizado para GPU móvil
+    const maxDpr = CONFIG.GRAPHICS?.MAX_PIXEL_RATIO || 2;
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(this.w, this.h, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.38;
+    this.renderer.toneMappingExposure = CONFIG.GRAPHICS?.TONE_MAPPING_EXPOSURE || 1.14;
 
-    // 2. Escena + Cámara Isométrica ARPG (alejada 2x)
+    // 2. Escena + Cámara cercana ARPG calibrada para celular
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b3b5b);
-    this.scene.fog = new THREE.Fog(0x0b3b5b, 1600, 3800);
+    this.scene.fog = new THREE.Fog(
+      0x8cc3dd,
+      CONFIG.GRAPHICS?.FOG_NEAR_SURFACE || 540,
+      CONFIG.GRAPHICS?.FOG_FAR_SURFACE || 1750
+    );
 
-    this.cam3d = new THREE.PerspectiveCamera(42, this.w / this.h, 60, 4600);
+    const fov = CONFIG.CAMERA?.FOV || 40;
+    this.cam3d = new THREE.PerspectiveCamera(fov, this.w / Math.max(1, this.h), 24, 3400);
     this.camTarget = new THREE.Vector3(800, 0, 600);
 
-    // Raycaster para screenToWorld exacto sobre el plano del suelo (y = 0)
+    // Raycaster exacto sobre el plano del suelo (y = 0)
     this.raycaster = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.rayHit = new THREE.Vector3();
     this.projVec = new THREE.Vector3();
 
-    // 3. Iluminación Mediterránea Día/Noche brillante + Antorchas con decay=0
-    this.ambientLight = new THREE.AmbientLight(0xfff4e0, 0.55);
+    // 3. Iluminación PBR de 3 puntos (Key Sun + Rim Light metálico + Hemisphere + Antorcha de Cueva)
+    this.ambientLight = new THREE.AmbientLight(0xfff4e0, 0.42);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0xfff8e6, 0x627358, 1.35);
+    this.hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x6c7c59, 1.05);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff3d6, 2.2);
+    const shadowSize = CONFIG.GRAPHICS?.SHADOW_MAP_SIZE || 1024;
+    this.sunLight = new THREE.DirectionalLight(0xfff1d0, 2.35);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.camera.near = 80;
-    this.sunLight.shadow.camera.far = 2400;
-    const d = 840;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.sunLight.shadow.camera.near = 60;
+    this.sunLight.shadow.camera.far = 1450;
+    // Frustum ajustado alrededor del héroe: sombras ~5x más nítidas en celular
+    const d = 380;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.bias = -0.00045;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Antorcha del héroe (decay=0 para iluminación clara en Three.js r170)
-    this.heroTorch = new THREE.PointLight(0xffc26b, 0, 380, 0);
+    // Luz de contorno (Rim Light) para realzar reflejos metálicos en armaduras, maza y jefes
+    this.rimLight = new THREE.DirectionalLight(0x9ad4ff, 0.72);
+    this.scene.add(this.rimLight);
+    this.scene.add(this.rimLight.target);
+
+    // Antorcha del héroe (activa dentro de Cuevas de Minería)
+    this.heroTorch = new THREE.PointLight(0xffb45c, 0, 340, 0);
     this.scene.add(this.heroTorch);
 
-    // Pool de 4 antorchas de ciudad/edificios para atardecer y noche
-    this.townLights = [];
+    // Luces puntuales de ambiente para cristales/antorchas en cuevas
+    this.caveLights = [];
     for (let i = 0; i < 4; i++) {
-      const pl = new THREE.PointLight(0xffa94d, 0, 340, 0);
+      const pl = new THREE.PointLight(0xffa94d, 0, 420, 0);
       this.scene.add(pl);
-      this.townLights.push(pl);
+      this.caveLights.push(pl);
     }
 
     // 4. Grupos de escena
@@ -99,13 +412,13 @@ export class GameRenderer {
     this.fxGroup = new THREE.Group();
     this.scene.add(this.islandGroup, this.dynamicGroup, this.fxGroup);
 
-    // Océano amplio bajo la isla (sin bordes visibles al alejar 2x)
+    // Océano gigante para islas 5x (oculto dentro de cuevas)
     this.oceanMat = new THREE.MeshStandardMaterial({
       color: 0x0c5b82,
-      roughness: 0.28,
-      metalness: 0.3
+      roughness: 0.24,
+      metalness: 0.34
     });
-    this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(9500, 9500), this.oceanMat);
+    this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(15000, 15000), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
     this.oceanMesh.position.y = -3.5;
     this.oceanMesh.receiveShadow = true;
@@ -122,13 +435,15 @@ export class GameRenderer {
     this.constructionMeshes = new Map();
     this.farmMeshes = new Map();
     this.fishingRipples = [];
+    this.cavePortalMeshes = [];
 
     this.setupGroundIndicators();
 
-    // 6. Capa 2D Overlay para HP bars, textos flotantes, partículas y minimapa
+    // 6. Capa 2D Overlay para barras de vida, textos flotantes, etiquetas de botín y partículas
     this.overlayCanvas = document.createElement('canvas');
     this.overlayCanvas.id = 'hudOverlayCanvas';
-    this.overlayCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:5;';
+    this.overlayCanvas.style.cssText =
+      'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:5;';
     document.body.insertBefore(this.overlayCanvas, this.canvas.nextSibling);
     this.octx = this.overlayCanvas.getContext('2d');
 
@@ -143,11 +458,11 @@ export class GameRenderer {
     this.targetRingMat = new THREE.MeshBasicMaterial({
       color: 0xf5c85b,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.88,
       side: THREE.DoubleSide,
       depthWrite: false
     });
-    this.targetRing = new THREE.Mesh(new THREE.RingGeometry(22, 28, 28), this.targetRingMat);
+    this.targetRing = new THREE.Mesh(new THREE.RingGeometry(20, 26, 30), this.targetRingMat);
     this.targetRing.rotation.x = -Math.PI / 2;
     this.targetRing.position.y = 1.8;
     this.targetRing.visible = false;
@@ -160,7 +475,7 @@ export class GameRenderer {
       side: THREE.DoubleSide,
       depthWrite: false
     });
-    this.moveRipple = new THREE.Mesh(new THREE.RingGeometry(11, 16, 24), this.moveRippleMat);
+    this.moveRipple = new THREE.Mesh(new THREE.RingGeometry(10, 15, 24), this.moveRippleMat);
     this.moveRipple.rotation.x = -Math.PI / 2;
     this.moveRipple.position.y = 1.5;
     this.moveRipple.visible = false;
@@ -169,7 +484,7 @@ export class GameRenderer {
     this.buildGhostMat = new THREE.MeshBasicMaterial({
       color: 0x56c286,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.46,
       depthWrite: false
     });
     this.buildGhostBox = new THREE.Mesh(new THREE.BoxGeometry(1, 34, 1), this.buildGhostMat);
@@ -180,8 +495,10 @@ export class GameRenderer {
     this.telegraphPool = [];
     this.slashPool = [];
     this.projPool = [];
-    this.arcGeo = new THREE.RingGeometry(0.58, 1.0, 18, 1, -Math.PI * 0.45, Math.PI * 0.9);
+    this.bossAuraPool = [];
+    this.arcGeo = new THREE.RingGeometry(0.56, 1.0, 20, 1, -Math.PI * 0.45, Math.PI * 0.9);
     this.ringGeo = new THREE.RingGeometry(0.62, 1.0, 28);
+    this.auraGeo = new THREE.RingGeometry(0.76, 1.0, 32);
   }
 
   onMeshyModelReady(key) {
@@ -192,18 +509,19 @@ export class GameRenderer {
         this.heroRig = glbInst;
         this.dynamicGroup.add(this.heroRig.root);
       }
-    } else {
-      for (const [uid, rig] of this.enemyRigs.entries()) {
-        if (rig.enemyType === key && !rig.isGLB) {
-          this.dynamicGroup.remove(rig.root);
-          this.enemyRigs.delete(uid);
-        }
+      return;
+    }
+
+    for (const [uid, rig] of this.enemyRigs.entries()) {
+      if ((rig.lookupKey === key || rig.enemyType === key) && !rig.isGLB) {
+        this.dynamicGroup.remove(rig.root);
+        this.enemyRigs.delete(uid);
       }
-      for (const [uid, mesh] of this.constructionMeshes.entries()) {
-        if (mesh.userData?.constructionType === key && !mesh.userData?.isGLB) {
-          this.islandGroup.remove(mesh);
-          this.constructionMeshes.delete(uid);
-        }
+    }
+    for (const [uid, mesh] of this.constructionMeshes.entries()) {
+      if (mesh.userData?.constructionType === key && !mesh.userData?.isGLB) {
+        this.islandGroup.remove(mesh);
+        this.constructionMeshes.delete(uid);
       }
     }
   }
@@ -211,7 +529,8 @@ export class GameRenderer {
   resize() {
     this.w = window.innerWidth;
     this.h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const maxDpr = CONFIG.GRAPHICS?.MAX_PIXEL_RATIO || 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.cam3d.aspect = this.w / Math.max(1, this.h);
     this.cam3d.updateProjectionMatrix();
@@ -239,7 +558,7 @@ export class GameRenderer {
 
   disposeGroupGeometries(group) {
     group.traverse((child) => {
-      if (child.isMesh && child.geometry) {
+      if (child.isMesh && child.geometry && !child.geometry.userData?.shared) {
         child.geometry.dispose();
       }
     });
@@ -257,22 +576,27 @@ export class GameRenderer {
     this.constructionMeshes.clear();
     this.farmMeshes.clear();
     this.fishingRipples = [];
+    this.cavePortalMeshes = [];
 
+    this.isCaveMode = Boolean(island.isCave);
+    this.currentBiome = this.isCaveMode ? 'cave' : (island.biome || 'mediterranean');
+
+    // Textura de terreno (cueva procedural o isla horneada con caché)
     let tex = this.terrainTexCache.get(island.id);
     if (!tex) {
-      const bakedCanvas = bakeIslandTerrain(island);
+      const bakedCanvas = this.isCaveMode ? bakeCaveFloorCanvas(island) : bakeIslandTerrain(island);
       tex = new THREE.CanvasTexture(bakedCanvas);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
+      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
       this.terrainTexCache.set(island.id, tex);
     }
 
     const groundGeo = new THREE.PlaneGeometry(island.size.w, island.size.h);
     const groundMat = new THREE.MeshStandardMaterial({
       map: tex,
-      transparent: true,
-      roughness: 0.9,
-      metalness: 0.03
+      transparent: !this.isCaveMode,
+      roughness: this.isCaveMode ? 0.94 : 0.88,
+      metalness: this.isCaveMode ? 0.06 : 0.03
     });
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
@@ -280,72 +604,151 @@ export class GameRenderer {
     groundMesh.receiveShadow = true;
     this.islandGroup.add(groundMesh);
 
-    const deepColor = new THREE.Color(island.palette.waterDeep || '#0b3b5b');
-    this.oceanMat.color.copy(deepColor);
-    this.scene.background = deepColor.clone();
-    this.scene.fog.color.copy(deepColor);
+    // Configurar fondo, niebla y océano según superficie o cueva
+    const profile = BIOME_LIGHTING[this.currentBiome] || BIOME_LIGHTING.mediterranean;
+    if (this.isCaveMode) {
+      this.oceanMesh.visible = false;
+      const bgColor = new THREE.Color(profile.fogHex);
+      this.scene.background = bgColor;
+      this.scene.fog = new THREE.Fog(
+        profile.fogHex,
+        CONFIG.GRAPHICS?.FOG_NEAR_CAVE || 230,
+        CONFIG.GRAPHICS?.FOG_FAR_CAVE || 920
+      );
 
+      // Muros rocosos y cristales perimetrales de la cueva
+      this.islandGroup.add(buildCavePerimeter3D(island));
+
+      // Arco de salida de la cueva
+      if (island.exit) {
+        const exitPortal = createCavePortalMesh3D(
+          island.exit,
+          true,
+          island.palette?.crystal || '#38bdf8'
+        );
+        this.islandGroup.add(exitPortal);
+        this.cavePortalMeshes.push(exitPortal);
+      }
+
+      // Luces interiores cálidas / cristalinas para atmósfera minera legible
+      const crystalHex = new THREE.Color(island.palette?.crystal || '#38bdf8').getHex();
+      const lightCoords = [
+        [island.size.w * 0.28, island.size.h * 0.34, crystalHex, 1.35],
+        [island.size.w * 0.72, island.size.h * 0.34, crystalHex, 1.35],
+        [island.size.w * 0.3, island.size.h * 0.72, 0xffa64a, 1.5],
+        [island.size.w * 0.7, island.size.h * 0.72, 0xffa64a, 1.5]
+      ];
+      for (let i = 0; i < this.caveLights.length; i++) {
+        const [lx, lz, col, inten] = lightCoords[i];
+        this.caveLights[i].position.set(lx, 74, lz);
+        this.caveLights[i].color.setHex(col);
+        this.caveLights[i].userData.baseIntensity = inten;
+        this.caveLights[i].intensity = inten;
+      }
+    } else {
+      this.oceanMesh.visible = true;
+      this.oceanMesh.position.set(island.size.w / 2, -3.5, island.size.h / 2);
+      const deepColor = new THREE.Color(island.palette.waterDeep || '#0b3b5b');
+      this.oceanMat.color.copy(deepColor);
+      this.scene.background = deepColor.clone();
+      this.scene.fog = new THREE.Fog(
+        profile.fogHex,
+        CONFIG.GRAPHICS?.FOG_NEAR_SURFACE || 540,
+        CONFIG.GRAPHICS?.FOG_FAR_SURFACE || 1750
+      );
+
+      for (let i = 0; i < this.caveLights.length; i++) {
+        this.caveLights[i].intensity = 0;
+        this.caveLights[i].userData.baseIntensity = 0;
+      }
+    }
+
+    // Edificios, ruinas y NPCs
     for (const b of island.buildings || []) {
       this.islandGroup.add(createTownBuildingMesh3D(b));
     }
-
     for (const r of island.ruins || []) {
       this.islandGroup.add(createRuinMesh3D(r));
     }
-
     for (const npc of island.npcs || []) {
       this.islandGroup.add(createNpcMesh3D(npc));
     }
 
+    // Portal de entrada a Cueva de Minería en superficie
+    if (!this.isCaveMode && island.cave?.entrance) {
+      const crystalHex = island.cave.interior?.palette?.crystal || '#38bdf8';
+      const entryPortal = createCavePortalMesh3D(island.cave.entrance, false, crystalHex);
+      this.islandGroup.add(entryPortal);
+      this.cavePortalMeshes.push(entryPortal);
+    }
+
+    // Anillos de agua para zonas de pesca
     const fishMat = new THREE.MeshBasicMaterial({
       color: 0xbaf0ff,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.62,
       side: THREE.DoubleSide,
       depthWrite: false
     });
     for (const spot of island.resources?.fish || []) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(12, 16, 22), fishMat.clone());
+      const ring = new THREE.Mesh(new THREE.RingGeometry(12, 17, 24), fishMat.clone());
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(spot.x, 1.2, spot.y);
+      ring.position.set(spot.x, 1.4, spot.y);
       this.islandGroup.add(ring);
       this.fishingRipples.push({ mesh: ring, phase: spot.x * 0.05 });
     }
 
-    // Ubicar antorchas fijas en los edificios principales de la isla
-    const litBuildings = (island.buildings || []).filter((b) => b.type !== 'dock');
-    for (let i = 0; i < this.townLights.length; i++) {
-      const b = litBuildings[i];
-      if (b) {
-        this.townLights[i].position.set(b.x + b.w / 2, 65, b.y + b.h + 18);
-        this.townLights[i].userData.active = true;
-      } else {
-        this.townLights[i].intensity = 0;
-        this.townLights[i].userData.active = false;
-      }
-    }
-
+    this.applyStaticBiomeLighting();
     this.updateMinimapAnchor();
+  }
+
+  applyStaticBiomeLighting() {
+    const profile = BIOME_LIGHTING[this.currentBiome] || BIOME_LIGHTING.mediterranean;
+    this.sunLight.color.setHex(profile.sunHex);
+    this.sunLight.intensity = profile.sunIntensity;
+    this.rimLight.color.setHex(profile.rimHex);
+    this.rimLight.intensity = profile.rimIntensity;
+    this.hemiLight.color.setHex(profile.hemiSky);
+    this.hemiLight.groundColor.setHex(profile.hemiGround);
+    this.hemiLight.intensity = profile.hemiIntensity;
+    this.ambientLight.color.setHex(profile.ambientHex);
+    this.ambientLight.intensity = profile.ambientIntensity;
   }
 
   snapCameraTo(wx, wy) {
     this.camTarget.set(wx, 0, wy);
+    this.lookAhead.x = 0;
+    this.lookAhead.z = 0;
     this.camera.x = wx - this.w / 2;
     this.camera.y = wy - this.h / 2;
     this.applyCameraTransform(0, 0);
   }
 
   applyCameraTransform(shakeX, shakeZ) {
-    // Cámara alejada 2x para visión amplia ARPG/MMO
-    const zoomScale = this.w < 720 ? 1.12 : 1.0;
-    const height = 870 * zoomScale;
-    const distZ = 690 * zoomScale;
+    const camCfg = CONFIG.CAMERA || {};
+    const isMobile = this.w < 960 || this.h < 540;
+    const zoomMult = isMobile ? (camCfg.MOBILE_ZOOM_MULT || 0.88) : 1.0;
+
+    const baseHeight = this.isCaveMode
+      ? (camCfg.CAVE_HEIGHT || 195)
+      : (camCfg.SURFACE_HEIGHT || 225);
+    const baseDistZ = this.isCaveMode
+      ? (camCfg.CAVE_DISTANCE_Z || 185)
+      : (camCfg.SURFACE_DISTANCE_Z || 215);
+
+    const height = baseHeight * zoomMult;
+    const distZ = baseDistZ * zoomMult;
+    const targetY = camCfg.LOOK_TARGET_Y || 28;
+
+    const focusX = this.camTarget.x + this.lookAhead.x;
+    const focusZ = this.camTarget.z + this.lookAhead.z;
+
     this.cam3d.position.set(
-      this.camTarget.x + shakeX,
+      focusX + shakeX,
       height,
-      this.camTarget.z + distZ + shakeZ
+      focusZ + distZ + shakeZ
     );
-    this.cam3d.lookAt(this.camTarget.x + shakeX * 0.4, 10, this.camTarget.z + shakeZ * 0.4);
+    this.cam3d.lookAt(focusX + shakeX * 0.35, targetY, focusZ + shakeZ * 0.35);
   }
 
   screenToWorld(sx, sy) {
@@ -372,18 +775,11 @@ export class GameRenderer {
     this.camera.shake = Math.max(this.camera.shake, amount);
   }
 
-  getNightStrength() {
-    const tod = state.timeOfDay;
-    if (tod >= 0.72 && tod <= 0.85) return (tod - 0.72) / 0.13;
-    if (tod > 0.85 || tod < 0.14) return 1.0;
-    if (tod >= 0.14 && tod < 0.24) return 1 - (tod - 0.14) / 0.1;
-    return 0;
-  }
-
   syncWorldEntities(world, timeSec, dt) {
     const isl = world.island;
     const now = Date.now();
 
+    // Nodos de tala y minería
     for (let i = 0; i < world.nodes.length; i++) {
       const n = world.nodes[i];
       let entry = this.nodeMeshes.get(n);
@@ -395,6 +791,7 @@ export class GameRenderer {
       entry.update(n, timeSec);
     }
 
+    // Parcelas agrícolas (solo Isla Privada)
     const farmState = state.farms[isl.id] || {};
     const activeFarmKeys = new Set();
     for (const plot of world.getAllFarmPlots()) {
@@ -414,83 +811,112 @@ export class GameRenderer {
       }
     }
 
-    const constructions = getIslandConstructions(isl.id);
-    const activeUids = new Set();
-    for (const c of constructions) {
-      const def = GameData.buildingMap[c.type];
-      if (!def || def.isFarmPlot) continue;
-      activeUids.add(c.uid);
-      let mesh = this.constructionMeshes.get(c.uid);
-      const curLv = c.level || 1;
-      if (mesh && !mesh.userData.isGLB && mesh.userData.builtLevel !== curLv) {
-        this.islandGroup.remove(mesh);
-        this.constructionMeshes.delete(c.uid);
-        mesh = null;
-      }
-      if (!mesh) {
-        if (modelLoader.hasReadyModel(c.type)) {
-          const glbInst = modelLoader.createInstance(c.type);
-          mesh = glbInst.root;
-          mesh.position.set(c.x, 0, c.y);
-          mesh.userData.isGLB = true;
-          mesh.userData.builtLevel = curLv;
-          mesh.userData.labelY = (def.h || 52) + 10;
-        } else {
-          mesh = createConstructionMesh3D(c, def);
+    // Construcciones (solo superficie)
+    if (!this.isCaveMode) {
+      const constructions = getIslandConstructions(isl.id);
+      const activeUids = new Set();
+      for (const c of constructions) {
+        const def = GameData.buildingMap[c.type];
+        if (!def || def.isFarmPlot) continue;
+        activeUids.add(c.uid);
+        let mesh = this.constructionMeshes.get(c.uid);
+        const curLv = c.level || 1;
+        if (mesh && !mesh.userData.isGLB && mesh.userData.builtLevel !== curLv) {
+          this.islandGroup.remove(mesh);
+          this.constructionMeshes.delete(c.uid);
+          mesh = null;
         }
-        mesh.userData.constructionType = c.type;
-        this.islandGroup.add(mesh);
-        this.constructionMeshes.set(c.uid, mesh);
-      }
-      if (mesh.userData.spinTarget) {
-        const baseY = mesh.userData.spinBaseY ?? 34;
-        mesh.userData.spinTarget.rotation.y = timeSec * 1.4;
-        mesh.userData.spinTarget.position.y = baseY + Math.sin(timeSec * 3) * 3;
-      }
-      if (mesh.userData.flameTarget) {
-        if (mesh.userData.isFurnace) {
-          const lit = refuge.isFurnaceLit(c.uid);
-          mesh.userData.flameTarget.visible = lit;
-          if (lit) {
-            const flk = 0.85 + Math.sin(timeSec * 14 + c.x) * 0.22;
-            mesh.userData.flameTarget.scale.set(0.95 + Math.cos(timeSec * 10) * 0.1, flk, 0.95 + Math.sin(timeSec * 10) * 0.1);
+        if (!mesh) {
+          if (modelLoader.hasReadyModel(c.type)) {
+            const glbInst = modelLoader.createInstance(c.type);
+            mesh = glbInst.root;
+            mesh.position.set(c.x, 0, c.y);
+            mesh.userData.isGLB = true;
+            mesh.userData.builtLevel = curLv;
+            mesh.userData.labelY = (def.h || 52) + 10;
+          } else {
+            mesh = createConstructionMesh3D(c, def);
           }
-        } else {
-          const flk = 0.88 + Math.sin(timeSec * 11 + c.x) * 0.16;
-          mesh.userData.flameTarget.scale.set(0.92 + Math.cos(timeSec * 9) * 0.08, flk, 0.92 + Math.sin(timeSec * 9) * 0.08);
+          mesh.userData.constructionType = c.type;
+          this.islandGroup.add(mesh);
+          this.constructionMeshes.set(c.uid, mesh);
+        }
+        if (mesh.userData.spinTarget) {
+          const baseY = mesh.userData.spinBaseY ?? 34;
+          mesh.userData.spinTarget.rotation.y = timeSec * 1.4;
+          mesh.userData.spinTarget.position.y = baseY + Math.sin(timeSec * 3) * 3;
+        }
+        if (mesh.userData.flameTarget) {
+          if (mesh.userData.isFurnace) {
+            const lit = refuge.isFurnaceLit(c.uid);
+            mesh.userData.flameTarget.visible = lit;
+            if (lit) {
+              const flk = 0.85 + Math.sin(timeSec * 14 + c.x) * 0.22;
+              mesh.userData.flameTarget.scale.set(
+                0.95 + Math.cos(timeSec * 10) * 0.1,
+                flk,
+                0.95 + Math.sin(timeSec * 10) * 0.1
+              );
+            }
+          } else {
+            const flk = 0.88 + Math.sin(timeSec * 11 + c.x) * 0.16;
+            mesh.userData.flameTarget.scale.set(
+              0.92 + Math.cos(timeSec * 9) * 0.08,
+              flk,
+              0.92 + Math.sin(timeSec * 9) * 0.08
+            );
+          }
         }
       }
-    }
-    for (const [uid, mesh] of this.constructionMeshes.entries()) {
-      if (!activeUids.has(uid)) {
-        this.islandGroup.remove(mesh);
-        this.constructionMeshes.delete(uid);
+      for (const [uid, mesh] of this.constructionMeshes.entries()) {
+        if (!activeUids.has(uid)) {
+          this.islandGroup.remove(mesh);
+          this.constructionMeshes.delete(uid);
+        }
       }
     }
 
+    // Animar portales de cueva (antorchas y anillo pulsante)
+    for (let i = 0; i < this.cavePortalMeshes.length; i++) {
+      const portal = this.cavePortalMeshes[i];
+      const ud = portal.userData;
+      if (ud.floorRing) {
+        ud.floorRing.scale.setScalar(0.95 + Math.sin(timeSec * 3.2 + i) * 0.07);
+      }
+      if (ud.torchFlames) {
+        for (let f = 0; f < ud.torchFlames.length; f++) {
+          const fl = ud.torchFlames[f];
+          fl.scale.set(
+            0.92 + Math.cos(timeSec * 12 + f) * 0.1,
+            0.86 + Math.sin(timeSec * 15 + f * 2) * 0.22,
+            0.92 + Math.sin(timeSec * 11 + f) * 0.1
+          );
+        }
+      }
+    }
+
+    // Sincronización del Héroe 3D (.glb + armadura + locomoción mejorada)
     const stats = getPlayerStats();
     if (this.heroRig.isGLB) {
       const p = world.player;
       const targetRot = Math.PI / 2 - (p.angle ?? Math.PI / 2);
-      const turnRate = p.locoMode === 'run' ? 9.5 : 11.5;
+      const turnRate = p.locoMode === 'run' ? 11.0 : 13.5;
       this.heroRig.root.position.set(p.x, 0, p.y);
       this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * turnRate);
 
-      // Animación analógica progresiva: Idle_9 <-> Walking (timeScale 0.45..1.0) <-> Running (0.86..1.02) y Right_Hand_Sword_Slash
       if (p.swingTimer > 0) {
         const isNewSwing = p.swingSeq !== this.heroRig._lastSwingSeq;
         this.heroRig._lastSwingSeq = p.swingSeq;
         this.heroRig.setAnimation('attack', isNewSwing, {
           timeScale: HERO_ANIM_CONFIG.ATTACK_TIMESCALE,
-          fadeDuration: 0.08
+          fadeDuration: 0.06
         });
       } else {
         const mag = p.moveMagnitude || 0;
         if (mag < HERO_ANIM_CONFIG.IDLE_DEADZONE) {
           p.locoMode = 'idle';
-          this.heroRig.setAnimation('idle', false, { timeScale: 1.0, fadeDuration: 0.22 });
+          this.heroRig.setAnimation('idle', false, { timeScale: 1.0, fadeDuration: 0.18 });
         } else {
-          // Histéresis entre caminar (0.08..0.60) y correr (>0.60..1.0)
           if (p.locoMode === 'run') {
             if (mag < HERO_ANIM_CONFIG.RUN_TO_WALK) p.locoMode = 'walk';
           } else {
@@ -498,25 +924,31 @@ export class GameRenderer {
           }
 
           if (p.locoMode === 'run') {
-            const runT = Math.max(0, Math.min(1, (mag - HERO_ANIM_CONFIG.RUN_TO_WALK) / (1.0 - HERO_ANIM_CONFIG.RUN_TO_WALK)));
+            const runT = Math.max(
+              0,
+              Math.min(1, (mag - HERO_ANIM_CONFIG.RUN_TO_WALK) / (1.0 - HERO_ANIM_CONFIG.RUN_TO_WALK))
+            );
             const runScale =
               HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN +
               runT * (HERO_ANIM_CONFIG.RUN_TIMESCALE_MAX - HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN);
-            this.heroRig.setAnimation('run', false, { timeScale: runScale, fadeDuration: 0.22 });
+            this.heroRig.setAnimation('run', false, { timeScale: runScale, fadeDuration: 0.16 });
           } else {
             const walkT = Math.max(
               0,
-              Math.min(1, (mag - HERO_ANIM_CONFIG.IDLE_DEADZONE) / (HERO_ANIM_CONFIG.WALK_TO_RUN - HERO_ANIM_CONFIG.IDLE_DEADZONE))
+              Math.min(
+                1,
+                (mag - HERO_ANIM_CONFIG.IDLE_DEADZONE) /
+                  (HERO_ANIM_CONFIG.WALK_TO_RUN - HERO_ANIM_CONFIG.IDLE_DEADZONE)
+              )
             );
             const walkScale =
               HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN +
               walkT * (HERO_ANIM_CONFIG.WALK_TIMESCALE_MAX - HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN);
-            this.heroRig.setAnimation('walk', false, { timeScale: walkScale, fadeDuration: 0.18 });
+            this.heroRig.setAnimation('walk', false, { timeScale: walkScale, fadeDuration: 0.15 });
           }
         }
       }
 
-      // Equipamiento 3D unificado con el visor del inventario (GLB + Procedural WYSIWYG)
       syncHeroVisualEquipment(
         this.heroRig,
         state,
@@ -527,10 +959,13 @@ export class GameRenderer {
       );
 
       if (p.hitFlash > 0) {
-        this.heroRig.setTint(0xff4433, 0.8);
+        this.heroRig.setTint(0xff4433, 0.78);
       } else {
         this.heroRig.setTint(0x000000, 0);
-        const isMythic = (stats.weapon?.tier || 1) >= 4 || (stats.weaponUpgradeLv || 1) >= 6 || (stats.armorUpgradeLv || 1) >= 6;
+        const isMythic =
+          (stats.weapon?.tier || 1) >= 4 ||
+          (stats.weaponUpgradeLv || 1) >= 6 ||
+          (stats.armorUpgradeLv || 1) >= 6;
         this.heroRig.setRefineGlow(isMythic ? 9 : (stats.weaponUpgradeLv || 1) >= 4 ? 7 : 0, timeSec);
       }
       this.heroRig.update(dt);
@@ -539,16 +974,21 @@ export class GameRenderer {
       this.heroRig.animate(world.player, timeSec, dt);
     }
 
+    // Enemigos, Élites y Monstruos Finales (.glb con fallback automático)
+    let auraIdx = 0;
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
       let rig = this.enemyRigs.get(en.uid);
       if (!rig) {
         const def = GameData.enemies[en.type];
         if (!def) continue;
-        rig = modelLoader.hasReadyModel(en.type)
-          ? modelLoader.createInstance(en.type)
-          : createEnemyRig3D(en.type, def, en);
+        const lookupKey = en.modelKey || en.type;
+        const fallbackType = en.fallbackRigType || en.type;
+        rig = modelLoader.hasReadyModel(lookupKey)
+          ? modelLoader.createInstance(lookupKey)
+          : createEnemyRig3D(fallbackType, def, en);
         rig.enemyType = en.type;
+        rig.lookupKey = lookupKey;
         this.dynamicGroup.add(rig.root);
         this.enemyRigs.set(en.uid, rig);
       }
@@ -560,16 +1000,52 @@ export class GameRenderer {
           const targetRot = Math.PI / 2 - (en.angle ?? Math.PI / 2);
           rig.root.position.set(en.x, en.dead ? (en.deathZ || 0) : 0, en.y);
           rig.root.rotation.y = lerpAngle(rig.root.rotation.y, targetRot, dt * 10);
-          rig.setAnimation(en.dead ? 'death' : en.attackAnimTimer > 0 ? 'attack' : 'walk');
-          rig.setTint(en.hitFlash > 0 ? 0xffffff : 0x000000, en.hitFlash > 0 ? 0.75 : 0);
+          const animName = en.dead
+            ? 'death'
+            : en.attackAnimTimer > 0
+              ? 'attack'
+              : en.windupTimer > 0
+                ? 'idle'
+                : 'walk';
+          rig.setAnimation(animName);
+          rig.setTint(en.hitFlash > 0 ? 0xffffff : 0x000000, en.hitFlash > 0 ? 0.72 : 0);
           rig.update(dt);
         }
       } else {
         rig.animate(en, timeSec, dt);
       }
+
+      // Aura de suelo 3D para Monstruos Finales y Élites
+      if (!en.dead && (en.isBoss || en.isHeroElite)) {
+        let aura = this.bossAuraPool[auraIdx++];
+        if (!aura) {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0xf97316,
+            transparent: true,
+            opacity: 0.58,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          });
+          aura = new THREE.Mesh(this.auraGeo, mat);
+          aura.rotation.x = -Math.PI / 2;
+          aura.position.y = 1.6;
+          this.fxGroup.add(aura);
+          this.bossAuraPool.push(aura);
+        }
+        const baseR = en.isBoss ? (en.radius || 28) * 1.45 : (en.radius || 20) * 1.3;
+        const pulse = 1 + Math.sin(timeSec * (en.isBoss ? 4.5 : 3.2) + i) * 0.08;
+        aura.visible = true;
+        aura.position.set(en.x, 1.6, en.y);
+        aura.scale.setScalar(baseR * pulse);
+        aura.material.color.setHex(en.isBoss ? 0xf97316 : 0xf5c85b);
+        aura.material.opacity = en.isBoss ? 0.66 : 0.45;
+      }
+    }
+    for (let i = auraIdx; i < this.bossAuraPool.length; i++) {
+      this.bossAuraPool[i].visible = false;
     }
 
-    // Sincronizar botín físico en el suelo (worldLoot)
+    // Botín físico en el suelo (con haz vertical dorado para Pergaminos de Recetas y Equipo .glb)
     const activeLootUids = new Set();
     for (let i = 0; i < worldLoot.items.length; i++) {
       const it = worldLoot.items[i];
@@ -577,6 +1053,25 @@ export class GameRenderer {
       let mesh = this.lootMeshes.get(it.uid);
       if (!mesh) {
         mesh = createLootMesh3D(it);
+        if (it.isRecipeScroll || it.kind === 'gear') {
+          const beamColor = it.isRecipeScroll ? 0xfde047 : 0x38bdf8;
+          const beamH = it.isRecipeScroll ? 78 : 54;
+          const beamMat = new THREE.MeshBasicMaterial({
+            color: beamColor,
+            transparent: true,
+            opacity: it.isRecipeScroll ? 0.34 : 0.24,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          });
+          const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.4, 7.5, beamH, 10, 1, true),
+            beamMat
+          );
+          beam.position.y = beamH * 0.5;
+          mesh.add(beam);
+          mesh.userData.lootBeam = beam;
+        }
         this.dynamicGroup.add(mesh);
         this.lootMeshes.set(it.uid, mesh);
       }
@@ -586,6 +1081,10 @@ export class GameRenderer {
         mesh.userData.shimmer.rotation.z = timeSec * 1.6;
         mesh.userData.shimmer.scale.setScalar(0.95 + Math.sin(timeSec * 4 + i) * 0.08);
       }
+      if (mesh.userData.lootBeam) {
+        mesh.userData.lootBeam.material.opacity =
+          (it.isRecipeScroll ? 0.30 : 0.20) + Math.sin(timeSec * 4.5 + i) * 0.09;
+      }
     }
     for (const [uid, mesh] of this.lootMeshes.entries()) {
       if (!activeLootUids.has(uid)) {
@@ -594,6 +1093,7 @@ export class GameRenderer {
       }
     }
 
+    // Ondas en zonas de pesca
     for (let i = 0; i < this.fishingRipples.length; i++) {
       const fr = this.fishingRipples[i];
       const sc = 0.7 + ((timeSec * 0.9 + fr.phase) % 1) * 1.1;
@@ -606,11 +1106,14 @@ export class GameRenderer {
     if (world.nearestTarget && !building.isBuildMode()) {
       const t = world.nearestTarget;
       const isEnemy = t.kind === 'enemy';
+      const isCavePortal = t.kind === 'cave_enter' || t.kind === 'cave_exit';
       this.targetRing.visible = true;
       this.targetRing.position.set(t.x, 1.8, t.y);
       const pulse = 1 + Math.sin(timeSec * 6.5) * 0.08;
-      this.targetRing.scale.setScalar(pulse);
-      this.targetRingMat.color.setHex(isEnemy ? 0xef5347 : 0xf5c85b);
+      this.targetRing.scale.setScalar(isCavePortal ? pulse * 1.35 : pulse);
+      this.targetRingMat.color.setHex(
+        isEnemy ? 0xef5347 : isCavePortal ? 0x38bdf8 : 0xf5c85b
+      );
     } else {
       this.targetRing.visible = false;
     }
@@ -637,14 +1140,27 @@ export class GameRenderer {
       this.buildGhostBox.visible = false;
     }
 
+    // Telegraphs de ataques enemigos / jefes
     let tIdx = 0;
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
       if (en.dead || en.windupTimer <= 0 || en.windupDuration <= 0) continue;
       let pair = this.telegraphPool[tIdx++];
       if (!pair) {
-        const outerMat = new THREE.MeshBasicMaterial({ color: 0xf87171, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
-        const innerMat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false });
+        const outerMat = new THREE.MeshBasicMaterial({
+          color: 0xf87171,
+          transparent: true,
+          opacity: 0.3,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        const innerMat = new THREE.MeshBasicMaterial({
+          color: 0xf97316,
+          transparent: true,
+          opacity: 0.5,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
         const outer = new THREE.Mesh(new THREE.CircleGeometry(1, 28), outerMat);
         outer.rotation.x = -Math.PI / 2;
         outer.position.y = 1.4;
@@ -663,13 +1179,16 @@ export class GameRenderer {
       pair.outer.scale.setScalar(r);
       pair.inner.position.set(en.telegraphX, 1.7, en.telegraphY);
       pair.inner.scale.setScalar(r * prog);
-      pair.innerMat.color.setHex(en.telegraphKind === 'slam' ? 0xf97316 : 0xef4444);
+      pair.innerMat.color.setHex(
+        en.telegraphKind === 'slam' || en.telegraphKind === 'boss_charge' ? 0xf97316 : 0xef4444
+      );
     }
     for (let i = tIdx; i < this.telegraphPool.length; i++) {
       this.telegraphPool[i].outer.visible = false;
       this.telegraphPool[i].inner.visible = false;
     }
 
+    // Tajos y ondas expansivas
     let sIdx = 0;
     for (let i = 0; i < world.slashEffects.length; i++) {
       const fx = world.slashEffects[i];
@@ -695,7 +1214,8 @@ export class GameRenderer {
       mesh.visible = true;
       mesh.material.color.set(fx.color || '#f5c85b');
       mesh.material.opacity = alpha * 0.88;
-      const expand = fx.kind === 'shockwave' ? 0.35 + (1 - alpha) * 0.85 : 0.85 + (1 - alpha) * 0.25;
+      const expand =
+        fx.kind === 'shockwave' ? 0.35 + (1 - alpha) * 0.85 : 0.85 + (1 - alpha) * 0.25;
       mesh.position.set(fx.x, fx.kind === 'shockwave' ? 2 : 18, fx.y);
       mesh.rotation.z = isArc ? -(fx.angle || 0) : timeSec * 6;
       mesh.scale.setScalar((fx.radius || 46) * expand);
@@ -704,6 +1224,7 @@ export class GameRenderer {
       this.slashPool[i].visible = false;
     }
 
+    // Proyectiles
     let pIdx = 0;
     for (let i = 0; i < combat.projectiles.length; i++) {
       const pr = combat.projectiles[i];
@@ -736,62 +1257,40 @@ export class GameRenderer {
     const pad = 8;
     for (let i = this.lootLabelBoxes.length - 1; i >= 0; i--) {
       const box = this.lootLabelBoxes[i];
-      if (sx >= box.x - pad && sx <= box.x + box.w + pad && sy >= box.y - pad && sy <= box.y + box.h + pad) {
+      if (
+        sx >= box.x - pad &&
+        sx <= box.x + box.w + pad &&
+        sy >= box.y - pad &&
+        sy <= box.y + box.h + pad
+      ) {
         return box.loot;
       }
     }
     return null;
   }
 
-  updateLighting(world, nightStrength, timeSec) {
+  updateLighting(world, timeSec) {
     const p = world.player;
-    const tod = state.timeOfDay;
-    const isDusk = tod > 0.56 && tod <= 0.78;
-    const flicker = 0.94 + Math.sin(timeSec * 8.5) * 0.06;
+    const flicker = 0.94 + Math.sin(timeSec * 9.5) * 0.06;
 
-    // El sol y su sombra siguen al jugador cubriendo toda la cámara alejada
-    this.sunLight.position.set(p.x - 360, 680, p.y + 300);
+    // El sol y la luz de contorno siguen suavemente al jugador para sombras de alta precisión
+    this.sunLight.position.set(p.x - 240, 460, p.y + 210);
     this.sunLight.target.position.set(p.x, 0, p.y);
-    this.heroTorch.position.set(p.x, 62, p.y);
+    this.rimLight.position.set(p.x + 220, 260, p.y - 240);
+    this.rimLight.target.position.set(p.x, 24, p.y);
 
-    if (nightStrength > 0.05) {
-      // Noche de luna clara + antorchas cálidas (siempre 100% legible)
-      this.sunLight.color.setHex(0x9ec5ff);
-      this.sunLight.intensity = 2.1 - nightStrength * 0.75; // mínimo 1.35
-      this.hemiLight.color.setHex(0x8bb6f2);
-      this.hemiLight.groundColor.setHex(0x3f4959);
-      this.hemiLight.intensity = 1.3 - nightStrength * 0.35; // mínimo 0.95
-      this.ambientLight.color.setHex(0x98b9eb);
-      this.ambientLight.intensity = 0.58 + nightStrength * 0.08;
-      this.heroTorch.intensity = nightStrength * 2.4 * flicker;
-    } else if (isDusk) {
-      // Atardecer dorado cálido
-      this.sunLight.color.setHex(0xffc37d);
-      this.sunLight.intensity = 1.95;
-      this.hemiLight.color.setHex(0xffe0b5);
-      this.hemiLight.groundColor.setHex(0x5f5547);
-      this.hemiLight.intensity = 1.22;
-      this.ambientLight.color.setHex(0xffe4c4);
-      this.ambientLight.intensity = 0.55;
-      this.heroTorch.intensity = 0.9 * flicker;
-    } else {
-      // Día mediterráneo luminoso
-      this.sunLight.color.setHex(0xfff4d9);
-      this.sunLight.intensity = 2.25;
-      this.hemiLight.color.setHex(0xfff9ea);
-      this.hemiLight.groundColor.setHex(0x6c7d61);
-      this.hemiLight.intensity = 1.38;
-      this.ambientLight.color.setHex(0xfff5e4);
-      this.ambientLight.intensity = 0.58;
-      this.heroTorch.intensity = 0;
-    }
-
-    const townTorchPower = nightStrength > 0.05 ? nightStrength * 2.1 * flicker : isDusk ? 0.85 * flicker : 0;
-    for (let i = 0; i < this.townLights.length; i++) {
-      const tl = this.townLights[i];
-      if (tl.userData.active) {
-        tl.intensity = townTorchPower;
+    if (this.isCaveMode) {
+      this.heroTorch.position.set(p.x, 60, p.y);
+      this.heroTorch.intensity = 2.65 * flicker;
+      for (let i = 0; i < this.caveLights.length; i++) {
+        const cl = this.caveLights[i];
+        const baseI = cl.userData.baseIntensity || 0;
+        if (baseI > 0) {
+          cl.intensity = baseI * (0.92 + Math.sin(timeSec * 6.5 + i * 1.7) * 0.08);
+        }
       }
+    } else {
+      this.heroTorch.intensity = 0;
     }
   }
 
@@ -802,9 +1301,15 @@ export class GameRenderer {
     const isl = world.island;
     if (!isl) return;
 
-    const drawPlaque = (sx, sy, label, borderColor = 'rgba(215, 168, 92, 0.55)', textColor = '#f7efe0') => {
+    const drawPlaque = (
+      sx,
+      sy,
+      label,
+      borderColor = 'rgba(215, 168, 92, 0.55)',
+      textColor = '#f7efe0'
+    ) => {
       const tw = ctx.measureText(label).width + 14;
-      ctx.fillStyle = 'rgba(14, 11, 8, 0.82)';
+      ctx.fillStyle = 'rgba(14, 11, 8, 0.84)';
       ctx.beginPath();
       ctx.roundRect(sx - tw / 2, sy - 11, tw, 17, 5);
       ctx.fill();
@@ -816,11 +1321,30 @@ export class GameRenderer {
     };
 
     ctx.textAlign = 'center';
-
     const px = world.player.x;
     const py = world.player.y;
 
-    // 0. Placas de edificios de la ciudad (solo al estar cerca)
+    // 0. Placa de entrada / salida de Cueva de Minería
+    ctx.font = '700 11px Inter, system-ui, sans-serif';
+    if (!this.isCaveMode && isl.cave?.entrance) {
+      const ent = isl.cave.entrance;
+      if (Math.hypot(ent.x - px, ent.y - py) < 260) {
+        const pos = this.projectToScreen(ent.x, 76, ent.y);
+        if (pos) {
+          drawPlaque(pos.x, pos.y, ent.label || isl.cave.name, 'rgba(56, 189, 248, 0.85)', '#bae6fd');
+        }
+      }
+    } else if (this.isCaveMode && isl.exit) {
+      const ex = isl.exit;
+      if (Math.hypot(ex.x - px, ex.y - py) < 260) {
+        const pos = this.projectToScreen(ex.x, 76, ex.y);
+        if (pos) {
+          drawPlaque(pos.x, pos.y, ex.label || 'Salir de la Cueva', 'rgba(250, 204, 21, 0.85)', '#fef08a');
+        }
+      }
+    }
+
+    // 1. Placas de edificios (Safety / Muelle)
     ctx.font = '700 10.5px Inter, system-ui, sans-serif';
     for (const b of isl.buildings || []) {
       const title = b.label || b.name;
@@ -834,38 +1358,42 @@ export class GameRenderer {
       drawPlaque(pos.x, pos.y, title, 'rgba(245, 200, 91, 0.65)', '#f6dfa4');
     }
 
-    // 0.5. Placas de construcciones del jugador (solo al estar cerca)
-    ctx.font = '600 10px Inter, system-ui, sans-serif';
-    for (const c of getIslandConstructions(isl.id)) {
-      const def = GameData.buildingMap[c.type];
-      if (!def || def.isFarmPlot) continue;
-      if (Math.hypot(c.x - px, c.y - py) > 165) continue;
-      const mesh = this.constructionMeshes.get(c.uid);
-      const labelY = mesh?.userData?.labelY || 58;
-      const pos = this.projectToScreen(c.x, labelY, c.y);
-      if (!pos || pos.x < -80 || pos.x > this.w + 80 || pos.y < -30 || pos.y > this.h + 30) continue;
-      const lv = c.level || 1;
-      const stars = '★'.repeat(lv);
-      const displayName = def.levelNames?.[lv - 1] || def.name;
-      drawPlaque(pos.x, pos.y, `${displayName} ${stars}`, 'rgba(86, 194, 134, 0.68)', '#e2f8ec');
+    // 2. Placas de construcciones del jugador
+    if (!this.isCaveMode) {
+      ctx.font = '600 10px Inter, system-ui, sans-serif';
+      for (const c of getIslandConstructions(isl.id)) {
+        const def = GameData.buildingMap[c.type];
+        if (!def || def.isFarmPlot) continue;
+        if (Math.hypot(c.x - px, c.y - py) > 160) continue;
+        const mesh = this.constructionMeshes.get(c.uid);
+        const labelY = mesh?.userData?.labelY || 58;
+        const pos = this.projectToScreen(c.x, labelY, c.y);
+        if (!pos || pos.x < -80 || pos.x > this.w + 80 || pos.y < -30 || pos.y > this.h + 30) continue;
+        const lv = c.level || 1;
+        const displayName =
+          c.type === 'storage_chest'
+            ? `Baúl Nv.${lv}`
+            : `${def.levelNames?.[lv - 1] || def.name} ${'★'.repeat(lv)}`;
+        drawPlaque(pos.x, pos.y, displayName, 'rgba(86, 194, 134, 0.68)', '#e2f8ec');
 
-      if (c.type === 'furnace') {
-        const outQty = refuge.getFurnaceOutputTotal(c.uid);
-        const lit = refuge.isFurnaceLit(c.uid);
-        if (outQty > 0) {
-          drawPlaque(pos.x, pos.y - 19, `+${outQty} lingotes`, 'rgba(245, 200, 91, 0.9)', '#fde68a');
-        } else if (lit) {
-          drawPlaque(pos.x, pos.y - 19, 'Fundiendo...', 'rgba(249, 115, 22, 0.9)', '#fed7aa');
-        }
-      } else if (c.storedLoot) {
-        const totalLoot = Object.values(c.storedLoot).reduce((s, v) => s + v, 0);
-        if (totalLoot > 0) {
-          drawPlaque(pos.x, pos.y - 19, `+${totalLoot} botín`, 'rgba(245, 200, 91, 0.85)', '#fde68a');
+        if (c.type === 'furnace') {
+          const outQty = refuge.getFurnaceOutputTotal(c.uid);
+          const lit = refuge.isFurnaceLit(c.uid);
+          if (outQty > 0) {
+            drawPlaque(pos.x, pos.y - 19, `+${outQty} lingotes`, 'rgba(245, 200, 91, 0.9)', '#fde68a');
+          } else if (lit) {
+            drawPlaque(pos.x, pos.y - 19, 'Fundiendo...', 'rgba(249, 115, 22, 0.9)', '#fed7aa');
+          }
+        } else if (c.storedLoot) {
+          const totalLoot = Object.values(c.storedLoot).reduce((s, v) => s + v, 0);
+          if (totalLoot > 0) {
+            drawPlaque(pos.x, pos.y - 19, `+${totalLoot} botín`, 'rgba(245, 200, 91, 0.85)', '#fde68a');
+          }
         }
       }
     }
 
-    // 0.8. Etiqueta del fantasma en Modo Construcción
+    // 3. Fantasma de construcción
     if (building.isBuildMode() && building.activeType) {
       const def = GameData.buildingMap[building.activeType];
       if (def) {
@@ -885,22 +1413,22 @@ export class GameRenderer {
       }
     }
 
-    // 1. Etiquetas de NPCs (solo cuando el jugador está en rango de cercanía)
+    // 4. Etiquetas de NPCs (solo cerca)
     ctx.font = '600 10.5px Inter, system-ui, sans-serif';
     for (const npc of isl.npcs || []) {
-      if (Math.hypot(npc.x - px, npc.y - py) > 145) continue;
-      const pos = this.projectToScreen(npc.x, 48, npc.y);
+      if (Math.hypot(npc.x - px, npc.y - py) > 155) continue;
+      const pos = this.projectToScreen(npc.x, 54, npc.y);
       if (!pos || pos.x < -60 || pos.x > this.w + 60 || pos.y < -40 || pos.y > this.h + 40) continue;
       drawPlaque(pos.x, pos.y, npc.name);
     }
 
-    // 1.5. Barras de vida de árboles y vetas al recolectar
+    // 5. Barras de vida de árboles y vetas al golpear
     for (let i = 0; i < world.nodes.length; i++) {
       const n = world.nodes[i];
       if (n.depleted || n.hp >= n.maxHp) continue;
       const pos = this.projectToScreen(n.x, n.kind === 'tree' ? 66 : 36, n.y);
       if (!pos) continue;
-      const bw = 40;
+      const bw = 42;
       const bh = 5;
       const ratio = Math.max(0, Math.min(1, n.hp / Math.max(1, n.maxHp)));
       ctx.fillStyle = 'rgba(12, 10, 8, 0.88)';
@@ -912,60 +1440,58 @@ export class GameRenderer {
       ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
     }
 
-    // 2. Barras de vida de Enemigos + Estrella Dorada en Héroes/Élites/Jefes
+    // 6. Barras de vida de Enemigos, Élites y Monstruos Finales
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
       if (en.dead) continue;
       const isSpecial = Boolean(en.isHeroElite || en.isBoss);
       if (en.hp >= en.maxHp && !isSpecial) continue;
 
-      const yOff = en.isBoss ? 86 : en.isHeroElite ? 70 : 54;
+      const yOff = en.isBoss ? 96 : en.isHeroElite ? 74 : 56;
       const pos = this.projectToScreen(en.x, yOff, en.y);
-      if (!pos) continue;
+      if (!pos || pos.x < -90 || pos.x > this.w + 90 || pos.y < 14 || pos.y > this.h - 14) continue;
 
       if (isSpecial) {
-        ctx.font = '700 10px Inter, system-ui, sans-serif';
-        const tag = `★ ${en.name}`;
-        const tw = ctx.measureText(tag).width + 12;
-        ctx.fillStyle = 'rgba(10, 9, 8, 0.86)';
-        ctx.fillRect(pos.x - tw / 2, pos.y - 17, tw, 14);
+        ctx.font = en.isBoss ? '800 11px Inter, system-ui, sans-serif' : '700 10px Inter, system-ui, sans-serif';
+        const tag = en.isBoss ? `👑 ${en.name}` : `★ ${en.name}`;
+        const tw = ctx.measureText(tag).width + 14;
+        ctx.fillStyle = 'rgba(10, 9, 8, 0.88)';
+        ctx.fillRect(pos.x - tw / 2, pos.y - 19, tw, 15);
         ctx.strokeStyle = en.isBoss ? '#f97316' : '#d4a64a';
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(pos.x - tw / 2, pos.y - 17, tw, 14);
-        ctx.fillStyle = '#f5d27a';
-        ctx.fillText(tag, pos.x, pos.y - 7);
+        ctx.lineWidth = en.isBoss ? 1.2 : 0.9;
+        ctx.strokeRect(pos.x - tw / 2, pos.y - 19, tw, 15);
+        ctx.fillStyle = en.isBoss ? '#fde047' : '#f5d27a';
+        ctx.fillText(tag, pos.x, pos.y - 8);
       }
 
-      if (en.hp < en.maxHp || isSpecial) {
-        const bw = en.isBoss ? 58 : en.isHeroElite ? 48 : 36;
-        const bh = isSpecial ? 5 : 4;
-        const ratio = Math.max(0, Math.min(1, en.hp / en.maxHp));
-        ctx.fillStyle = 'rgba(10, 8, 7, 0.9)';
-        ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
-        ctx.fillStyle = en.isBoss ? '#ea580c' : '#c82828';
-        ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
-        ctx.strokeStyle = isSpecial ? '#d4a64a' : 'rgba(180, 148, 92, 0.5)';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
-      }
+      const bw = en.isBoss ? 72 : en.isHeroElite ? 52 : 38;
+      const bh = en.isBoss ? 6 : isSpecial ? 5 : 4;
+      const ratio = Math.max(0, Math.min(1, en.hp / Math.max(1, en.maxHp)));
+      ctx.fillStyle = 'rgba(10, 8, 7, 0.92)';
+      ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
+      ctx.fillStyle = en.isBoss ? '#ea580c' : '#c82828';
+      ctx.fillRect(pos.x - bw / 2, pos.y, bw * ratio, bh);
+      ctx.strokeStyle = isSpecial ? '#d4a64a' : 'rgba(180, 148, 92, 0.5)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
     }
 
-    // 2.5. Etiquetas de Suelo (Titan Quest Loot Labels) con anti-solapamiento
+    // 7. Etiquetas de botín en suelo con anti-solapamiento
     if (worldLoot.items.length > 0) {
       ctx.font = '700 10.5px Inter, system-ui, sans-serif';
       const labelEntries = [];
       for (let i = 0; i < worldLoot.items.length; i++) {
         const it = worldLoot.items[i];
-        const pos = this.projectToScreen(it.x, (it.z || 0) + 16, it.y);
+        const pos = this.projectToScreen(it.x, (it.z || 0) + 18, it.y);
         if (!pos || pos.x < -90 || pos.x > this.w + 90 || pos.y < 16 || pos.y > this.h - 16) continue;
-        const text = it.name;
-        const tw = Math.ceil(ctx.measureText(text).width) + 12;
-        const th = 16;
+        const text = it.isRecipeScroll ? `📜 ${it.name}` : it.name;
+        const tw = Math.ceil(ctx.measureText(text).width) + 14;
+        const th = 17;
         labelEntries.push({
           loot: it,
           text,
           color: it.rarityInfo?.color || '#f0ede6',
-          border: it.rarityInfo?.border || '#8c7246',
+          border: it.isRecipeScroll ? '#fde047' : (it.rarityInfo?.border || '#8c7246'),
           w: tw,
           h: th,
           x: Math.round(pos.x - tw / 2),
@@ -973,7 +1499,6 @@ export class GameRenderer {
         });
       }
 
-      // Resolución iterativa anti-solapamiento (nunca se pisan entre sí)
       labelEntries.sort((a, b) => b.y - a.y);
       const pad = 2;
       for (let pass = 0; pass < 5; pass++) {
@@ -996,51 +1521,51 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       for (let i = 0; i < labelEntries.length; i++) {
         const lb = labelEntries[i];
-        ctx.fillStyle = 'rgba(8, 7, 6, 0.88)';
+        ctx.fillStyle = 'rgba(8, 7, 6, 0.9)';
         ctx.fillRect(lb.x, lb.y, lb.w, lb.h);
         ctx.strokeStyle = lb.border;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = lb.loot.isRecipeScroll ? 1.3 : 1;
         ctx.strokeRect(lb.x + 0.5, lb.y + 0.5, lb.w - 1, lb.h - 1);
         ctx.fillStyle = lb.color;
-        ctx.fillText(lb.text, lb.x + lb.w / 2, lb.y + 11.5);
+        ctx.fillText(lb.text, lb.x + lb.w / 2, lb.y + 12);
         this.lootLabelBoxes.push({ x: lb.x, y: lb.y, w: lb.w, h: lb.h, loot: lb.loot });
       }
     }
 
-    // 3. Partículas proyectadas
+    // 8. Partículas proyectadas
     for (let i = 0; i < world.particles.length; i++) {
       const pt = world.particles[i];
       const pos = this.projectToScreen(pt.x, 16, pt.y);
       if (!pos) continue;
       ctx.globalAlpha = Math.max(0, Math.min(1, pt.life));
       if (pt.shape === 'shard') {
-        const s = pt.size * 0.9;
+        const s = pt.size * 0.95;
         ctx.fillStyle = pt.color;
         ctx.fillRect(pos.x - s * 0.5, pos.y - s * 0.5, s, s * 0.78);
       } else {
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, pt.size * 0.55, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, pt.size * 0.6, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
 
-    // 4. Números de daño y botín flotantes
+    // 9. Números de daño y avisos flotantes
     ctx.textAlign = 'center';
     for (let i = 0; i < world.floatingTexts.length; i++) {
       const ft = world.floatingTexts[i];
-      const pos = this.projectToScreen(ft.x, 44, ft.y);
+      const pos = this.projectToScreen(ft.x, 46, ft.y);
       if (!pos) continue;
       const life = Math.max(0, Math.min(1, ft.life));
       const isHit = typeof ft.text === 'string' && ft.text.startsWith('-');
       const pop = life > 0.82 ? 1 + (life - 0.82) * 1.5 : 1;
-      const size = Math.round((isHit ? 13 : 12) * pop);
+      const size = Math.round((isHit ? 14 : 12.5) * pop);
 
       ctx.globalAlpha = life;
       ctx.font = `800 ${size}px Inter, system-ui, sans-serif`;
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(10, 8, 6, 0.92)';
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = 'rgba(10, 8, 6, 0.94)';
       ctx.strokeText(ft.text, pos.x, pos.y);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, pos.x, pos.y);
@@ -1050,11 +1575,12 @@ export class GameRenderer {
 
   drawMinimap(ctx, world) {
     const isNarrow = this.w < 780;
-    const mw = isNarrow ? 90 : 124;
-    const mh = isNarrow ? 66 : 90;
+    const mw = isNarrow ? 94 : 128;
+    const mh = isNarrow ? 68 : 92;
     const mx = this.w - mw - 14;
     const my = this.minimapTop;
     const isl = world.island;
+    if (!isl) return;
 
     ctx.save();
     ctx.fillStyle = 'rgba(15, 12, 9, 0.84)';
@@ -1067,27 +1593,42 @@ export class GameRenderer {
 
     ctx.fillStyle = isl.palette.grass;
     ctx.beginPath();
-    ctx.roundRect(mx + 10, my + 8, mw - 20, mh - 16, 12);
+    ctx.roundRect(mx + 8, my + 7, mw - 16, mh - 14, 10);
     ctx.fill();
 
     const mapX = (wx) => mx + (wx / isl.size.w) * mw;
     const mapY = (wy) => my + (wy / isl.size.h) * mh;
 
+    // Portal de Cueva (celeste)
+    if (!this.isCaveMode && isl.cave?.entrance) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(mapX(isl.cave.entrance.x), mapY(isl.cave.entrance.y), 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (this.isCaveMode && isl.exit) {
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(mapX(isl.exit.x), mapY(isl.exit.y), 3.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.fillStyle = '#f5c85b';
-    for (const b of isl.buildings) {
+    for (const b of isl.buildings || []) {
       ctx.fillRect(mapX(b.x + b.w / 2) - 2.5, mapY(b.y + b.h / 2) - 2.5, 5, 5);
     }
 
-    ctx.fillStyle = '#56c286';
-    for (const c of getIslandConstructions(isl.id)) {
-      ctx.fillRect(mapX(c.x) - 2, mapY(c.y) - 2, 4, 4);
+    if (!this.isCaveMode) {
+      ctx.fillStyle = '#56c286';
+      for (const c of getIslandConstructions(isl.id)) {
+        ctx.fillRect(mapX(c.x) - 2, mapY(c.y) - 2, 4, 4);
+      }
     }
 
-    ctx.fillStyle = '#ef5347';
     for (const en of combat.enemies) {
       if (en.dead) continue;
+      ctx.fillStyle = en.isBoss ? '#f97316' : en.isHeroElite ? '#facc15' : '#ef5347';
       ctx.beginPath();
-      ctx.arc(mapX(en.x), mapY(en.y), 2.3, 0, Math.PI * 2);
+      ctx.arc(mapX(en.x), mapY(en.y), en.isBoss ? 3.5 : 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1108,26 +1649,36 @@ export class GameRenderer {
     const isl = world.island;
     if (!isl) return;
 
-    const dt = this.lastTime > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastTime)) : 0.016;
+    const dt =
+      this.lastTime > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastTime)) : 0.016;
     this.lastTime = timeSec;
 
-    this.camTarget.x += (world.player.x - this.camTarget.x) * CONFIG.CAMERA.LERP;
-    this.camTarget.z += (world.player.y - this.camTarget.z) * CONFIG.CAMERA.LERP;
+    // Seguimiento de cámara suave + look-ahead sutil hacia donde corre el jugador
+    const lerpRate = CONFIG.CAMERA?.LERP || 0.14;
+    const lookAheadFactor = CONFIG.CAMERA?.LOOK_AHEAD_FACTOR || 0.14;
+    const desiredLaX = (world.player.moveVx || 0) * lookAheadFactor;
+    const desiredLaZ = (world.player.moveVy || 0) * lookAheadFactor;
+
+    this.lookAhead.x += (desiredLaX - this.lookAhead.x) * Math.min(1, dt * 4.5);
+    this.lookAhead.z += (desiredLaZ - this.lookAhead.z) * Math.min(1, dt * 4.5);
+
+    this.camTarget.x += (world.player.x - this.camTarget.x) * lerpRate;
+    this.camTarget.z += (world.player.y - this.camTarget.z) * lerpRate;
     this.camera.x = this.camTarget.x - this.w / 2;
     this.camera.y = this.camTarget.z - this.h / 2;
 
     let sx = 0;
     let sz = 0;
     if (this.camera.shake > 0.2) {
-      sx = (Math.random() - 0.5) * this.camera.shake * 2.4;
-      sz = (Math.random() - 0.5) * this.camera.shake * 2.4;
-      this.camera.shake *= CONFIG.CAMERA.SHAKE_DECAY;
+      sx = (Math.random() - 0.5) * this.camera.shake * 2.0;
+      sz = (Math.random() - 0.5) * this.camera.shake * 2.0;
+      this.camera.shake *= CONFIG.CAMERA?.SHAKE_DECAY || 0.85;
     }
     this.applyCameraTransform(sx, sz);
 
     this.syncWorldEntities(world, timeSec, dt);
     this.updateFX3D(world, timeSec);
-    this.updateLighting(world, this.getNightStrength(), timeSec);
+    this.updateLighting(world, timeSec);
 
     this.renderer.render(this.scene, this.cam3d);
     this.renderOverlay2D(world);

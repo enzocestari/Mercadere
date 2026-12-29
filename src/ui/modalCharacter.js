@@ -1,8 +1,11 @@
 // ============================================================================
-// Mercadere — Ventana de Personaje e Inventario (2 Columnas Fijas Horizontales)
-// - Columna izquierda SIEMPRE visible: Visor 3D del héroe + 7 ranuras de equipo.
-// - Columna derecha con 3 pestañas limpias: Inventario | Materiales | Estadísticas.
-// - Movimiento estricto sin intercambio (no-swap).
+// Mercadere — Ventana de Personaje, Cinturón de Herramientas e Inventario
+// ============================================================================
+// - Columna izquierda fija: Visor 3D + 7 ranuras de armadura/arma + Cinturón
+//   de 4 Herramientas (Hacha, Pico, Pala, Caña) con botón "Usar".
+// - Columna derecha: Inventario | Materiales | Estadísticas.
+// - Pergaminos de Recetas (Monstruos Finales): botón "Aprender" integrado.
+// - Movimiento estricto en cuadrícula 12×5 sin intercambio (no-swap).
 // ============================================================================
 
 import {
@@ -20,8 +23,14 @@ import {
   unequipSlotToGrid,
   removeGridEntry,
   sortBagGrid,
-  saveGame
+  saveGame,
+  getToolBeltState,
+  useBeltTool,
+  hasLearnedRecipe,
+  learnRecipeScroll
 } from '../core/state.js';
+import { isRecipeScroll, getRecipeScrolls } from '../data/items.js';
+import { getRecipeById } from '../data/recipes.js';
 import {
   GRID_COLS,
   GRID_ROWS,
@@ -42,6 +51,166 @@ import { heroPreview3D } from '../render/heroPreview3d.js';
 
 let pinnedTooltipUid = null;
 let dragState = null;
+
+function ensureBeltAndScrollStyles() {
+  if (document.getElementById('tq1-belt-inline-style')) return;
+  const style = document.createElement('style');
+  style.id = 'tq1-belt-inline-style';
+  style.textContent = `
+    .tq1-col-left {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 0;
+    }
+    .tq1-tool-belt {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 5px 6px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(22, 18, 14, 0.92), rgba(13, 10, 8, 0.96));
+      border: 1px solid rgba(201, 154, 78, 0.42);
+      box-shadow: inset 0 1px 0 rgba(255, 226, 168, 0.12);
+      flex-shrink: 0;
+    }
+    .tq1-belt-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #d8bc88;
+      padding: 0 2px;
+    }
+    .tq1-belt-hdr small {
+      font-size: 9px;
+      font-weight: 600;
+      text-transform: none;
+      letter-spacing: 0;
+      color: #9b8c74;
+    }
+    .tq1-belt-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .tq1-belt-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 3px 3px;
+      border-radius: 6px;
+      background: rgba(10, 9, 8, 0.85);
+      border: 1px solid rgba(138, 114, 74, 0.45);
+      min-width: 0;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .tq1-belt-slot.owned {
+      border-color: rgba(212, 167, 88, 0.62);
+    }
+    .tq1-belt-slot.active {
+      border-color: #f5c85b;
+      background: linear-gradient(180deg, rgba(64, 46, 18, 0.88), rgba(20, 15, 9, 0.94));
+      box-shadow: 0 0 10px rgba(245, 200, 91, 0.28);
+    }
+    .tq1-belt-slot.missing {
+      opacity: 0.62;
+      border-style: dashed;
+    }
+    .tq1-belt-top {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 26px;
+      cursor: pointer;
+    }
+    .tq1-belt-top .tq1-art-img {
+      width: 24px;
+      height: 24px;
+      object-fit: contain;
+    }
+    .tq1-belt-lv {
+      position: absolute;
+      top: -2px;
+      right: 1px;
+      font-size: 8.5px;
+      font-weight: 800;
+      padding: 0 3px;
+      border-radius: 3px;
+      background: rgba(15, 12, 9, 0.92);
+      border: 1px solid rgba(212, 167, 88, 0.55);
+      color: #f5d27a;
+      line-height: 1.3;
+    }
+    .tq1-belt-name {
+      font-size: 9px;
+      font-weight: 700;
+      color: #efe2c8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+      line-height: 1.1;
+    }
+    .tq1-belt-btn {
+      width: 100%;
+      padding: 2px 3px;
+      border-radius: 4px;
+      border: 1px solid rgba(212, 167, 88, 0.65);
+      background: linear-gradient(180deg, #5a3f1d, #3a2610);
+      color: #fce8b2;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      line-height: 1.25;
+    }
+    .tq1-belt-btn.active {
+      border-color: #56c286;
+      background: linear-gradient(180deg, #256444, #17402b);
+      color: #d8fbe6;
+    }
+    .tq1-belt-btn:disabled {
+      border-color: rgba(110, 98, 82, 0.35);
+      background: rgba(34, 30, 26, 0.7);
+      color: #847a6b;
+      cursor: not-allowed;
+    }
+    .tq1-item.is-scroll {
+      box-shadow: inset 0 0 10px rgba(250, 204, 21, 0.25);
+    }
+    .tq1-item-scroll-badge {
+      position: absolute;
+      top: 1px;
+      left: 2px;
+      font-size: 9px;
+      line-height: 1;
+      color: #fde047;
+      text-shadow: 0 1px 2px #000;
+      pointer-events: none;
+    }
+    .tq-tt-btn.learn {
+      border-color: #facc15;
+      background: linear-gradient(180deg, #8a5e14, #593a09);
+      color: #fef08a;
+    }
+    @media (max-height: 430px) {
+      .tq1-tool-belt { padding: 4px 5px; gap: 2px; }
+      .tq1-belt-top { height: 22px; }
+      .tq1-belt-top .tq1-art-img { width: 20px; height: 20px; }
+      .tq1-belt-name { font-size: 8.5px; }
+      .tq1-belt-btn { font-size: 8.5px; padding: 1.5px 2px; }
+    }
+  `;
+  document.head.appendChild(style);
+}
 
 export function hideTQTooltip() {
   const el = document.getElementById('tq-tooltip');
@@ -88,6 +257,46 @@ function buildComparisonHTML(slot, itemDef) {
   return `<div class="tq-tt-cmp"><span class="tq-tt-muted">vs ${eqDef.name}:</span> ${diffs.join(' · ')}</div>`;
 }
 
+function handleLearnScroll(ui, itemId) {
+  const res = learnRecipeScroll(itemId);
+  if (!res.ok) {
+    audio.playError();
+    if (res.reason === 'already_learned') {
+      ui.toast(`Ya conoces la receta: ${res.recipe?.name || 'Receta'}`);
+    } else {
+      ui.toast('No se pudo aprender este pergamino.');
+    }
+    return false;
+  }
+  audio.playUpgrade();
+  ui.toast(`¡Receta aprendida: ${res.recipe.name}!`);
+  bus.emit('state_changed');
+  ui.refreshHUD();
+  ui.renderModal();
+  return true;
+}
+
+function toggleToolFromAnySource(ui, toolKey) {
+  const res = useBeltTool(toolKey);
+  if (res.ok) {
+    audio.playCraft();
+    heroPreview3D.syncEquipment();
+    bus.emit('state_changed');
+    ui.refreshHUD();
+    return res;
+  }
+  // Fallback para herramientas heredadas fuera del cinturón (ej. martillo)
+  const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
+  const nextHand = state.equipment?.activeHand === toolKey ? (hasWeapon ? 'weapon' : 'none') : toolKey;
+  if (crafting.setActiveHand(nextHand)) {
+    heroPreview3D.syncEquipment();
+    bus.emit('state_changed');
+    ui.refreshHUD();
+    return { ok: true, active: nextHand === toolKey };
+  }
+  return { ok: false };
+}
+
 export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
   const el = document.getElementById('tq-tooltip');
   if (!el || !opts) return;
@@ -95,6 +304,9 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
   const { source, slot, entry, itemDef, rarity, name, desc, sellPrice, w, h, qty } = opts;
   const rar = getRarityInfo(rarity);
   const lines = [];
+  const isScroll = Boolean(itemDef && isRecipeScroll(itemDef));
+  const taughtRecipe = isScroll ? getRecipeById(itemDef.teachesRecipeId) : null;
+  const alreadyLearned = taughtRecipe ? hasLearnedRecipe(taughtRecipe.id) : false;
 
   if (itemDef?.atk) lines.push(`<span>Daño</span><strong>+${itemDef.atk} ATK</strong>`);
   if (itemDef?.attackSpeed) lines.push(`<span>Vel. Ataque</span><strong>${itemDef.attackSpeed}/s</strong>`);
@@ -111,24 +323,46 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
       .join(' · ');
     if (resStr) lines.push(`<span>Resistencias</span><strong style="color:#86efac">${resStr}</strong>`);
   }
+  if (isScroll && taughtRecipe) {
+    lines.push(`<span>Desbloquea</span><strong style="color:#fde047">${taughtRecipe.name}</strong>`);
+    lines.push(
+      `<span>Estado</span><strong style="color:${alreadyLearned ? '#86efac' : '#f5c85b'}">${alreadyLearned ? 'Ya aprendida' : 'Sin aprender'}</strong>`
+    );
+  }
+  if (source === 'belt' && opts.beltTool) {
+    const bt = opts.beltTool;
+    lines.push(`<span>Función</span><strong>${bt.roleLabel}</strong>`);
+    if (bt.owned) {
+      lines.push(`<span>Nivel</span><strong>Nv.${bt.level} / 6</strong>`);
+      if (bt.power > 0) lines.push(`<span>Potencia</span><strong>${bt.power}</strong>`);
+    }
+  }
 
-  const slotLabel = slot && GEAR_SLOT_META[slot]
-    ? `${GEAR_SLOT_META[slot].label}${w && h ? ` · ${w}×${h}` : ''}`
-    : entry?.kind === 'carried_chest'
-      ? `Edificio · Nv.${entry.level || 1}`
-      : entry?.kind === 'tool'
-        ? `Herramienta · Nv.${entry.level || 1}`
-        : itemDef?.category === 'consumable'
-          ? 'Consumible'
-          : itemDef?.category === 'forge_part'
-            ? 'Pieza de Forja'
-            : itemDef?.category === 'seed'
-              ? 'Semilla'
-              : itemDef?.category === 'building'
-                ? 'Edificio'
-                : 'Material';
+  const slotLabel =
+    slot && GEAR_SLOT_META[slot]
+      ? `${GEAR_SLOT_META[slot].label}${w && h ? ` · ${w}×${h}` : ''}`
+      : source === 'belt'
+        ? `Cinturón · ${opts.beltTool?.owned ? `Nv.${opts.beltTool.level}` : 'Sin fabricar'}`
+        : isScroll
+          ? 'Pergamino de Receta'
+          : entry?.kind === 'carried_chest'
+            ? `Edificio · Nv.${entry.level || 1}`
+            : entry?.kind === 'tool'
+              ? `Herramienta · Nv.${entry.level || 1}`
+              : itemDef?.category === 'consumable'
+                ? 'Consumible'
+                : itemDef?.category === 'forge_part'
+                  ? 'Pieza de Forja'
+                  : itemDef?.category === 'seed'
+                    ? 'Semilla'
+                    : itemDef?.category === 'building'
+                      ? 'Edificio'
+                      : 'Material';
 
-  const compareHtml = (source === 'grid' || source === 'shop' || source === 'buyback') && slot ? buildComparisonHTML(slot, itemDef) : '';
+  const compareHtml =
+    (source === 'grid' || source === 'shop' || source === 'buyback') && slot
+      ? buildComparisonHTML(slot, itemDef)
+      : '';
 
   let actionsHtml = '';
   if (pin) {
@@ -136,6 +370,11 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     if (source === 'grid' && entry) {
       if (entry.kind === 'carried_chest' || itemDef?.category === 'building') {
         btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="place_building">Colocar</button>`);
+      } else if (isScroll) {
+        if (!alreadyLearned) {
+          btns.push(`<button type="button" class="tq-tt-btn learn" data-tt-act="learn_scroll">Aprender</button>`);
+        }
+        btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
       } else {
         if (GEAR_SLOT_META[entry.kind]) {
           btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip">Equipar</button>`);
@@ -154,14 +393,19 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     } else if (source === 'equipped' && slot) {
       btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="unequip">Desequipar</button>`);
       btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop_eq">Soltar</button>`);
+    } else if (source === 'belt' && opts.beltTool?.owned) {
+      btns.push(
+        `<button type="button" class="tq-tt-btn primary" data-tt-act="belt_use">${opts.beltTool.isActive ? 'Guardar' : 'Usar'}</button>`
+      );
     }
+
     if (btns.length > 0) {
       actionsHtml = `<div class="tq-tt-actions">${btns.join('')}</div>`;
     }
   }
 
   el.innerHTML = `
-    <div class="tq-tt-title" style="color:${rar.color}">${name}${qty > 1 ? ` <span class="tq-tt-qty">×${qty}</span>` : ''}</div>
+    <div class="tq-tt-title" style="color:${isScroll ? '#fde047' : rar.color}">${name}${qty > 1 ? ` <span class="tq-tt-qty">×${qty}</span>` : ''}</div>
     <div class="tq-tt-sub">${rar.label} · ${slotLabel}</div>
     ${lines.length ? `<div class="tq-tt-stats">${lines.map((l) => `<div class="tq-tt-stat">${l}</div>`).join('')}</div>` : ''}
     ${compareHtml}
@@ -170,13 +414,13 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     ${actionsHtml}
   `;
 
-  el.style.borderColor = rar.border;
+  el.style.borderColor = isScroll ? '#facc15' : rar.border;
   el.classList.remove('hidden');
   el.classList.toggle('pinned', pin);
   positionTooltip(el, clientX, clientY);
 
   if (pin) {
-    pinnedTooltipUid = entry?.uid || `eq:${slot}`;
+    pinnedTooltipUid = entry?.uid || (source === 'belt' ? `belt:${opts.beltTool?.key}` : `eq:${slot}`);
     el.querySelectorAll('[data-tt-act]').forEach((btn) => {
       btn.onclick = (ev) => {
         ev.stopPropagation();
@@ -187,13 +431,15 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
         } else if (act === 'unequip' && slot) {
           handleUnequipSlot(ui, slot);
         } else if (act === 'tool' && entry) {
-          const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
-          const nextHand = state.equipment?.activeHand === entry.id ? (hasWeapon ? 'weapon' : 'none') : entry.id;
-          if (crafting.setActiveHand(nextHand)) {
-            heroPreview3D.syncEquipment();
-            ui.refreshHUD();
+          if (toggleToolFromAnySource(ui, entry.id).ok) {
             ui.renderModal();
           }
+        } else if (act === 'belt_use' && opts.beltTool) {
+          if (toggleToolFromAnySource(ui, opts.beltTool.key).ok) {
+            ui.renderModal();
+          }
+        } else if (act === 'learn_scroll' && entry) {
+          handleLearnScroll(ui, entry.id);
         } else if (act === 'place_building' && entry) {
           const started =
             entry.kind === 'carried_chest'
@@ -334,6 +580,42 @@ function buildPaperSlotHTML(slotKey, sizeClass, pieceDef, extraBadge = '') {
   `;
 }
 
+function buildToolBeltHTML() {
+  const belt = getToolBeltState();
+  const activeTool = belt.find((t) => t.isActive);
+  const statusLabel = activeTool ? `Activa: ${activeTool.name} Nv.${activeTool.level}` : 'Herrero: mejoras';
+
+  const slotsHtml = belt
+    .map((t) => {
+      const stateCls = t.isActive ? 'owned active' : t.owned ? 'owned' : 'missing';
+      const btnText = !t.owned ? '—' : t.isActive ? 'Guardar' : 'Usar';
+      return `
+        <div class="tq1-belt-slot ${stateCls}" data-belt-slot="${t.key}">
+          <div class="tq1-belt-top" data-belt-inspect="${t.key}" title="${t.title} · ${t.roleLabel}">
+            ${iconHTML(t.iconKey, 28, 'tq1-art-img')}
+            <span class="tq1-belt-lv">${t.owned ? `N${t.level}` : '—'}</span>
+          </div>
+          <div class="tq1-belt-name">${t.name}</div>
+          <button
+            type="button"
+            class="tq1-belt-btn ${t.isActive ? 'active' : ''}"
+            data-belt-use="${t.key}"
+            ${t.owned ? '' : 'disabled'}
+          >${btnText}</button>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="tq1-belt-hdr">
+      <span>Cinturón de Herramientas</span>
+      <small>${statusLabel}</small>
+    </div>
+    <div class="tq1-belt-row">${slotsHtml}</div>
+  `;
+}
+
 /**
  * Render reusable 12×5 Grid (used in Inventory, Materials, Buildings, and Merchant)
  */
@@ -348,7 +630,7 @@ export function renderTetrisGrid(container, ui, options = {}) {
     getItemTooltipExtra = null
   } = options;
 
-  const list = Array.isArray(entries) ? entries : (state[gridKey] || []);
+  const list = Array.isArray(entries) ? entries : state[gridKey] || [];
 
   container.innerHTML = '';
   container.className = 'tq1-grid-12x5';
@@ -374,23 +656,26 @@ export function renderTetrisGrid(container, ui, options = {}) {
   for (const entry of list) {
     const meta = getEntryMeta(GameData, entry);
     if (!meta) continue;
+    const isScroll = Boolean(meta.def && isRecipeScroll(meta.def));
     const rar = getRarityInfo(meta.rarity);
     const el = document.createElement('div');
-    el.className = `tq1-item ${GEAR_SLOT_META[entry.kind] ? 'is-gear' : 'is-item'}`;
+    el.className = `tq1-item ${GEAR_SLOT_META[entry.kind] ? 'is-gear' : 'is-item'}${isScroll ? ' is-scroll' : ''}`;
     el.dataset.uid = entry.uid;
     el.style.gridColumn = `${entry.x + 1} / span ${entry.w}`;
     el.style.gridRow = `${entry.y + 1} / span ${entry.h}`;
-    el.style.borderColor = rar.border;
+    el.style.borderColor = isScroll ? '#facc15' : rar.border;
     el.style.background = `linear-gradient(180deg, ${rar.bg}, rgba(10, 9, 8, 0.92))`;
 
-    const isSeedActive = entry.kind === 'item' && entry.id === state.activeSeedId && meta.def?.category === 'seed';
+    const isSeedActive =
+      entry.kind === 'item' && entry.id === state.activeSeedId && meta.def?.category === 'seed';
     const isToolActive = entry.kind === 'tool' && state.equipment?.activeHand === entry.id;
     const plusLv = entry.kind === 'weapon' ? Math.max(0, getGearUpgradeLevel('weapon', entry.id) - 1) : 0;
-    const toolLv = entry.kind === 'tool' ? (entry.level || state.tools?.[entry.id] || 1) : 0;
+    const toolLv = entry.kind === 'tool' ? entry.level || state.tools?.[entry.id] || 1 : 0;
     const chestLv = entry.kind === 'carried_chest' ? Math.max(1, Number(entry.level) || 1) : 0;
 
     el.innerHTML = `
       <div class="tq1-item-art">${iconHTML(meta.iconKey, 48, 'tq1-art-img')}</div>
+      ${isScroll ? `<span class="tq1-item-scroll-badge">📜</span>` : ''}
       ${entry.qty > 1 ? `<span class="tq1-item-qty">${entry.qty}</span>` : ''}
       ${plusLv > 0 ? `<span class="tq1-item-plus">+${plusLv}</span>` : ''}
       ${toolLv > 0 ? `<span class="tq1-item-plus">N${toolLv}</span>` : ''}
@@ -415,7 +700,6 @@ export function renderTetrisGrid(container, ui, options = {}) {
       };
     };
 
-    // Hover tooltip (desktop)
     el.addEventListener('pointerenter', (e) => {
       if (dragState || e.pointerType === 'touch' || pinnedTooltipUid) return;
       showTQTooltip(ui, buildTooltipOpts(), e.clientX, e.clientY, false);
@@ -430,7 +714,6 @@ export function renderTetrisGrid(container, ui, options = {}) {
       hideTQTooltip();
     });
 
-    // Right-click instant action
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       hideTQTooltip();
@@ -441,7 +724,6 @@ export function renderTetrisGrid(container, ui, options = {}) {
       }
     });
 
-    // Double-click instant equip/use
     el.addEventListener('dblclick', (e) => {
       e.preventDefault();
       hideTQTooltip();
@@ -485,12 +767,10 @@ function quickActivateGridEntry(ui, entry, meta) {
   if (!entry) return;
   if (GEAR_SLOT_META[entry.kind]) {
     handleEquipFromGrid(ui, entry.uid);
+  } else if (meta?.def && isRecipeScroll(meta.def)) {
+    handleLearnScroll(ui, entry.id);
   } else if (entry.kind === 'tool') {
-    const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
-    const nextHand = state.equipment?.activeHand === entry.id ? (hasWeapon ? 'weapon' : 'none') : entry.id;
-    if (crafting.setActiveHand(nextHand)) {
-      heroPreview3D.syncEquipment();
-      ui.refreshHUD();
+    if (toggleToolFromAnySource(ui, entry.id).ok) {
       ui.renderModal();
     }
   } else if (meta?.def?.category === 'consumable') {
@@ -513,6 +793,8 @@ function buildStatsHTML(stats) {
   const xpNeeded = state.level * 120;
   const xpPct = Math.max(0, Math.min(100, Math.round((state.xp / xpNeeded) * 100)));
   const hasPts = state.attrPoints > 0;
+  const totalScrolls = getRecipeScrolls().length;
+  const learnedCount = Array.isArray(state.learnedRecipes) ? state.learnedRecipes.length : 0;
 
   return `
     <div class="tq1-stats tq1-stats-pane">
@@ -534,6 +816,7 @@ function buildStatsHTML(stats) {
         <div class="tq1-stat-line"><span>Daño (ATK / DPS)</span><strong>${stats.atk} <small class="c-dim">(${stats.dps}/s)</small></strong></div>
         <div class="tq1-stat-line"><span>Crítico · Vel. Ataque</span><strong>${Math.round(stats.critChance * 100)}% · ${stats.attackSpeed}/s</strong></div>
         <div class="tq1-stat-line"><span>Armadura Total</span><strong class="c-def">${stats.def}${stats.blockPct > 0 ? ` <small class="c-dim">· ${stats.blockPct}% Bloq</small>` : ''}</strong></div>
+        <div class="tq1-stat-line"><span>Recetas de Jefe</span><strong style="color:#fde047">${learnedCount} / ${totalScrolls}</strong></div>
         <div class="tq1-armor-zones">
           <span>Cab <b>${stats.armorZones.head}</b></span>
           <span>Tor <b>${stats.armorZones.torso}</b></span>
@@ -572,6 +855,7 @@ function buildStatsHTML(stats) {
 }
 
 export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
+  ensureBeltAndScrollStyles();
   hideTQTooltip();
   tabsEl.innerHTML = '';
 
@@ -583,13 +867,16 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   titleEl.textContent = `Héroe — Nv.${state.level}`;
 
   const activeSetPill = (stats.activeSets || [])
-    .map((s) => `<span class="tq1-set-pill ${s.active ? 'active' : ''}" title="${s.bonusDesc}">${s.name} ${s.count}/${s.needed}</span>`)
+    .map(
+      (s) =>
+        `<span class="tq1-set-pill ${s.active ? 'active' : ''}" title="${s.bonusDesc}">${s.name} ${s.count}/${s.needed}</span>`
+    )
     .join('');
 
   const wrap = document.createElement('div');
   wrap.className = 'tq1-window tq1-two-col';
   wrap.innerHTML = `
-    <!-- COLUMNA IZQUIERDA SIEMPRE VISIBLE: VISOR 3D + 7 RANURAS -->
+    <!-- COLUMNA IZQUIERDA FIJA: VISOR 3D + 7 RANURAS + CINTURÓN DE HERRAMIENTAS -->
     <section class="tq1-paperdoll tq1-col-left" aria-label="Equipo del Personaje">
       <div class="tq1-doll-layout">
         <div class="tq1-col-side">
@@ -617,6 +904,8 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
           ${buildPaperSlotHTML('armor', 'sz-2x3', stats.armor)}
         </div>
       </div>
+
+      <div id="tq1-tool-belt-host" class="tq1-tool-belt" aria-label="Cinturón de Herramientas"></div>
     </section>
 
     <!-- COLUMNA DERECHA: 3 PESTAÑAS LIMPIAS (INVENTARIO | MATERIALES | ESTADÍSTICAS) -->
@@ -642,18 +931,90 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
   bodyEl.appendChild(wrap);
 
-  // Montar visor 3D en vivo del héroe una sola vez (no se desmonta al cambiar pestaña derecha)
+  // Montar visor 3D en vivo del héroe una sola vez
   const host3d = wrap.querySelector('#tq-hero-3d-host');
   if (host3d) heroPreview3D.mount(host3d);
   wrap.querySelector('#tq-rot-left')?.addEventListener('click', () => heroPreview3D.rotateBy(-0.55));
   wrap.querySelector('#tq-rot-right')?.addEventListener('click', () => heroPreview3D.rotateBy(0.55));
 
+  const beltHost = wrap.querySelector('#tq1-tool-belt-host');
   const paperSlots = Array.from(wrap.querySelectorAll('[data-eq-slot]'));
   const rightPane = wrap.querySelector('#tq1-right-pane');
   const sortBtn = wrap.querySelector('#tq1-btn-sort');
   let activeGridHost = null;
   let activeGridKey = 'bagGrid';
   let cellNodes = [];
+
+  const renderToolBelt = () => {
+    if (!beltHost) return;
+    beltHost.innerHTML = buildToolBeltHTML();
+    const beltItems = getToolBeltState();
+    const byKey = Object.fromEntries(beltItems.map((b) => [b.key, b]));
+
+    beltHost.querySelectorAll('[data-belt-use]').forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        hideTQTooltip();
+        const key = btn.dataset.beltUse;
+        const res = useBeltTool(key);
+        if (!res.ok) {
+          audio.playError();
+          ui.toast('Fabrica esta herramienta en Nv.1 en la Mesa de Crafteo.');
+          return;
+        }
+        audio.playCraft();
+        heroPreview3D.syncEquipment();
+        bus.emit('state_changed');
+        ui.refreshHUD();
+        renderToolBelt();
+        if (ui.charRightTab === 'stats') renderRightPane();
+      };
+    });
+
+    beltHost.querySelectorAll('[data-belt-inspect]').forEach((el) => {
+      el.onclick = (ev) => {
+        ev.stopPropagation();
+        const key = el.dataset.beltInspect;
+        const bt = byKey[key];
+        if (!bt) return;
+        const pinKey = `belt:${key}`;
+        if (pinnedTooltipUid === pinKey) {
+          hideTQTooltip();
+          return;
+        }
+        const rarity =
+          bt.level >= 6
+            ? 'mythic'
+            : bt.level >= 5
+              ? 'epic'
+              : bt.level >= 3
+                ? 'rare'
+                : bt.level >= 2
+                  ? 'uncommon'
+                  : 'common';
+        const desc = bt.owned
+          ? `Herramienta de cinturón para ${bt.roleLabel.toLowerCase()}. Llévala al Herrero para subirla de nivel con materiales y oro.`
+          : `Sin fabricar. Créala en Nv.1 en la Mesa de Crafteo para ${bt.roleLabel.toLowerCase()}.`;
+        showTQTooltip(
+          ui,
+          {
+            source: 'belt',
+            beltTool: bt,
+            rarity,
+            name: bt.title,
+            desc,
+            sellPrice: 0,
+            qty: 1
+          },
+          ev.clientX,
+          ev.clientY,
+          true
+        );
+      };
+    });
+  };
+
+  renderToolBelt();
 
   const clearDragHighlights = () => {
     for (const c of cellNodes) c.classList.remove('hl-ok', 'hl-bad');
@@ -720,7 +1081,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
       clearDragHighlights();
 
-      // Resaltar ranura de equipo válida si se arrastra equipo
       if (GEAR_SLOT_META[payload.kind]) {
         const matchSlot = paperSlots.find((s) => s.dataset.eqSlot === payload.kind);
         if (matchSlot) matchSlot.classList.add('hl-ok');
@@ -735,7 +1095,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
       const gc = getGridCoordsFromPoint(ev.clientX, ev.clientY, payload.w, payload.h);
       if (gc && activeGridHost) {
-        // Equipped gear can only be dropped onto main Inventory grid (bagGrid)
         if (payload.source === 'equipped' && activeGridKey !== 'bagGrid') {
           for (let dy = 0; dy < payload.h; dy++) {
             for (let dx = 0; dx < payload.w; dx++) {
@@ -758,7 +1117,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
           }
         }
 
-        // Strict NO-SWAP: only green (hl-ok) when empty or mergeable stack, otherwise red (hl-bad)
         const cls = allowDrop ? 'hl-ok' : 'hl-bad';
         for (let dy = 0; dy < payload.h; dy++) {
           for (let dx = 0; dx < payload.w; dx++) {
@@ -817,7 +1175,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         return;
       }
 
-      // Drop outside modal -> spawn on ground (never drop tools)
       const sheetRect = document.getElementById('modal-sheet')?.getBoundingClientRect();
       if (
         sheetRect &&
@@ -893,7 +1250,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     });
   };
 
-  // Switcher de pestañas derechas (mantiene el visor 3D intacto sin parpadeos)
   wrap.querySelectorAll('[data-right-tab]').forEach((btn) => {
     btn.onclick = () => {
       const next = btn.dataset.rightTab;
@@ -903,7 +1259,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  // Auto-ordenar la cuadrícula activa
   sortBtn?.addEventListener('click', () => {
     if (ui.charRightTab === 'stats') return;
     hideTQTooltip();
@@ -915,7 +1270,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     }
   });
 
-  // Render inicial de la pestaña derecha
   renderRightPane();
 
   // Eventos de las 7 ranuras del Paper-Doll
@@ -982,7 +1336,13 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
   // Cerrar tooltip anclado al tocar fuera
   wrap.addEventListener('pointerdown', (e) => {
-    if (pinnedTooltipUid && !e.target.closest('#tq-tooltip') && !e.target.closest('.tq1-item') && !e.target.closest('[data-eq-slot]')) {
+    if (
+      pinnedTooltipUid &&
+      !e.target.closest('#tq-tooltip') &&
+      !e.target.closest('.tq1-item') &&
+      !e.target.closest('[data-eq-slot]') &&
+      !e.target.closest('[data-belt-inspect]')
+    ) {
       hideTQTooltip();
     }
   });

@@ -1,4 +1,9 @@
-import { state, loadGame } from './core/state.js';
+// ============================================================================
+// Mercadere — Punto de Entrada Principal (Boot, Loop, Input y Ciclo de Vida)
+// ============================================================================
+
+import { state, FIXED_DAYLIGHT_TIME, loadGame, saveGame } from './core/state.js';
+import { bus } from './core/eventBus.js';
 import { audio } from './core/audio.js';
 import { InputManager } from './core/input.js';
 import { economy } from './systems/economy.js';
@@ -10,21 +15,40 @@ import { modelLoader, MODEL_MANIFEST } from './render/modelLoader.js';
 import { UIController } from './ui/uiManager.js';
 import { mountStaticIcons } from './ui/icons.js';
 
-// Limpieza preventiva de Service Workers viejos durante desarrollo
+// Exponer el bus globalmente para sistemas que emiten eventos desacoplados
+globalThis.bus = bus;
+
+// Limpieza preventiva de Service Workers y cachés viejos durante desarrollo
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations()
+  navigator.serviceWorker
+    .getRegistrations()
     .then((regs) => regs.forEach((r) => r.unregister()))
     .catch(() => {});
 }
 if ('caches' in window) {
-  caches.keys()
+  caches
+    .keys()
     .then((keys) => keys.forEach((k) => caches.delete(k)))
     .catch(() => {});
+}
+
+function isHoveringCavePortal(world, wx, wy) {
+  if (!world?.island) return false;
+  if (!world.isInCave && world.island.cave?.entrance) {
+    const ent = world.island.cave.entrance;
+    return Math.hypot(wx - ent.x, wy - ent.y) <= (ent.radius || 80);
+  }
+  if (world.isInCave && world.island.exit) {
+    const ex = world.island.exit;
+    return Math.hypot(wx - ex.x, wy - ex.y) <= (ex.radius || 74);
+  }
+  return false;
 }
 
 function boot() {
   mountStaticIcons();
   loadGame();
+  state.timeOfDay = FIXED_DAYLIGHT_TIME;
   economy.init();
 
   const canvas = document.getElementById('gameCanvas');
@@ -33,6 +57,7 @@ function boot() {
   const ui = new UIController(world);
 
   let gameStarted = false;
+  let isTabHidden = document.hidden;
 
   const scheduleResize = () => {
     renderer.resize();
@@ -43,7 +68,29 @@ function boot() {
 
   window.addEventListener('orientationchange', scheduleResize);
   document.addEventListener('fullscreenchange', scheduleResize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => renderer.resize());
+  }
 
+  // Auto-guardado seguro al cambiar de pestaña o minimizar en celular
+  document.addEventListener('visibilitychange', () => {
+    isTabHidden = document.hidden;
+    if (isTabHidden && gameStarted) {
+      saveGame();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (gameStarted) saveGame();
+  });
+
+  // Mantener HUD actualizado al cambiar de zona o entrar/salir de cuevas
+  bus.on('zone_changed', () => {
+    if (gameStarted) ui.refreshHUD();
+  });
+
+  // ==========================================================================
+  // PANTALLA DE CARGA Y PRECARGA DE MODELOS .GLB
+  // ==========================================================================
   const bootScreen = document.getElementById('boot-screen');
   const bootBar = document.getElementById('boot-progress-bar');
   const bootPct = document.getElementById('boot-progress-pct');
@@ -57,6 +104,8 @@ function boot() {
       .filter(([, cfg]) => cfg && cfg.enabled)
       .map(([key]) => key);
 
+    let startEnabled = false;
+
     const setProgress = (pct, label) => {
       const clamped = Math.max(0, Math.min(100, Math.round(pct)));
       if (bootBar) bootBar.style.width = `${clamped}%`;
@@ -65,6 +114,8 @@ function boot() {
     };
 
     const enableStart = () => {
+      if (startEnabled) return;
+      startEnabled = true;
       setProgress(100, 'Listo');
       startBtn.disabled = false;
     };
@@ -75,6 +126,10 @@ function boot() {
     } else {
       let loaded = 0;
       setProgress(5, 'Cargando personaje...');
+
+      // Failsafe: si algún recurso tarda demasiado en red móvil, habilitar inicio igualmente
+      const failsafeTimer = setTimeout(enableStart, 12000);
+
       const tasks = enabledKeys.map((key) =>
         modelLoader
           .load(key)
@@ -83,10 +138,18 @@ function boot() {
             loaded += 1;
             const pct = Math.round((loaded / total) * 100);
             const heroDone = !enabledKeys.includes('hero') || modelLoader.hasReadyModel('hero');
-            setProgress(pct, heroDone && loaded < total ? 'Cargando equipo...' : 'Cargando personaje...');
+            const label =
+              key.startsWith('boss_')
+                ? 'Cargando jefes...'
+                : heroDone && loaded < total
+                  ? 'Cargando armadura y equipo...'
+                  : 'Cargando personaje...';
+            setProgress(pct, label);
           })
       );
+
       Promise.all(tasks).finally(() => {
+        clearTimeout(failsafeTimer);
         enableStart();
       });
     }
@@ -116,6 +179,9 @@ function boot() {
     });
   }
 
+  // ==========================================================================
+  // CONTROLES TÁCTILES / TECLADO / RATÓN
+  // ==========================================================================
   const input = new InputManager(canvas, {
     isBlocked: () => !gameStarted || ui.isBlockingOverlay(),
     onEscape: () => {
@@ -153,7 +219,7 @@ function boot() {
         return;
       }
       const hoveredLoot = renderer.hitTestLootLabel?.(sx, sy);
-      if (hoveredLoot) {
+      if (hoveredLoot || isHoveringCavePortal(world, pt.x, pt.y)) {
         canvas.style.cursor = 'pointer';
         return;
       }
@@ -186,26 +252,34 @@ function boot() {
     }
   });
 
+  // Cargar isla inicial (o reanudar cueva si se guardó adentro)
   world.loadIsland(state.currentIslandId);
   ui.refreshHUD();
 
+  // ==========================================================================
+  // BUCLE PRINCIPAL (60 FPS CON PROTECCIÓN DE DT)
+  // ==========================================================================
   let last = performance.now();
   let hudTick = 0;
 
   function loop(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = isTabHidden ? 0 : Math.min(0.05, Math.max(0.001, (now - last) / 1000));
     last = now;
 
-    const paused = !gameStarted || ui.isBlockingOverlay();
-    const moveVec = paused ? { x: 0, y: 0, magnitude: 0, manual: false } : input.getMoveVector();
+    if (!isTabHidden) {
+      const paused = !gameStarted || ui.isBlockingOverlay();
+      const moveVec = paused
+        ? { x: 0, y: 0, magnitude: 0, manual: false }
+        : input.getMoveVector();
 
-    world.update(dt, moveVec, paused);
-    renderer.render(world, now / 1000);
+      world.update(dt, moveVec, paused);
+      renderer.render(world, now / 1000);
 
-    hudTick += dt;
-    if (hudTick >= 0.14) {
-      hudTick = 0;
-      ui.refreshHUD();
+      hudTick += dt;
+      if (hudTick >= 0.14) {
+        hudTick = 0;
+        ui.refreshHUD();
+      }
     }
 
     requestAnimationFrame(loop);

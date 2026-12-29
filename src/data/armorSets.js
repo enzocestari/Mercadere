@@ -1,13 +1,234 @@
 // ============================================================================
-// Mercadere — Registro de Sets de Armaduras (8 Sets Progresivos)
-// Set 1 (Guardia de la Llanura) activo con 7 modelos 3D GLB + íconos pintados.
+// Mercadere — Catálogo de Sets y Equipamiento 3D (.glb)
+// ============================================================================
+// Arquitectura orientada a datos con validación estricta de modelos .glb.
+// Única fuente de verdad para sets activos, ranuras de armadura secundaria,
+// cálculo determinista de bonificaciones y saneamiento de partidas guardadas.
+// ============================================================================
+
+export const ARMOR_ZONES = Object.freeze({
+  HEAD: 'head',
+  TORSO: 'torso',
+  ARMS: 'arms',
+  LEGS: 'legs',
+  WEAPON: 'weapon'
+});
+
+export const GEAR_RARITY = Object.freeze({
+  COMMON: 'common',
+  UNCOMMON: 'uncommon',
+  RARE: 'rare',
+  EPIC: 'epic',
+  MYTHIC: 'mythic'
+});
+
+/**
+ * Esquema canónico de los 7 slots de equipamiento del héroe.
+ */
+export const GEAR_SLOT_SCHEMA = Object.freeze({
+  helmet: Object.freeze({
+    catalogKey: 'helmets',
+    armorZone: ARMOR_ZONES.HEAD,
+    gridSize: Object.freeze([2, 2]),
+    emptyName: 'Sin Casco',
+    emptyIconKey: 'slot_helmet',
+    emptyDesc: 'Cabeza descubierta.'
+  }),
+  armor: Object.freeze({
+    catalogKey: 'armors',
+    armorZone: ARMOR_ZONES.TORSO,
+    gridSize: Object.freeze([2, 3]),
+    emptyName: 'Sin Pechera',
+    emptyIconKey: 'slot_armor',
+    emptyDesc: 'Túnica básica de viajero.'
+  }),
+  gauntlets: Object.freeze({
+    catalogKey: 'gauntlets',
+    armorZone: ARMOR_ZONES.ARMS,
+    gridSize: Object.freeze([2, 2]),
+    emptyName: 'Sin Guantes',
+    emptyIconKey: 'slot_gauntlets',
+    emptyDesc: 'Antebrazos descubiertos.'
+  }),
+  legs: Object.freeze({
+    catalogKey: 'legs',
+    armorZone: ARMOR_ZONES.LEGS,
+    gridSize: Object.freeze([2, 2]),
+    emptyName: 'Sin Pantalones',
+    emptyIconKey: 'slot_legs',
+    emptyDesc: 'Pantalones simples de viajero.'
+  }),
+  boots: Object.freeze({
+    catalogKey: 'boots',
+    armorZone: ARMOR_ZONES.LEGS,
+    gridSize: Object.freeze([2, 2]),
+    emptyName: 'Sin Botas',
+    emptyIconKey: 'slot_boots',
+    emptyDesc: 'Calzado básico de viaje.'
+  }),
+  shield: Object.freeze({
+    catalogKey: 'shields',
+    armorZone: ARMOR_ZONES.ARMS,
+    gridSize: Object.freeze([2, 3]),
+    emptyName: 'Sin Escudo',
+    emptyIconKey: 'slot_shield',
+    emptyDesc: 'Mano izquierda libre.'
+  }),
+  weapon: Object.freeze({
+    catalogKey: 'weapons',
+    armorZone: ARMOR_ZONES.WEAPON,
+    gridSize: Object.freeze([2, 4]),
+    emptyName: 'Sin Arma',
+    emptyIconKey: 'slot_weapon',
+    emptyDesc: 'Combate a mano descubierta.'
+  })
+});
+
+const RESIST_KEYS = Object.freeze(['fire', 'cold', 'poison', 'pierce']);
+const SELL_PRICE_RATIO = 0.44;
+
+function normalizeResist(rawResist) {
+  if (!rawResist || typeof rawResist !== 'object') return undefined;
+  const clean = {};
+  let count = 0;
+  for (const key of RESIST_KEYS) {
+    const val = Number(rawResist[key]) || 0;
+    if (val > 0) {
+      clean[key] = Math.round(val);
+      count++;
+    }
+  }
+  return count > 0 ? clean : undefined;
+}
+
+function createEmptySlotEntry(slotKey) {
+  const schema = GEAR_SLOT_SCHEMA[slotKey];
+  const entry = {
+    id: 'none',
+    slot: slotKey,
+    name: schema.emptyName,
+    iconKey: schema.emptyIconKey,
+    rarity: GEAR_RARITY.COMMON,
+    def: 0,
+    bonusHp: 0,
+    tier: 0,
+    gridSize: [schema.gridSize[0], schema.gridSize[1]],
+    armorZone: schema.armorZone,
+    buyable: false,
+    hasModel3D: false,
+    desc: schema.emptyDesc
+  };
+  if (slotKey === 'shield') {
+    entry.blockPct = 0;
+  }
+  return entry;
+}
+
+/**
+ * Fábrica validada para piezas de armadura 3D (.glb).
+ * Exige `modelKey` en toda pieza no vacía para garantizar integridad visual.
+ */
+function createGearPiece(slotKey, spec) {
+  const schema = GEAR_SLOT_SCHEMA[slotKey];
+  if (!schema) {
+    throw new Error(`[armorSets] Slot desconocido: "${slotKey}"`);
+  }
+  if (!spec?.id || !spec?.modelKey) {
+    throw new Error(`[armorSets] La pieza en "${slotKey}" debe declarar id y modelKey (.glb).`);
+  }
+
+  const priceGold = Math.max(0, Math.round(spec.priceGold ?? 0));
+  const sellPrice =
+    spec.sellPrice !== undefined
+      ? Math.max(1, Math.round(spec.sellPrice))
+      : Math.max(1, Math.round(priceGold * SELL_PRICE_RATIO));
+
+  const gridSize = Array.isArray(spec.gridSize)
+    ? [spec.gridSize[0], spec.gridSize[1]]
+    : [schema.gridSize[0], schema.gridSize[1]];
+
+  const piece = {
+    id: spec.id,
+    slot: slotKey,
+    setId: spec.setId || null,
+    name: spec.name,
+    iconKey: spec.iconKey || spec.id,
+    modelKey: spec.modelKey,
+    rarity: spec.rarity || GEAR_RARITY.UNCOMMON,
+    def: Math.max(0, Number(spec.def) || 0),
+    bonusHp: Math.max(0, Number(spec.bonusHp) || 0),
+    tier: Math.max(1, Number(spec.tier) || 1),
+    gridSize,
+    armorZone: schema.armorZone,
+    buyable: Boolean(spec.buyable),
+    priceGold,
+    sellPrice,
+    hasModel3D: true,
+    desc: spec.desc || ''
+  };
+
+  if (slotKey === 'shield') {
+    piece.blockPct = Math.max(0, Number(spec.blockPct) || 0);
+  }
+
+  const resist = normalizeResist(spec.resist);
+  if (resist) {
+    piece.resist = resist;
+  }
+
+  return piece;
+}
+
+function buildSlotCatalog(slotKey, specs) {
+  const catalog = {
+    none: createEmptySlotEntry(slotKey)
+  };
+  for (const spec of specs) {
+    const piece = createGearPiece(slotKey, spec);
+    catalog[piece.id] = piece;
+  }
+  return catalog;
+}
+
+/**
+ * Fábrica declarativa para registrar un set completo 3D (.glb).
+ */
+function defineArmorSet(spec) {
+  const pieces = { ...spec.pieces };
+  const pieceIds = Object.values(pieces).filter(Boolean);
+  const fullBonus = spec.bonuses?.[spec.bonuses.length - 1] || {};
+
+  return {
+    id: spec.id,
+    name: spec.name,
+    rarity: spec.rarity || GEAR_RARITY.UNCOMMON,
+    tier: Math.max(1, Number(spec.tier) || 1),
+    origin: spec.origin || '',
+    visualDesc: spec.visualDesc || '',
+    bonusDesc: spec.bonusDesc || fullBonus.desc || '',
+    bonusDef: Number(spec.bonusDef ?? fullBonus.bonusDef ?? 0),
+    wearResistPct: Number(spec.wearResistPct ?? fullBonus.wearResistPct ?? 0),
+    totalDef: Number(spec.totalDef) || 0,
+    totalHp: Number(spec.totalHp) || 0,
+    weaponAtk: Number(spec.weaponAtk) || 0,
+    priceGold: Number(spec.priceGold) || 0,
+    weaponDropActive: spec.weaponDropActive !== false,
+    enabled: spec.enabled !== false,
+    pieceCount: pieceIds.length,
+    bonuses: Array.isArray(spec.bonuses) ? spec.bonuses.map((b) => ({ ...b })) : [],
+    pieces
+  };
+}
+
+// ============================================================================
+// 1. CATÁLOGO DE SETS ACTIVOS (100% RESPALDADOS POR MODELOS .GLB)
 // ============================================================================
 
 export const ARMOR_SETS_CATALOG = {
-  set_guardia_llanura: {
+  set_guardia_llanura: defineArmorSet({
     id: 'set_guardia_llanura',
     name: 'Guardia de la Llanura',
-    rarity: 'common',
+    rarity: GEAR_RARITY.UNCOMMON,
     tier: 1,
     origin: 'Colinas de Bruma Roja',
     visualDesc: 'Cuero curtido marrón oscuro reforzado con hierro opaco remachado.',
@@ -20,6 +241,10 @@ export const ARMOR_SETS_CATALOG = {
     priceGold: 325,
     weaponDropActive: true,
     enabled: true,
+    bonuses: [
+      { required: 3, bonusDef: 2, wearResistPct: 4, desc: '+2 DEF y +4% resistencia al desgaste' },
+      { required: 6, bonusDef: 5, wearResistPct: 10, desc: '+5 DEF y +10% resistencia al desgaste' }
+    ],
     pieces: {
       helmet: 'gl_helmet',
       armor: 'gl_chest',
@@ -29,452 +254,214 @@ export const ARMOR_SETS_CATALOG = {
       shield: 'gl_shield',
       weapon: 'gl_mace'
     }
-  },
-  set_forja_cantera: {
-    id: 'set_forja_cantera',
-    name: 'Forja de la Cantera',
-    rarity: 'common',
-    tier: 1,
-    origin: 'Minas Hundidas de Grava Gris',
-    visualDesc: 'Bronce envejecido con ribetes de granito gris pulido y correas ocre.',
-    bonusDesc: '+12% daño a vetas minerales y +20 HP Máx',
-    totalDef: 31,
-    totalHp: 115,
-    weaponAtk: 18,
-    priceGold: 395,
-    weaponDropActive: true,
-    enabled: false
-  },
-  set_marea_coral_negro: {
-    id: 'set_marea_coral_negro',
-    name: 'Marea de Coral Negro',
-    rarity: 'uncommon',
-    tier: 2,
-    origin: 'Arrecifes del Mar de Salina Eterna',
-    visualDesc: 'Azul abisal, negro nacarado y reflejos turquesa en placas escamadas.',
-    bonusDesc: '+10% velocidad de ataque y +15% resistencia en zonas costeras',
-    totalDef: 52,
-    totalHp: 196,
-    weaponAtk: 30,
-    priceGold: 875,
-    weaponDropActive: true,
-    enabled: false
-  },
-  set_bosque_ferreo: {
-    id: 'set_bosque_ferreo',
-    name: 'Centinela del Bosque Férreo',
-    rarity: 'uncommon',
-    tier: 2,
-    origin: 'Espesura de los Robles de Hierro',
-    visualDesc: 'Madera pétrea verde musgo, acero ennegrecido e incrustaciones de ámbar.',
-    bonusDesc: 'Regeneración +2 HP/s y +10% bono al talar',
-    totalDef: 58,
-    totalHp: 221,
-    weaponAtk: 32,
-    priceGold: 955,
-    weaponDropActive: true,
-    enabled: false
-  },
-  set_volcano: {
-    id: 'set_volcano',
-    name: 'Volcano',
-    rarity: 'rare',
-    tier: 3,
-    origin: 'Fosa del Mar de Piroclasto',
-    visualDesc: 'Basalto carmesí y obsidiana negra con fisuras incandescentes de magma.',
-    bonusDesc: 'Quemadura al golpear (15% daño ígneo extra) y +30% resistencia al fuego',
-    totalDef: 93,
-    totalHp: 364,
-    weaponAtk: 61,
-    priceGold: 2320,
-    weaponDropActive: false,
-    enabled: false
-  },
-  set_escarcha_eterna: {
-    id: 'set_escarcha_eterna',
-    name: 'Velo de Escarcha Eterna',
-    rarity: 'rare',
-    tier: 3,
-    origin: 'Glaciares del Mar Helado de Kryos',
-    visualDesc: 'Plata pulida, cristal azul cian eterno y piel blanca invernal.',
-    bonusDesc: 'Ralentiza enemigos un 20% al golpear y +12% probabilidad crítica',
-    totalDef: 88,
-    totalHp: 347,
-    weaponAtk: 51,
-    priceGold: 2380,
-    weaponDropActive: false,
-    enabled: false
-  },
-  set_arenas_solares: {
-    id: 'set_arenas_solares',
-    name: 'Soberano de las Arenas Solares',
-    rarity: 'epic',
-    tier: 4,
-    origin: 'Ciudad Enterrada del Desierto de Heliópolis',
-    visualDesc: 'Oro bruñido, bronce celestial, cristal solar ámbar y telas carmesí.',
-    bonusDesc: 'Aura Solar (+18% ATK diurno y +15% bono de oro en comercio)',
-    totalDef: 140,
-    totalHp: 557,
-    weaponAtk: 95,
-    priceGold: 5440,
-    weaponDropActive: false,
-    enabled: false
-  },
-  set_abismo_astral: {
-    id: 'set_abismo_astral',
-    name: 'Égida del Abismo Astral',
-    rarity: 'mythic',
-    tier: 5,
-    origin: 'Vórtice del Mar de Éter',
-    visualDesc: 'Metal meteórico azul medianoche y violeta con filigranas oro blanco y energía celeste.',
-    bonusDesc: 'Escudo Astral (absorbe 15% daño) + Cometa (+25% ATK y +15% Crítico)',
-    totalDef: 208,
-    totalHp: 855,
-    weaponAtk: 157,
-    priceGold: 13350,
-    weaponDropActive: false,
-    enabled: false
-  }
+  })
 };
 
+// ============================================================================
+// 2. RANURAS DE ARMADURA SECUNDARIA (SOLO PIEZAS CON MODELO 3D .GLB)
+// ============================================================================
+
 export const EXTRA_GEAR_SLOTS = {
-  helmets: {
-    none: {
-      id: 'none',
-      name: 'Sin Casco',
-      iconKey: 'slot_helmet',
-      rarity: 'common',
-      def: 0,
-      bonusHp: 0,
-      tier: 0,
-      gridSize: [2, 2],
-      armorZone: 'head',
-      buyable: false,
-      desc: 'Cabeza descubierta.'
-    },
-    yelmo_cuero: {
-      id: 'yelmo_cuero',
-      name: 'Capucha de Cuero Curtido',
-      iconKey: 'yelmo_cuero',
-      rarity: 'common',
-      def: 2,
-      bonusHp: 8,
-      tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'head',
-      buyable: true,
-      priceGold: 55,
-      sellPrice: 24,
-      visualMat: { primary: 0x6b4423, trim: 0x9c7442, crest: null, metalness: 0.16, roughness: 0.8 },
-      resist: { cold: 4 },
-      desc: 'Protección liviana de cuero cocido con refuerzos de costura.'
-    },
-    gl_helmet: {
+  helmets: buildSlotCatalog('helmet', [
+    {
       id: 'gl_helmet',
       setId: 'set_guardia_llanura',
       name: 'Casco Guardia de la Llanura',
       iconKey: 'gl_helmet',
       modelKey: 'gl_helmet',
-      rarity: 'uncommon',
+      rarity: GEAR_RARITY.UNCOMMON,
       def: 5,
       bonusHp: 15,
       tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'head',
-      buyable: false,
       priceGold: 110,
       sellPrice: 48,
       resist: { pierce: 5, fire: 4 },
       desc: 'Yelmo de bronce envejecido y hierro remachado de las Colinas de Bruma Roja.'
-    },
-    yelmo_bronce: {
-      id: 'yelmo_bronce',
-      name: 'Yelmo Corintio de Bronce',
-      iconKey: 'yelmo_bronce',
-      rarity: 'rare',
-      def: 8,
-      bonusHp: 28,
-      tier: 2,
-      gridSize: [2, 2],
-      armorZone: 'head',
-      buyable: true,
-      priceGold: 210,
-      sellPrice: 95,
-      visualMat: { primary: 0xb88635, trim: 0xd9b36c, crest: 0x9e2420, metalness: 0.72, roughness: 0.34 },
-      resist: { pierce: 10, fire: 8 },
-      desc: 'Casco clásico helénico de bronce martillado con penacho escarlata.'
     }
-  },
-  gauntlets: {
-    none: {
-      id: 'none',
-      name: 'Sin Guantes',
-      iconKey: 'slot_gauntlets',
-      rarity: 'common',
-      def: 0,
-      bonusHp: 0,
-      tier: 0,
-      gridSize: [2, 2],
-      armorZone: 'arms',
-      buyable: false,
-      desc: 'Antebrazos descubiertos.'
-    },
-    brazales_cuero: {
-      id: 'brazales_cuero',
-      name: 'Brazales de Cuero',
-      iconKey: 'brazales_cuero',
-      rarity: 'common',
-      def: 2,
-      bonusHp: 6,
-      tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'arms',
-      buyable: true,
-      priceGold: 48,
-      sellPrice: 20,
-      visualMat: { primary: 0x6e4524, trim: 0x9c7748, metalness: 0.18, roughness: 0.8 },
-      resist: { poison: 4 },
-      desc: 'Guardabrazos de cuero atados con correas de bronce.'
-    },
-    gl_gauntlets: {
+  ]),
+
+  gauntlets: buildSlotCatalog('gauntlets', [
+    {
       id: 'gl_gauntlets',
       setId: 'set_guardia_llanura',
       name: 'Guanteletes Guardia de la Llanura',
       iconKey: 'gl_gauntlets',
       modelKey: 'gl_gauntlets',
-      rarity: 'uncommon',
+      rarity: GEAR_RARITY.UNCOMMON,
       def: 4,
       bonusHp: 10,
       tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'arms',
-      buyable: false,
       priceGold: 95,
       sellPrice: 42,
       resist: { pierce: 4 },
       desc: 'Brazales y guanteletes articulados de cuero curtido y placas de hierro.'
-    },
-    brazales_bronce: {
-      id: 'brazales_bronce',
-      name: 'Brazales de Bronce Forjado',
-      iconKey: 'brazales_bronce',
-      rarity: 'rare',
-      def: 7,
-      bonusHp: 22,
-      tier: 2,
-      gridSize: [2, 2],
-      armorZone: 'arms',
-      buyable: true,
-      priceGold: 185,
-      sellPrice: 82,
-      visualMat: { primary: 0xb68134, trim: 0x5c3c16, metalness: 0.72, roughness: 0.36 },
-      resist: { pierce: 8, fire: 5 },
-      desc: 'Placas curvas de bronce antiguo que protegen muñecas y nudillos.'
     }
-  },
-  legs: {
-    none: {
-      id: 'none',
-      name: 'Sin Pantalones',
-      iconKey: 'slot_legs',
-      rarity: 'common',
-      def: 0,
-      bonusHp: 0,
-      tier: 0,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: false,
-      desc: 'Pantalones simples de viajero.'
-    },
-    grebas_cuero: {
-      id: 'grebas_cuero',
-      name: 'Pantalones de Cuero Reforzado',
-      iconKey: 'grebas_cuero',
-      rarity: 'common',
-      def: 2,
-      bonusHp: 8,
-      tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: true,
-      priceGold: 52,
-      sellPrice: 22,
-      visualMat: { primary: 0x623d21, trim: 0x8f6b3e, metalness: 0.16, roughness: 0.82 },
-      resist: { cold: 5 },
-      desc: 'Musleras de cuero curtido para marchas por colinas rocosas.'
-    },
-    gl_legs: {
+  ]),
+
+  legs: buildSlotCatalog('legs', [
+    {
       id: 'gl_legs',
       setId: 'set_guardia_llanura',
       name: 'Quijotes Guardia de la Llanura',
       iconKey: 'gl_legs',
       modelKey: 'gl_legs',
-      rarity: 'uncommon',
+      rarity: GEAR_RARITY.UNCOMMON,
       def: 5,
       bonusHp: 15,
       tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: false,
       priceGold: 105,
       sellPrice: 46,
       resist: { pierce: 5, cold: 4 },
       desc: 'Pantalones reforzados con musleras y rodilleras de bronce remachado.'
-    },
-    grebas_bronce: {
-      id: 'grebas_bronce',
-      name: 'Quijotes de Hoplita',
-      iconKey: 'grebas_bronce',
-      rarity: 'rare',
-      def: 8,
-      bonusHp: 26,
-      tier: 2,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: true,
-      priceGold: 200,
-      sellPrice: 90,
-      visualMat: { primary: 0xb27f32, trim: 0x5c3c16, metalness: 0.7, roughness: 0.36 },
-      resist: { pierce: 9, poison: 5 },
-      desc: 'Faldellín de tiras de cuero con placas de bronce grabado.'
     }
-  },
-  boots: {
-    none: {
-      id: 'none',
-      name: 'Sin Botas',
-      iconKey: 'slot_boots',
-      rarity: 'common',
-      def: 0,
-      bonusHp: 0,
-      tier: 0,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: false,
-      desc: 'Calzado básico de tela.'
-    },
-    botas_cuero: {
-      id: 'botas_cuero',
-      name: 'Sandalias de Marcha',
-      iconKey: 'botas_cuero',
-      rarity: 'common',
-      def: 2,
-      bonusHp: 6,
-      tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: true,
-      priceGold: 44,
-      sellPrice: 18,
-      visualMat: { primary: 0x5d391e, trim: 0x8f6b3e, metalness: 0.14, roughness: 0.84 },
-      resist: { poison: 4 },
-      desc: 'Calzado helénico de cuero cosido con suela firme.'
-    },
-    gl_boots: {
+  ]),
+
+  boots: buildSlotCatalog('boots', [
+    {
       id: 'gl_boots',
       setId: 'set_guardia_llanura',
       name: 'Botas Guardia de la Llanura',
       iconKey: 'gl_boots',
       modelKey: 'gl_boots',
-      rarity: 'uncommon',
+      rarity: GEAR_RARITY.UNCOMMON,
       def: 3,
       bonusHp: 10,
       tier: 1,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: false,
       priceGold: 85,
       sellPrice: 38,
       resist: { cold: 5 },
       desc: 'Botas altas de marcha con puntera de hierro y grebas frontales.'
-    },
-    botas_bronce: {
-      id: 'botas_bronce',
-      name: 'Grebas de Bronce Antiguo',
-      iconKey: 'botas_bronce',
-      rarity: 'rare',
-      def: 6,
-      bonusHp: 20,
-      tier: 2,
-      gridSize: [2, 2],
-      armorZone: 'legs',
-      buyable: true,
-      priceGold: 175,
-      sellPrice: 78,
-      visualMat: { primary: 0xb68236, trim: 0x4f3514, metalness: 0.72, roughness: 0.35 },
-      resist: { pierce: 7, cold: 6 },
-      desc: 'Espinilleras moldeadas en bronce macizo con refuerzos de tobillo.'
     }
-  },
-  shields: {
-    none: {
-      id: 'none',
-      name: 'Sin Escudo',
-      iconKey: 'slot_shield',
-      rarity: 'common',
-      def: 0,
-      bonusHp: 0,
-      blockPct: 0,
-      tier: 0,
-      gridSize: [2, 3],
-      armorZone: 'arms',
-      buyable: false,
-      desc: 'Mano izquierda libre.'
-    },
-    escudo_madera: {
-      id: 'escudo_madera',
-      name: 'Rodela de Olivo y Hierro',
-      iconKey: 'escudo_madera',
-      rarity: 'common',
-      def: 2,
-      bonusHp: 6,
-      blockPct: 8,
-      tier: 1,
-      gridSize: [2, 3],
-      armorZone: 'arms',
-      buyable: true,
-      priceGold: 62,
-      sellPrice: 28,
-      visualMat: { primary: 0x6b4220, trim: 0x7c8691, boss: 0x9aa3ad, metalness: 0.35, roughness: 0.68 },
-      resist: { pierce: 4 },
-      desc: 'Escudo redondo de madera de olivo con aro de hierro (+8% Bloqueo).'
-    },
-    gl_shield: {
+  ]),
+
+  shields: buildSlotCatalog('shield', [
+    {
       id: 'gl_shield',
       setId: 'set_guardia_llanura',
       name: 'Escudo Guardia de la Llanura',
       iconKey: 'gl_shield',
       modelKey: 'gl_shield',
-      rarity: 'uncommon',
+      rarity: GEAR_RARITY.UNCOMMON,
       def: 4,
       bonusHp: 12,
       blockPct: 14,
       tier: 1,
-      gridSize: [2, 3],
-      armorZone: 'arms',
-      buyable: false,
       priceGold: 125,
       sellPrice: 56,
       resist: { pierce: 6, fire: 4 },
       desc: 'Escudo hexagonal de madera curada y marco de hierro remachado (+14% Bloqueo).'
-    },
-    escudo_bronce: {
-      id: 'escudo_bronce',
-      name: 'Aspis Hoplita de Bronce',
-      iconKey: 'escudo_bronce',
-      rarity: 'rare',
-      def: 8,
-      bonusHp: 28,
-      blockPct: 20,
-      tier: 2,
-      gridSize: [2, 3],
-      armorZone: 'arms',
-      buyable: true,
-      priceGold: 230,
-      sellPrice: 105,
-      visualMat: { primary: 0xc28f3d, trim: 0x7a511b, boss: 0xe6c373, metalness: 0.76, roughness: 0.32 },
-      resist: { pierce: 12, fire: 8 },
-      desc: 'Gran escudo cóncavo de bronce bruñido con borde grabado (+20% Bloqueo).'
+    }
+  ])
+};
+
+// ============================================================================
+// 3. ÍNDICE DINÁMICO DE EQUIPO VÁLIDO Y HELPERS DE CONSULTA / SET BONUSES
+// ============================================================================
+
+function collectActiveGlbGearIds() {
+  const ids = new Set(['none']);
+  for (const setDef of Object.values(ARMOR_SETS_CATALOG)) {
+    if (!setDef.enabled) continue;
+    for (const pieceId of Object.values(setDef.pieces || {})) {
+      if (pieceId) ids.add(pieceId);
     }
   }
-};
+  for (const slotMap of Object.values(EXTRA_GEAR_SLOTS)) {
+    for (const [id, piece] of Object.entries(slotMap)) {
+      if (id === 'none' || piece?.hasModel3D) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+export const ACTIVE_GLB_GEAR_IDS = collectActiveGlbGearIds();
+
+export function isValidGlbGearId(gearId) {
+  return typeof gearId === 'string' && ACTIVE_GLB_GEAR_IDS.has(gearId);
+}
+
+export function getArmorSetById(setId) {
+  return (setId && ARMOR_SETS_CATALOG[setId]) || null;
+}
+
+/**
+ * Obtiene una pieza secundaria de forma segura con fallback automático a 'none'.
+ * Acepta tanto clave de slot ('helmet') como clave de catálogo ('helmets').
+ */
+export function getExtraGearPiece(slotOrCatalogKey, gearId) {
+  const catalogKey = GEAR_SLOT_SCHEMA[slotOrCatalogKey]?.catalogKey || slotOrCatalogKey;
+  const slotMap = EXTRA_GEAR_SLOTS[catalogKey];
+  if (!slotMap) return null;
+  if (gearId && slotMap[gearId]) return slotMap[gearId];
+  return slotMap.none || null;
+}
+
+/**
+ * Devuelve las piezas dropeables de un set activo en formato [{ slot, id }]
+ * para tablas de botín de enemigos élite y jefes finales.
+ */
+export function getDroppableSetPieces(setId, { includeWeapon = true } = {}) {
+  const setDef = getArmorSetById(setId);
+  if (!setDef || !setDef.enabled) return [];
+  return Object.entries(setDef.pieces)
+    .filter(([slot, id]) => Boolean(id) && (includeWeapon || slot !== 'weapon'))
+    .map(([slot, id]) => ({ slot, id }));
+}
+
+/**
+ * Evalúa los sets activos según el equipamiento actual del héroe.
+ * Retorna lista de estados por set y totales acumulados de bonificación.
+ */
+export function evaluateArmorSetBonuses(equipped = {}) {
+  const activeSets = [];
+  let totalBonusDef = 0;
+  let totalWearResistPct = 0;
+
+  for (const setDef of Object.values(ARMOR_SETS_CATALOG)) {
+    if (!setDef.enabled) continue;
+
+    let count = 0;
+    const armorSlots = ['helmet', 'armor', 'gauntlets', 'legs', 'boots', 'shield'];
+    for (const slot of armorSlots) {
+      const expectedId = setDef.pieces[slot];
+      if (expectedId && equipped[slot] === expectedId) {
+        count++;
+      }
+    }
+
+    if (count === 0) continue;
+
+    const needed = armorSlots.filter((s) => Boolean(setDef.pieces[s])).length;
+    let appliedBonus = null;
+    for (const tierBonus of setDef.bonuses) {
+      if (count >= tierBonus.required) {
+        appliedBonus = tierBonus;
+      }
+    }
+
+    const isFullActive = count >= needed;
+    const bonusDef = appliedBonus ? (appliedBonus.bonusDef || 0) : (isFullActive ? setDef.bonusDef : 0);
+    const wearResistPct = appliedBonus ? (appliedBonus.wearResistPct || 0) : (isFullActive ? setDef.wearResistPct : 0);
+
+    totalBonusDef += bonusDef;
+    totalWearResistPct += wearResistPct;
+
+    activeSets.push({
+      id: setDef.id,
+      name: setDef.name,
+      count,
+      needed,
+      active: Boolean(appliedBonus) || isFullActive,
+      fullActive: isFullActive,
+      bonusDef,
+      wearResistPct,
+      bonusDesc: appliedBonus?.desc || setDef.bonusDesc
+    });
+  }
+
+  return {
+    activeSets,
+    totalBonusDef,
+    totalWearResistPct
+  };
+}

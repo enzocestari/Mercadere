@@ -1,10 +1,25 @@
 import { CONFIG } from '../config/constants.js';
-import { ITEMS_DATA } from '../data/items.js';
-import { ARMOR_SETS_CATALOG, EXTRA_GEAR_SLOTS } from '../data/armorSets.js';
-import { RECIPES_DATA } from '../data/recipes.js';
+import { ITEMS_DATA, BELT_TOOL_KEYS, isRecipeScroll } from '../data/items.js';
+import {
+  ARMOR_SETS_CATALOG,
+  EXTRA_GEAR_SLOTS,
+  isValidGlbGearId,
+  evaluateArmorSetBonuses
+} from '../data/armorSets.js';
+import {
+  RECIPES_DATA,
+  getRecipeById,
+  getRecipeByScrollId,
+  isRecipeUnlocked
+} from '../data/recipes.js';
+import {
+  getToolUpgradePlan,
+  evaluateBlacksmithUpgrade,
+  UPGRADE_STATUS
+} from '../data/upgrades.js';
 import { BUILDINGS_DATA } from '../data/buildings.js';
 import { ENEMIES_DATA } from '../data/enemies.js';
-import { ISLANDS_DATA } from '../data/islands.js';
+import { ISLANDS_DATA, getIslandCaveDef } from '../data/islands.js';
 import { QUESTS_DATA } from '../data/quests.js';
 import {
   GRID_COLS,
@@ -22,6 +37,21 @@ import {
   getGridCellsUsed
 } from '../systems/inventoryGrid.js';
 
+/**
+ * Iluminación diurna fija (sin ciclo día/noche ni cambios automáticos de día).
+ */
+export const FIXED_DAYLIGHT_TIME = 0.35;
+
+const GEAR_SLOT_KINDS = new Set([
+  'weapon',
+  'armor',
+  'helmet',
+  'gauntlets',
+  'legs',
+  'boots',
+  'shield'
+]);
+
 export const GameData = {
   items: ITEMS_DATA.items,
   itemMap: Object.fromEntries(ITEMS_DATA.items.map((i) => [i.id, i])),
@@ -35,6 +65,7 @@ export const GameData = {
   armorSets: ARMOR_SETS_CATALOG,
   amulets: ITEMS_DATA.amulets,
   tools: ITEMS_DATA.tools,
+  beltToolKeys: BELT_TOOL_KEYS,
   shipUpgrades: ITEMS_DATA.shipUpgrades,
   recipes: RECIPES_DATA,
   recipeMap: Object.fromEntries(RECIPES_DATA.map((r) => [r.id, r])),
@@ -78,6 +109,32 @@ const STARTER_CHEST_ARMOR = [
   { kind: 'weapon', id: 'gl_mace' }
 ];
 
+function isEntryValidGearOrItem(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  if (GEAR_SLOT_KINDS.has(entry.kind)) {
+    return isValidGlbGearId(entry.id) && entry.id !== 'none';
+  }
+  return true;
+}
+
+function sanitizeGearList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((g) => g && GEAR_SLOT_KINDS.has(g.kind) && isValidGlbGearId(g.id) && g.id !== 'none')
+    .map((g) => ({ ...g }));
+}
+
+function sanitizeChestSlotArray(slots) {
+  if (!Array.isArray(slots)) return null;
+  return slots.map((slot) => {
+    if (!slot || typeof slot !== 'object') return null;
+    if (GEAR_SLOT_KINDS.has(slot.kind) && (!isValidGlbGearId(slot.id) || slot.id === 'none')) {
+      return null;
+    }
+    return { ...slot };
+  });
+}
+
 function ensureStarterBaseStations(targetState) {
   if (!targetState.constructions || typeof targetState.constructions !== 'object') {
     targetState.constructions = {};
@@ -91,19 +148,23 @@ function ensureStarterBaseStations(targetState) {
 
   const carriedUid = targetState.carriedChest?.uid || null;
 
-  // Base del jugador en Isla Refugio: Mesa de Crafteo + Baúl físico 3D al lado
+  // Base privada en Isla Refugio (2400×1760): Mesa de Crafteo + Baúl físico cerca del centro/desembarco
   if (!Array.isArray(targetState.constructions.isla_refugio)) {
     targetState.constructions.isla_refugio = [];
   }
   const refList = targetState.constructions.isla_refugio;
   if (!refList.some((c) => c.type === 'workbench')) {
-    refList.push(makeStarterStation('base_refugio_workbench', 'workbench', 744, 720));
+    refList.push(makeStarterStation('base_refugio_workbench', 'workbench', 1144, 1140));
   }
-  if (!refList.some((c) => c.type === 'storage_chest') && carriedUid !== 'base_refugio_chest' && !targetState.starterStationsSeeded) {
-    refList.push(makeStarterStation('base_refugio_chest', 'storage_chest', 840, 720));
+  if (
+    !refList.some((c) => c.type === 'storage_chest') &&
+    carriedUid !== 'base_refugio_chest' &&
+    !targetState.starterStationsSeeded
+  ) {
+    refList.push(makeStarterStation('base_refugio_chest', 'storage_chest', 1248, 1140));
   }
 
-  // Ágora Segura: Mesa de Crafteo + Baúl de depósito en la plaza
+  // Ágora Segura (Safety): Mesa de Crafteo + Baúl de depósito en la plaza
   if (!Array.isArray(targetState.constructions.isla_verde)) {
     targetState.constructions.isla_verde = [];
   }
@@ -111,12 +172,16 @@ function ensureStarterBaseStations(targetState) {
   if (!agoraList.some((c) => c.type === 'workbench')) {
     agoraList.push(makeStarterStation('agora_workbench', 'workbench', 912, 648));
   }
-  if (!agoraList.some((c) => c.type === 'storage_chest') && carriedUid !== 'agora_chest' && !targetState.starterStationsSeeded) {
+  if (
+    !agoraList.some((c) => c.type === 'storage_chest') &&
+    carriedUid !== 'agora_chest' &&
+    !targetState.starterStationsSeeded
+  ) {
     agoraList.push(makeStarterStation('agora_chest', 'storage_chest', 1008, 648));
   }
   targetState.starterStationsSeeded = true;
 
-  // Colocar el set de armadura Guardia de la Llanura (7 piezas) en el baúl físico de madera
+  // Colocar el set Guardia de la Llanura (7 piezas .glb) en el baúl inicial si todavía no se entregó
   if (!targetState.starterArmorSeeded) {
     const targetChestUid =
       targetState.currentIslandId === 'isla_refugio'
@@ -126,6 +191,7 @@ function ensureStarterBaseStations(targetState) {
     if (!Array.isArray(targetState.chestGear[targetChestUid])) {
       targetState.chestGear[targetChestUid] = [];
     }
+
     const unlockMap = {
       weapon: targetState.unlockedWeapons || [],
       armor: targetState.unlockedArmors || [],
@@ -135,6 +201,7 @@ function ensureStarterBaseStations(targetState) {
       boots: targetState.unlockedBoots || [],
       shield: targetState.unlockedShields || []
     };
+
     const allStoredGear = Object.values(targetState.chestGear).flat();
     for (const pc of STARTER_CHEST_ARMOR) {
       const owned = (unlockMap[pc.kind] || []).includes(pc.id);
@@ -151,7 +218,7 @@ export function createInitialState() {
   const initial = {
     gold: 180,
     day: 1,
-    timeOfDay: 0.28,
+    timeOfDay: FIXED_DAYLIGHT_TIME,
     hp: CONFIG.PLAYER.BASE_HP,
     energy: CONFIG.PLAYER.BASE_ENERGY,
     xp: 0,
@@ -184,6 +251,9 @@ export function createInitialState() {
     unlockedAmulets: ['none'],
     currentIslandId: 'isla_verde',
     visitedIslands: ['isla_verde'],
+    inCave: false,
+    caveIslandId: null,
+    caveReturnPos: null,
     activeSeedId: 'semilla_trigo',
     inventory: {
       roble: 4,
@@ -207,6 +277,7 @@ export function createInitialState() {
       armor: {}
     },
     discoveredRecipes: [],
+    learnedRecipes: [],
     ship: {
       hull: 1,
       sails: 1
@@ -226,6 +297,7 @@ export function createInitialState() {
       gatheredByCat: { wood: 0, ore: 0, fish: 0, crop: 0, monster: 0 },
       gatheredByItem: {},
       kills: 0,
+      bossKills: 0,
       itemsCrafted: 0,
       buildingsBuilt: 0,
       trips: 0
@@ -243,73 +315,88 @@ export let state = createInitialState();
 function hydrateState(parsed) {
   const base = createInitialState();
   const parsedTools = parsed.tools || {};
+
   const parsedChestGear = {};
   if (parsed.chestGear && typeof parsed.chestGear === 'object') {
     for (const [uid, arr] of Object.entries(parsed.chestGear)) {
-      if (Array.isArray(arr)) parsedChestGear[uid] = arr.map((e) => ({ ...e }));
+      if (Array.isArray(arr)) parsedChestGear[uid] = sanitizeGearList(arr);
     }
   }
+
   const parsedChestSlots = {};
   if (parsed.chestSlots && typeof parsed.chestSlots === 'object') {
     for (const [uid, arr] of Object.entries(parsed.chestSlots)) {
       if (Array.isArray(arr)) {
-        parsedChestSlots[uid] = arr.map((slot) => (slot ? { ...slot } : null));
+        parsedChestSlots[uid] = sanitizeChestSlotArray(arr);
       }
     }
   }
+
   const parsedCarried =
     parsed.carriedChest && typeof parsed.carriedChest === 'object'
       ? {
           uid: parsed.carriedChest.uid || `chest_${Date.now().toString(36)}`,
           level: Math.max(1, Number(parsed.carriedChest.level) || 1),
           items: { ...(parsed.carriedChest.items || {}) },
-          gear: Array.isArray(parsed.carriedChest.gear)
-            ? parsed.carriedChest.gear.map((g) => ({ ...g }))
-            : [],
-          slots: Array.isArray(parsed.carriedChest.slots)
-            ? parsed.carriedChest.slots.map((s) => (s ? { ...s } : null))
-            : null
+          gear: sanitizeGearList(parsed.carriedChest.gear),
+          slots: sanitizeChestSlotArray(parsed.carriedChest.slots)
         }
       : null;
+
+  const sanitizeUnlocked = (arr) =>
+    Array.isArray(arr) ? arr.filter((id) => isValidGlbGearId(id) && id !== 'none') : [];
 
   const merged = {
     ...base,
     ...parsed,
+    // Siempre luz diurna fija, sin ciclo día/noche
+    day: 1,
+    timeOfDay: FIXED_DAYLIGHT_TIME,
     attributes: { ...base.attributes, ...(parsed.attributes || {}) },
     equipment: { ...base.equipment, ...(parsed.equipment || {}) },
     weaponGems: { ...(parsed.weaponGems || {}) },
-    unlockedWeapons: Array.isArray(parsed.unlockedWeapons)
-      ? parsed.unlockedWeapons
-      : base.unlockedWeapons,
-    unlockedArmors: Array.isArray(parsed.unlockedArmors) && parsed.unlockedArmors.length > 0
-      ? parsed.unlockedArmors
-      : base.unlockedArmors,
-    unlockedHelmets: Array.isArray(parsed.unlockedHelmets) ? parsed.unlockedHelmets : [],
-    unlockedGauntlets: Array.isArray(parsed.unlockedGauntlets) ? parsed.unlockedGauntlets : [],
-    unlockedLegs: Array.isArray(parsed.unlockedLegs) ? parsed.unlockedLegs : [],
-    unlockedBoots: Array.isArray(parsed.unlockedBoots) ? parsed.unlockedBoots : [],
-    unlockedShields: Array.isArray(parsed.unlockedShields) ? parsed.unlockedShields : [],
-    unlockedAmulets: Array.isArray(parsed.unlockedAmulets) && parsed.unlockedAmulets.length > 0
-      ? parsed.unlockedAmulets
-      : base.unlockedAmulets,
+    unlockedWeapons: sanitizeUnlocked(parsed.unlockedWeapons),
+    unlockedArmors: sanitizeUnlocked(parsed.unlockedArmors),
+    unlockedHelmets: sanitizeUnlocked(parsed.unlockedHelmets),
+    unlockedGauntlets: sanitizeUnlocked(parsed.unlockedGauntlets),
+    unlockedLegs: sanitizeUnlocked(parsed.unlockedLegs),
+    unlockedBoots: sanitizeUnlocked(parsed.unlockedBoots),
+    unlockedShields: sanitizeUnlocked(parsed.unlockedShields),
+    unlockedAmulets:
+      Array.isArray(parsed.unlockedAmulets) && parsed.unlockedAmulets.length > 0
+        ? parsed.unlockedAmulets.filter((id) => Boolean(GameData.amulets[id]))
+        : base.unlockedAmulets,
     tools: {
-      axe: parsedTools.axe ?? 0,
-      pickaxe: parsedTools.pickaxe ?? 0,
-      rod: parsedTools.rod ?? 0,
-      hoe: parsedTools.hoe ?? 0,
-      hammer: parsedTools.hammer ?? 0
+      axe: Math.max(0, Math.min(6, Number(parsedTools.axe) || 0)),
+      pickaxe: Math.max(0, Math.min(6, Number(parsedTools.pickaxe) || 0)),
+      rod: Math.max(0, Math.min(6, Number(parsedTools.rod) || 0)),
+      hoe: Math.max(0, Math.min(6, Number(parsedTools.hoe) || 0)),
+      hammer: Math.max(0, Math.min(6, Number(parsedTools.hammer) || 0))
     },
     gearLevels: {
       weapon: { ...base.gearLevels.weapon, ...(parsed.gearLevels?.weapon || {}) },
       armor: { ...base.gearLevels.armor, ...(parsed.gearLevels?.armor || {}) }
     },
-    discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
+    discoveredRecipes: Array.isArray(parsed.discoveredRecipes)
+      ? [...new Set(parsed.discoveredRecipes)]
+      : [],
+    learnedRecipes: Array.isArray(parsed.learnedRecipes)
+      ? [...new Set(parsed.learnedRecipes.filter((id) => Boolean(GameData.recipeMap[id])))]
+      : [],
     ship: { ...base.ship, ...(parsed.ship || {}) },
     inventory: { ...(parsed.inventory || base.inventory) },
-    bagGrid: Array.isArray(parsed.bagGrid) ? parsed.bagGrid.map((e) => ({ ...e })) : [],
-    materialsGrid: Array.isArray(parsed.materialsGrid) ? parsed.materialsGrid.map((e) => ({ ...e })) : [],
-    buildingsGrid: Array.isArray(parsed.buildingsGrid) ? parsed.buildingsGrid.map((e) => ({ ...e })) : [],
-    buyback: Array.isArray(parsed.buyback) ? parsed.buyback.slice(0, 12).map((b) => ({ ...b })) : [],
+    bagGrid: Array.isArray(parsed.bagGrid)
+      ? parsed.bagGrid.filter(isEntryValidGearOrItem).map((e) => ({ ...e }))
+      : [],
+    materialsGrid: Array.isArray(parsed.materialsGrid)
+      ? parsed.materialsGrid.map((e) => ({ ...e }))
+      : [],
+    buildingsGrid: Array.isArray(parsed.buildingsGrid)
+      ? parsed.buildingsGrid.map((e) => ({ ...e }))
+      : [],
+    buyback: Array.isArray(parsed.buyback)
+      ? parsed.buyback.filter(isEntryValidGearOrItem).slice(0, 12).map((b) => ({ ...b }))
+      : [],
     farms: { ...(parsed.farms || {}) },
     constructions: { ...(parsed.constructions || {}) },
     chests: { ...(parsed.chests || {}) },
@@ -321,6 +408,14 @@ function hydrateState(parsed) {
     furnaces: { ...(parsed.furnaces || {}) },
     questsClaimed: Array.isArray(parsed.questsClaimed) ? parsed.questsClaimed : [],
     visitedIslands: Array.isArray(parsed.visitedIslands) ? parsed.visitedIslands : base.visitedIslands,
+    inCave: Boolean(parsed.inCave),
+    caveIslandId: parsed.caveIslandId || null,
+    caveReturnPos:
+      parsed.caveReturnPos &&
+      typeof parsed.caveReturnPos.x === 'number' &&
+      typeof parsed.caveReturnPos.y === 'number'
+        ? { x: parsed.caveReturnPos.x, y: parsed.caveReturnPos.y }
+        : null,
     stats: {
       ...base.stats,
       ...(parsed.stats || {}),
@@ -328,6 +423,7 @@ function hydrateState(parsed) {
       gatheredByItem: { ...(parsed.stats?.gatheredByItem || {}) }
     }
   };
+
   delete merged.armoryVault;
   delete merged.armoryVaultSeededIds;
   ensureStarterBaseStations(merged);
@@ -339,7 +435,34 @@ function hydrateState(parsed) {
       if (!c.upgradeProgress) c.upgradeProgress = { gold: 0, mats: {} };
     }
   }
-  if (!GameData.weapons[merged.equipment.weapon]) merged.equipment.weapon = 'none';
+
+  // Validar que todo equipamiento activo tenga modelo .glb existente en catálogo
+  if (!GameData.weapons[merged.equipment.weapon] || !isValidGlbGearId(merged.equipment.weapon)) {
+    merged.equipment.weapon = 'none';
+  }
+  if (!GameData.armors[merged.equipment.armor] || !isValidGlbGearId(merged.equipment.armor)) {
+    merged.equipment.armor = 'none';
+  }
+  if (!GameData.helmets[merged.equipment.helmet] || !isValidGlbGearId(merged.equipment.helmet)) {
+    merged.equipment.helmet = 'none';
+  }
+  if (!GameData.gauntlets[merged.equipment.gauntlets] || !isValidGlbGearId(merged.equipment.gauntlets)) {
+    merged.equipment.gauntlets = 'none';
+  }
+  if (!GameData.legs[merged.equipment.legs] || !isValidGlbGearId(merged.equipment.legs)) {
+    merged.equipment.legs = 'none';
+  }
+  if (!GameData.boots[merged.equipment.boots] || !isValidGlbGearId(merged.equipment.boots)) {
+    merged.equipment.boots = 'none';
+  }
+  if (!GameData.shields[merged.equipment.shield] || !isValidGlbGearId(merged.equipment.shield)) {
+    merged.equipment.shield = 'none';
+  }
+  if (!GameData.amulets[merged.equipment.amulet]) {
+    merged.equipment.amulet = 'none';
+  }
+
+  // Normalizar mano activa (si hay arma equipada y no hay herramienta activa -> 'weapon')
   if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
     merged.equipment.activeHand = 'none';
   }
@@ -351,22 +474,24 @@ function hydrateState(parsed) {
   if (merged.equipment.weapon !== 'none' && !hasActiveTool) {
     merged.equipment.activeHand = 'weapon';
   }
-  if (!GameData.armors[merged.equipment.armor] || merged.equipment.armor === 'tunica_viajero') {
-    merged.equipment.armor = 'none';
+
+  // Validar isla actual y coherencia del estado de cueva
+  if (!GameData.islandMap[merged.currentIslandId]) {
+    merged.currentIslandId = 'isla_verde';
   }
-  merged.unlockedArmors = (merged.unlockedArmors || []).filter((id) => id !== 'tunica_viajero');
-  merged.bagGrid = (merged.bagGrid || []).filter((e) => !(e.kind === 'armor' && e.id === 'tunica_viajero'));
-  if (!GameData.helmets[merged.equipment.helmet]) merged.equipment.helmet = 'none';
-  if (!GameData.gauntlets[merged.equipment.gauntlets]) merged.equipment.gauntlets = 'none';
-  if (!GameData.legs[merged.equipment.legs]) merged.equipment.legs = 'none';
-  if (!GameData.boots[merged.equipment.boots]) merged.equipment.boots = 'none';
-  if (!GameData.shields[merged.equipment.shield]) merged.equipment.shield = 'none';
-  if (!GameData.amulets[merged.equipment.amulet]) merged.equipment.amulet = 'none';
-  if (!GameData.islandMap[merged.currentIslandId]) merged.currentIslandId = 'isla_verde';
+  if (merged.inCave && !getIslandCaveDef(merged.currentIslandId)) {
+    merged.inCave = false;
+    merged.caveIslandId = null;
+    merged.caveReturnPos = null;
+  }
 
   hydrateGridFromLegacy(merged, GameData);
   return merged;
 }
+
+// ============================================================================
+// CONSTRUCCIONES Y BONIFICACIONES DE ISLA PRIVADA
+// ============================================================================
 
 export function getAllConstructions() {
   return Object.values(state.constructions).flat();
@@ -417,6 +542,10 @@ export function getRefugeBonuses() {
   };
 }
 
+// ============================================================================
+// ESTADÍSTICAS DEL HÉROE (ESTABLES Y SIN BUG DE ATK = 1)
+// ============================================================================
+
 export function getGearUpgradeLevel(kind, id) {
   return state.gearLevels?.[kind]?.[id] || 1;
 }
@@ -437,39 +566,28 @@ export function getPlayerStats() {
     activeHand !== 'none' &&
     activeHand !== 'weapon' &&
     (state.tools?.[activeHand] || 0) > 0;
+
   if (hasWeaponInSlot && !isHoldingTool && state.equipment.activeHand !== 'weapon') {
     state.equipment.activeHand = 'weapon';
   }
   const hasWeaponEquipped = hasWeaponInSlot && state.equipment.activeHand === 'weapon';
+
   const weaponUpgradeLv = weapon.id === 'none' ? 1 : getGearUpgradeLevel('weapon', weapon.id);
   const armorUpgradeLv = armor.id === 'none' ? 1 : getGearUpgradeLevel('armor', armor.id);
   const weaponRefinePlus = weapon.id === 'none' ? 0 : Math.max(0, weaponUpgradeLv - 1);
   const weaponGemId = weapon.id === 'none' ? null : (state.weaponGems?.[weapon.id] || null);
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
+
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
 
-  // Contar piezas equipadas por set (6 piezas de armadura: casco, coraza, guantes, piernas, botas, escudo)
-  const setCounts = {};
-  const armorPieces = [helmet, armor, gauntlets, legs, boots, shield];
-  for (const pc of armorPieces) {
-    if (pc?.setId) setCounts[pc.setId] = (setCounts[pc.setId] || 0) + 1;
-  }
-  const activeSets = [];
-  let setBonusDef = 0;
-  let wearResistPct = 0;
-  for (const [setId, count] of Object.entries(setCounts)) {
-    const defSet = GameData.armorSets[setId];
-    if (!defSet) continue;
-    const isFull = count >= 6;
-    activeSets.push({ id: setId, name: defSet.name, count, needed: 6, active: isFull, bonusDesc: defSet.bonusDesc });
-    if (isFull) {
-      setBonusDef += defSet.bonusDef || 0;
-      wearResistPct += defSet.wearResistPct || 0;
-    }
-  }
+  // Bonos de set deterministas (parcial 3/6 y completo 6/6)
+  const setEval = evaluateArmorSetBonuses(state.equipment);
+  const activeSets = setEval.activeSets;
+  const setBonusDef = setEval.totalBonusDef;
+  const wearResistPct = setEval.totalWearResistPct;
 
-  // Armadura localizada por zona (Cabeza 20%, Torso 40%, Brazos 20%, Piernas 20%)
+  // Armadura localizada por zona
   const headArmor = helmet.def || 0;
   const torsoArmor = (armor.def || 0) + (armor.id !== 'none' ? (armorUpgradeLv - 1) * 3 : 0);
   const armsArmor = (gauntlets.def || 0) + Math.floor((shield.def || 0) * 0.5);
@@ -481,7 +599,8 @@ export function getPlayerStats() {
     legs: legsArmor
   };
 
-  // Resistencias agregadas desde todas las piezas equipadas
+  // Resistencias agregadas
+  const armorPieces = [helmet, armor, gauntlets, legs, boots, shield];
   const resistances = {
     fire: 0,
     cold: 0,
@@ -532,7 +651,8 @@ export function getPlayerStats() {
     (trade - 1) * 12 +
     refugeBonuses.bonusEnergy;
 
-  const atk = hasWeaponEquipped
+  // Daño y crítico reflejan siempre el arma equipada en el slot ARMA (no cae a 1 al usar herramienta)
+  const atk = hasWeaponInSlot
     ? CONFIG.PLAYER.BASE_ATK +
       (state.level - 1) * 2 +
       (str - 1) * 4 +
@@ -540,7 +660,7 @@ export function getPlayerStats() {
       weaponRefinePlus * 5 +
       (weaponGem?.atk || 0) +
       (amulet.atk || 0)
-    : 1;
+    : Math.max(2, CONFIG.PLAYER.BASE_ATK + (str - 1) * 2 + (amulet.atk || 0));
 
   const baseDef =
     CONFIG.PLAYER.BASE_DEF +
@@ -556,12 +676,15 @@ export function getPlayerStats() {
     extraArmorDef +
     (armor.id !== 'none' ? (armorUpgradeLv - 1) * 3 : 0);
 
-  const critChance = hasWeaponEquipped
+  const critChance = hasWeaponInSlot
     ? Math.min(
         0.68,
-        (weapon.crit || 0.08) + weaponRefinePlus * 0.02 + (weaponGem?.crit || 0) + (str - 1) * 0.015
+        (weapon.crit || 0.08) +
+          weaponRefinePlus * 0.02 +
+          (weaponGem?.crit || 0) +
+          (str - 1) * 0.015
       )
-    : 0;
+    : Math.min(0.15, 0.03 + (str - 1) * 0.01);
 
   const attackSpeed = Number(
     ((weapon.attackSpeed || 1.2) * (1 + Math.min(0.35, (trade - 1) * 0.015))).toFixed(2)
@@ -574,6 +697,7 @@ export function getPlayerStats() {
     (amulet.tradePct || 0) / 100 +
     (weaponGem?.tradePct || 0) / 100 +
     refugeBonuses.sellBonusPct / 100;
+
   const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(12, (state.level - 1) * 1.2);
   const walkSpeed = CONFIG.PLAYER.WALK_SPEED + Math.min(6, (state.level - 1) * 0.6);
 
@@ -602,6 +726,8 @@ export function getPlayerStats() {
     walkSpeed,
     weapon,
     hasWeaponEquipped,
+    hasWeaponInSlot,
+    isHoldingTool,
     armor,
     helmet,
     gauntlets,
@@ -617,6 +743,209 @@ export function getPlayerStats() {
     refugeBonuses
   };
 }
+
+// ============================================================================
+// CINTURÓN DE HERRAMIENTAS Y MEJORA EN EL HERRERO
+// ============================================================================
+
+export function getToolBeltState() {
+  const activeHand = state.equipment.activeHand || 'none';
+  return BELT_TOOL_KEYS.map((key) => {
+    const def = GameData.tools[key];
+    const level = Math.max(0, Number(state.tools?.[key]) || 0);
+    const tierInfo = level > 0 ? def?.tiers?.[level - 1] || null : null;
+    return {
+      key,
+      name: def?.name || key,
+      fullName: def?.fullName || def?.name || key,
+      roleLabel: def?.roleLabel || '',
+      iconKey: def?.iconKey || `tool_${key}`,
+      owned: level > 0,
+      level,
+      title: tierInfo?.title || `${def?.name || key} (Sin fabricar)`,
+      power: tierInfo?.power || 0,
+      isActive: level > 0 && activeHand === key
+    };
+  });
+}
+
+/**
+ * Equipa o guarda una herramienta del cinturón (`axe`, `pickaxe`, `hoe`, `rod`).
+ * Al guardarla, restaura automáticamente el arma equipada si el slot ARMA no está vacío.
+ */
+export function useBeltTool(toolKey) {
+  if (!BELT_TOOL_KEYS.includes(toolKey)) {
+    return { ok: false, reason: 'invalid_tool' };
+  }
+  const level = Number(state.tools?.[toolKey]) || 0;
+  if (level <= 0) {
+    return { ok: false, reason: 'not_owned' };
+  }
+
+  const wasActive = state.equipment.activeHand === toolKey;
+  if (wasActive) {
+    const hasWeapon = Boolean(state.equipment.weapon && state.equipment.weapon !== 'none');
+    state.equipment.activeHand = hasWeapon ? 'weapon' : 'none';
+  } else {
+    state.equipment.activeHand = toolKey;
+  }
+
+  saveGame();
+  return {
+    ok: true,
+    active: !wasActive,
+    toolKey,
+    level,
+    activeHand: state.equipment.activeHand
+  };
+}
+
+/**
+ * Sube de nivel una herramienta del cinturón en el Herrero consumiendo aleación + oro.
+ */
+export function upgradeToolWithBlacksmith(toolKey, forcedMaterialId = null) {
+  const currentLevel = Number(state.tools?.[toolKey]) || 0;
+  const { craftGoldDiscountPct } = getRefugeBonuses();
+
+  const plan = getToolUpgradePlan(toolKey, currentLevel, state.inventory, state.gold, {
+    goldDiscountPct: craftGoldDiscountPct
+  });
+
+  const materialId = forcedMaterialId || plan.selectedMaterialId;
+  const ownedQty = materialId ? Math.max(0, Number(state.inventory?.[materialId]) || 0) : 0;
+
+  const evaluation = evaluateBlacksmithUpgrade(
+    'tool',
+    toolKey,
+    currentLevel,
+    materialId,
+    ownedQty,
+    state.gold,
+    { goldDiscountPct: craftGoldDiscountPct }
+  );
+
+  if (!evaluation.canUpgrade || evaluation.status !== UPGRADE_STATUS.READY || !evaluation.step) {
+    return {
+      ok: false,
+      status: evaluation.status,
+      hint: evaluation.hint,
+      evaluation
+    };
+  }
+
+  const step = evaluation.step;
+  const goldCost = evaluation.goldCost;
+
+  if (!removeItem(materialId, step.qty)) {
+    return {
+      ok: false,
+      status: UPGRADE_STATUS.NOT_ENOUGH_MATERIAL,
+      hint: 'No se pudieron consumir los materiales requeridos.'
+    };
+  }
+
+  state.gold = Math.max(0, state.gold - goldCost);
+  state.tools[toolKey] = step.toLevel;
+  state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
+  saveGame();
+
+  return {
+    ok: true,
+    status: UPGRADE_STATUS.READY,
+    toolKey,
+    previousLevel: currentLevel,
+    newLevel: step.toLevel,
+    tierName: step.tierName,
+    materialId,
+    materialQty: step.qty,
+    goldSpent: goldCost
+  };
+}
+
+// ============================================================================
+// PERGAMINOS DE RECETAS (APRENDIZAJE DESDE INVENTARIO)
+// ============================================================================
+
+export function hasLearnedRecipe(recipeId) {
+  return isRecipeUnlocked(recipeId, state.learnedRecipes);
+}
+
+export function learnRecipeScroll(itemId) {
+  const scrollItem = GameData.itemMap[itemId];
+  if (!isRecipeScroll(scrollItem)) {
+    return { ok: false, reason: 'not_a_scroll' };
+  }
+
+  const recipe =
+    getRecipeById(scrollItem.teachesRecipeId) || getRecipeByScrollId(scrollItem.id);
+  if (!recipe) {
+    return { ok: false, reason: 'recipe_not_found' };
+  }
+
+  if (hasLearnedRecipe(recipe.id)) {
+    return { ok: false, reason: 'already_learned', recipe, scrollItem };
+  }
+
+  if (!removeItem(itemId, 1)) {
+    return { ok: false, reason: 'not_in_inventory', recipe, scrollItem };
+  }
+
+  if (!Array.isArray(state.learnedRecipes)) state.learnedRecipes = [];
+  if (!state.learnedRecipes.includes(recipe.id)) {
+    state.learnedRecipes.push(recipe.id);
+  }
+  if (!Array.isArray(state.discoveredRecipes)) state.discoveredRecipes = [];
+  if (!state.discoveredRecipes.includes(recipe.id)) {
+    state.discoveredRecipes.push(recipe.id);
+  }
+
+  saveGame();
+  return {
+    ok: true,
+    recipe,
+    scrollItem
+  };
+}
+
+// ============================================================================
+// NAVEGACIÓN DE CUEVAS DE MINERÍA
+// ============================================================================
+
+export function isInCave() {
+  return Boolean(state.inCave && getIslandCaveDef(state.currentIslandId));
+}
+
+export function enterIslandCave(returnPos = null, islandId = state.currentIslandId) {
+  const cave = getIslandCaveDef(islandId);
+  if (!cave) return null;
+
+  state.inCave = true;
+  state.caveIslandId = islandId;
+  state.caveReturnPos = returnPos
+    ? { x: returnPos.x, y: returnPos.y }
+    : { x: cave.entrance.x, y: cave.entrance.y + 92 };
+  saveGame();
+  return cave;
+}
+
+export function exitIslandCave() {
+  const fallbackCave = getIslandCaveDef(state.currentIslandId);
+  const returnPos = state.caveReturnPos
+    ? { ...state.caveReturnPos }
+    : fallbackCave
+      ? { x: fallbackCave.entrance.x, y: fallbackCave.entrance.y + 96 }
+      : null;
+
+  state.inCave = false;
+  state.caveIslandId = null;
+  state.caveReturnPos = null;
+  saveGame();
+  return returnPos;
+}
+
+// ============================================================================
+// INVENTARIO EN CUADRÍCULA, MATERIALES Y COMERCIO
+// ============================================================================
 
 export function getGridUsedCells(gridKey = 'bagGrid') {
   return getGridCellsUsed(state[gridKey] || []);
@@ -658,6 +987,9 @@ export function removeItem(itemId, qty = 1) {
 }
 
 export function addGearToBag(slot, gearId, preferredPos = null) {
+  if (!isValidGlbGearId(gearId) || gearId === 'none') {
+    return { ok: false, reason: 'invalid_gear' };
+  }
   return addGearToGrid(state, GameData, slot, gearId, preferredPos);
 }
 
@@ -684,6 +1016,9 @@ export function equipGridEntry(uid, forcedSlot = null) {
 export function unequipSlotToGrid(slot, targetX = null, targetY = null) {
   const res = unequipToGrid(state, GameData, slot, targetX, targetY);
   if (res.ok) {
+    if (slot === 'weapon' && state.equipment.activeHand === 'weapon') {
+      state.equipment.activeHand = 'none';
+    }
     const stats = getPlayerStats();
     state.hp = Math.min(stats.maxHp, state.hp);
   }
@@ -720,6 +1055,10 @@ export function recordGathered(itemId, qty) {
   state.stats.gatheredByItem[itemId] = (state.stats.gatheredByItem[itemId] || 0) + qty;
 }
 
+// ============================================================================
+// PROGRESIÓN, ATRIBUTOS, CONSUMIBLES Y PERSISTENCIA
+// ============================================================================
+
 export function addXP(amount) {
   state.xp += Math.round(amount);
   let needed = state.level * 120;
@@ -751,7 +1090,15 @@ export function allocateAttribute(attrKey) {
 
 export function useConsumable(itemId) {
   const item = GameData.itemMap[itemId];
-  if (!item || item.category !== 'consumable') return null;
+  if (!item) return null;
+
+  // Permitir aprender pergaminos de recetas directamente si se invoca como consumible
+  if (isRecipeScroll(item)) {
+    const learned = learnRecipeScroll(itemId);
+    return learned.ok ? { item, learnedRecipe: learned.recipe, hpGained: 0, enGained: 0 } : null;
+  }
+
+  if (item.category !== 'consumable') return null;
   if (!removeItem(itemId, 1)) return null;
   const stats = getPlayerStats();
   const hpBefore = state.hp;

@@ -1,11 +1,11 @@
 // ============================================================================
-// Mercadere — Sistema de Botín Físico en el Suelo ("Loot Fountain" TQ1)
+// Mercadere — Sistema de Botín Físico en el Suelo (Fuente Parabólica)
 // ============================================================================
-// - Ningún oro ni ítem de combate entra directo al inventario/oro al morir un
-//   enemigo: todo sale disparado en arco parabólico, rebota una vez con sonido
-//   diferenciado (moneda, metal, vidrio) y queda con etiqueta legible sin solape.
-// - Oro y pociones se recogen automáticamente al caminar muy cerca (o al tocar).
-// - Equipo y piezas especiales se recogen al tocar su etiqueta u objeto en piso.
+// - Todo botín de combate (oro, materiales, equipo .glb y pergaminos de recetas)
+//   sale disparado con física parabólica, rebote y sonido diferenciado.
+// - Monstruos Finales priorizan y garantizan pergaminos de recetas aún no
+//   aprendidos para asegurar progresión clara.
+// - Respeta límites físicos tanto en superficie (islas 5×) como en Cuevas.
 // ============================================================================
 
 import {
@@ -14,18 +14,52 @@ import {
   addItem,
   addGearToBag,
   recordGathered,
-  saveGame
+  saveGame,
+  hasLearnedRecipe
 } from '../core/state.js';
+import { isRecipeScroll } from '../data/items.js';
+import { isValidGlbGearId } from '../data/armorSets.js';
 import { getGearDef, getRarityInfo } from './inventoryGrid.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { clampPointToIsland } from '../render/textures.js';
 
 let lootSeq = 1;
+
 const GRAVITY = 560;
-const AUTO_PICKUP_RADIUS = 62;
-const MAGNET_RADIUS = 108;
-const CLICK_PICKUP_RADIUS = 68;
+const AUTO_PICKUP_RADIUS = 64;
+const MAGNET_RADIUS = 112;
+const CLICK_PICKUP_RADIUS = 70;
+const MAX_WORLD_LOOT = 84;
+
+function clampLootPosition(x, y, island) {
+  if (!island) return { x, y };
+  if (island.isCave) {
+    const padX = 122;
+    const padY = 122;
+    return {
+      x: Math.max(padX, Math.min(island.size.w - padX, x)),
+      y: Math.max(padY, Math.min(island.size.h - 150, y))
+    };
+  }
+  return clampPointToIsland(x, y, island, 165);
+}
+
+function rollInt(minVal, maxVal) {
+  const lo = Math.max(1, Math.round(Number(minVal) || 1));
+  const hi = Math.max(lo, Math.round(Number(maxVal) || lo));
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
+function getSoundKindForItem(def) {
+  if (!def) return 'coin';
+  if (def.category === 'recipe_scroll') return 'scroll';
+  if (def.category === 'consumable') return 'glass';
+  if (def.category === 'forge_part' || def.category === 'ore' || def.category === 'refined') {
+    return 'metal';
+  }
+  return 'coin';
+}
 
 export class WorldLootSystem {
   constructor() {
@@ -37,9 +71,22 @@ export class WorldLootSystem {
     this.items.length = 0;
   }
 
+  enforceLootCap() {
+    if (this.items.length < MAX_WORLD_LOOT) return;
+    // Evitar borrar pergaminos de recetas o equipo 3D: eliminar primero lo más antiguo y común
+    const idx = this.items.findIndex(
+      (it) => it.settled && !it.isRecipeScroll && it.kind !== 'gear'
+    );
+    if (idx !== -1) {
+      this.items.splice(idx, 1);
+    } else if (this.items.length >= MAX_WORLD_LOOT + 12) {
+      this.items.shift();
+    }
+  }
+
   spawnGold(x, y, amount, island = null, spreadBoost = 1.0) {
     const qty = Math.max(1, Math.round(amount));
-    const scaleTier = qty >= 60 ? 3 : qty >= 25 ? 2 : 1;
+    const scaleTier = qty >= 70 ? 3 : qty >= 28 ? 2 : 1;
     return this.spawnEntity({
       kind: 'gold',
       gearSlot: null,
@@ -49,6 +96,7 @@ export class WorldLootSystem {
       rarity: 'gold',
       soundKind: 'coin',
       scaleTier,
+      isRecipeScroll: false,
       autoPickup: true,
       x,
       y,
@@ -60,37 +108,46 @@ export class WorldLootSystem {
   spawnItem(x, y, itemId, qty = 1, island = null, spreadBoost = 1.0) {
     const def = GameData.itemMap?.[itemId];
     if (!def) return null;
+
+    const cleanQty = Math.max(1, Math.round(qty));
+    const isScroll = isRecipeScroll(def);
     const isPotion = def.category === 'consumable';
-    const isMetal = def.category === 'forge_part' || def.category === 'ore' || def.category === 'refined';
+    const soundKind = getSoundKindForItem(def);
+    const scaleTier = isScroll ? 3 : def.category === 'forge_part' ? 2 : 1;
+
     return this.spawnEntity({
       kind: 'item',
       gearSlot: null,
       id: itemId,
-      name: qty > 1 ? `${def.name} ×${qty}` : def.name,
-      qty,
+      name: cleanQty > 1 ? `${def.name} ×${cleanQty}` : def.name,
+      qty: cleanQty,
       rarity: def.rarity || 'common',
-      soundKind: isPotion ? 'glass' : isMetal ? 'metal' : 'coin',
-      scaleTier: def.category === 'forge_part' ? 2 : 1,
+      soundKind,
+      scaleTier,
+      isRecipeScroll: isScroll,
       autoPickup: isPotion,
       x,
       y,
       island,
-      spreadBoost
+      spreadBoost: isScroll ? Math.max(1.18, spreadBoost) : spreadBoost
     });
   }
 
   spawnGear(x, y, slot, gearId, island = null, spreadBoost = 1.0) {
+    if (!isValidGlbGearId(gearId) || gearId === 'none') return null;
     const def = getGearDef(GameData, slot, gearId);
     if (!def) return null;
+
     return this.spawnEntity({
       kind: 'gear',
       gearSlot: slot,
       id: gearId,
       name: def.name,
       qty: 1,
-      rarity: def.rarity || 'common',
+      rarity: def.rarity || 'uncommon',
       soundKind: 'metal',
       scaleTier: 2,
+      isRecipeScroll: false,
       autoPickup: false,
       x,
       y,
@@ -99,10 +156,28 @@ export class WorldLootSystem {
     });
   }
 
-  spawnEntity({ kind, gearSlot, id, name, qty, rarity, soundKind, scaleTier, autoPickup, x, y, island, spreadBoost = 1 }) {
+  spawnEntity({
+    kind,
+    gearSlot,
+    id,
+    name,
+    qty,
+    rarity,
+    soundKind,
+    scaleTier,
+    isRecipeScroll: isScroll = false,
+    autoPickup,
+    x,
+    y,
+    island,
+    spreadBoost = 1
+  }) {
+    this.enforceLootCap();
+
     const angle = Math.random() * Math.PI * 2;
     const horizSpeed = (52 + Math.random() * 82) * spreadBoost;
-    const vz = (165 + Math.random() * 85) * Math.min(1.3, spreadBoost);
+    const vz = (isScroll ? 215 : 165 + Math.random() * 85) * Math.min(1.32, spreadBoost);
+    const baseRarityInfo = getRarityInfo(rarity);
 
     const ent = {
       uid: `loot_${Date.now().toString(36)}_${lootSeq++}`,
@@ -112,10 +187,13 @@ export class WorldLootSystem {
       name,
       qty,
       rarity,
-      rarityInfo: getRarityInfo(rarity),
+      rarityInfo: isScroll
+        ? { ...baseRarityInfo, color: '#fde047', glow: '#f59e0b' }
+        : baseRarityInfo,
       soundKind,
       scaleTier,
-      autoPickup,
+      isRecipeScroll: Boolean(isScroll),
+      autoPickup: Boolean(autoPickup),
       x,
       y,
       z: 18,
@@ -129,65 +207,132 @@ export class WorldLootSystem {
       age: 0,
       island
     };
+
     this.items.push(ent);
     return ent;
   }
 
   /**
-   * Lanza toda la fuente de botín de un enemigo derrotado (oro + piezas de forja + materiales + equipo).
-   * Respeta el 0% de drop de las 4 armas superiores Tiers 3–5.
+   * Lanza la fuente de botín de un enemigo común, Élite o Monstruo Final:
+   * - Oro en 1–4 pilas físicas.
+   * - Materiales y piezas de forja respetando minQty/maxQty.
+   * - Pergaminos de recetas (exclusivos de Monstruos Finales, priorizando recetas aún no aprendidas).
+   * - Equipo 3D (.glb) estrictamente validado.
    */
   spawnEnemyLootFountain(en, def, world) {
-    const island = world.island;
-    const isBig = Boolean(en.isHeroElite || def.isElite || def.isBoss);
-    const spread = isBig ? 1.28 : 1.0;
+    if (!en || !def || !world) return;
 
-    // 1. Oro físico en 1–3 pilas según jerarquía
-    const baseGold = def.goldMin + Math.floor(Math.random() * (def.goldMax - def.goldMin + 1));
-    const totalGold = isBig ? Math.round(baseGold * (def.isBoss ? 1.65 : 1.95)) : baseGold;
-    const piles = isBig ? (def.isBoss ? 3 : 2) : 1;
+    const island = world.island;
+    const isBoss = Boolean(en.isBoss || def.isBoss);
+    const isElite = Boolean(en.isHeroElite || def.isElite);
+    const spread = isBoss ? 1.42 : isElite ? 1.24 : 1.0;
+    const chanceBoost = Number(en.dropChanceBoost) || 0;
+
+    // 1. Oro físico (usa rangos ya escalados de la instancia en combat.js)
+    const goldMin = en.goldMin ?? def.goldMin ?? 6;
+    const goldMax = en.goldMax ?? def.goldMax ?? goldMin;
+    const totalGold = rollInt(goldMin, goldMax);
+    const piles = isBoss ? 4 : isElite ? 2 : 1;
+
     let remGold = totalGold;
     for (let p = 0; p < piles; p++) {
-      const share = p === piles - 1 ? remGold : Math.max(8, Math.round(remGold * (0.4 + Math.random() * 0.25)));
-      remGold -= share;
-      if (share > 0) this.spawnGold(en.x, en.y, share, island, spread);
-    }
-
-    // 2. Ítems y piezas especiales de forja
-    for (const d of def.drops || []) {
-      const chance = isBig ? Math.min(0.98, d.chance * 1.45) : d.chance;
-      if (Math.random() <= chance) {
-        this.spawnItem(en.x, en.y, d.id, 1, island, spread);
+      const share =
+        p === piles - 1
+          ? remGold
+          : Math.max(8, Math.round((remGold / (piles - p)) * (0.8 + Math.random() * 0.4)));
+      const clampedShare = Math.min(remGold, share);
+      remGold -= clampedShare;
+      if (clampedShare > 0) {
+        this.spawnGold(en.x, en.y, clampedShare, island, spread);
       }
     }
 
-    // Héroes/Élites garantizan al menos 1 poción o pieza especial extra
-    if (en.isHeroElite) {
+    // 2. Materiales, consumibles y pergaminos de recetas
+    const regularDrops = [];
+    const scrollDrops = [];
+    for (const d of def.drops || []) {
+      const itemDef = GameData.itemMap?.[d.id];
+      if (!itemDef) continue;
+      if (d.isRecipeScroll || isRecipeScroll(itemDef)) {
+        scrollDrops.push({ drop: d, itemDef });
+      } else {
+        regularDrops.push({ drop: d, itemDef });
+      }
+    }
+
+    for (const { drop } of regularDrops) {
+      const chance = Math.min(0.98, (drop.chance || 0) + chanceBoost);
+      if (Math.random() <= chance) {
+        const qty = rollInt(drop.minQty || 1, drop.maxQty || drop.minQty || 1);
+        this.spawnItem(en.x, en.y, drop.id, qty, island, spread);
+      }
+    }
+
+    // 3. Pergaminos de recetas (solo Monstruos Finales)
+    if (isBoss && scrollDrops.length > 0) {
+      const unlearnedPool = scrollDrops.filter(({ itemDef }) => {
+        const alreadyLearned = itemDef.teachesRecipeId && hasLearnedRecipe(itemDef.teachesRecipeId);
+        const alreadyInBag = (state.inventory?.[itemDef.id] || 0) > 0;
+        return !alreadyLearned && !alreadyInBag;
+      });
+
+      const droppedScrollIds = new Set();
+
+      // Tirada normal priorizando los no aprendidos
+      for (const { drop, itemDef } of scrollDrops) {
+        const isUnlearned = unlearnedPool.some((u) => u.itemDef.id === itemDef.id);
+        const effectiveChance = isUnlearned
+          ? Math.min(0.95, (drop.chance || 0.45) + 0.12)
+          : Math.max(0.12, (drop.chance || 0.4) * 0.35);
+
+        if (Math.random() <= effectiveChance && !droppedScrollIds.has(itemDef.id)) {
+          this.spawnItem(en.x, en.y, itemDef.id, 1, island, spread * 1.05);
+          droppedScrollIds.add(itemDef.id);
+          // Tope de 2 pergaminos por jefe para mantener la progresión equilibrada
+          if (droppedScrollIds.size >= 2) break;
+        }
+      }
+
+      // Garantía: si el jefe aún tiene recetas sin aprender y ninguna salió, asegurar 1 pergamino nuevo
+      if (droppedScrollIds.size === 0 && unlearnedPool.length > 0) {
+        const guaranteed = unlearnedPool[Math.floor(Math.random() * unlearnedPool.length)];
+        this.spawnItem(en.x, en.y, guaranteed.itemDef.id, 1, island, spread * 1.08);
+        droppedScrollIds.add(guaranteed.itemDef.id);
+      }
+
+      if (droppedScrollIds.size > 0) {
+        world.addFloatingText(en.x, en.y - 72, '¡Pergamino de Receta!', '#fde047');
+      }
+    }
+
+    // 4. Pieza de forja garantizada en Élites (no jefes)
+    if (isElite && !isBoss) {
       const bonusPart = def.tier >= 3 ? 'pieza_empunadura_espartana' : 'pieza_asta_hierro';
       this.spawnItem(en.x, en.y, bonusPart, 1, island, spread);
     }
 
-    // 3. Drops de equipo permitidos (NUNCA armas bloqueadas de Tiers 3–5)
+    // 5. Equipo 3D (.glb) estrictamente validado
+    let gearDroppedCount = 0;
+    const maxGearDrops = isBoss ? 2 : 1;
     for (const gd of def.gearDrops || []) {
-      const chance = isBig ? Math.min(0.75, gd.chance * 2.1) : gd.chance;
-      if (Math.random() <= chance) {
-        // Verificación estricta: 0% drop en armas Tiers 3-5
-        if (gd.slot === 'weapon') {
-          const wDef = GameData.weapons?.[gd.id];
-          if (!wDef || (wDef.tier || 1) >= 3) continue;
-        }
-        this.spawnGear(en.x, en.y, gd.slot, gd.id, island, spread);
-      }
-    }
+      if (gearDroppedCount >= maxGearDrops) break;
+      if (!isValidGlbGearId(gd.id) || gd.id === 'none') continue;
 
-    // Maza del Set 1 (Guardia de la Llanura) — única arma de Set con drop activo (Tier 1)
-    const maceChance = en.isHeroElite ? 0.55 : def.isBoss ? 0.45 : def.tier >= 2 ? 0.14 : 0.08;
-    if (!(state.unlockedWeapons || []).includes('gl_mace') && Math.random() <= maceChance) {
-      this.spawnGear(en.x, en.y, 'weapon', 'gl_mace', island, spread);
+      const chance = Math.min(0.85, (gd.chance || 0) + chanceBoost);
+      if (Math.random() <= chance) {
+        if (this.spawnGear(en.x, en.y, gd.slot, gd.id, island, spread)) {
+          gearDroppedCount++;
+        }
+      }
     }
   }
 
   playLandingSound(soundKind) {
+    if (soundKind === 'scroll') {
+      if (typeof audio.playCraft === 'function') audio.playCraft();
+      else audio.playDropCoin();
+      return;
+    }
     if (soundKind === 'coin') audio.playDropCoin();
     else if (soundKind === 'glass') audio.playDropGlass();
     else audio.playDropMetal();
@@ -209,12 +354,9 @@ export class WorldLootSystem {
         it.z += it.vz * dt;
         it.rotY += it.spinRate * dt;
 
-        // Mantener dentro de la isla
-        if (world.island) {
-          const safe = clampPointToIsland(it.x, it.y, world.island, 165);
-          it.x = safe.x;
-          it.y = safe.y;
-        }
+        const safe = clampLootPosition(it.x, it.y, world.island);
+        it.x = safe.x;
+        it.y = safe.y;
 
         if (it.z <= 0) {
           it.z = 0;
@@ -235,7 +377,7 @@ export class WorldLootSystem {
         }
       }
 
-      // Auto-recolección de oro y pociones al caminar muy cerca (con atracción magnética sutil)
+      // Auto-recolección magnética para oro y pociones
       if (it.autoPickup && (it.settled || it.age > 0.35)) {
         const dx = p.x - it.x;
         const dy = p.y - it.y;
@@ -273,16 +415,31 @@ export class WorldLootSystem {
         if (!isAuto || this.fullBagToastCd <= 0) {
           this.fullBagToastCd = 1.8;
           audio.playError();
-          world.addFloatingText(world.player.x, world.player.y - 46, '¡Inventario 12×5 lleno!', '#ff7b72');
-          bus.emit('toast', 'Sin espacio en tu cuadrícula 12×5. El botín permanece en el suelo.');
+          world.addFloatingText(world.player.x, world.player.y - 46, '¡Inventario lleno!', '#ff7b72');
+          bus.emit('toast', 'Sin espacio en el inventario. El botín permanece en el suelo.');
         }
         return false;
       }
+
       recordGathered(ent.id, added);
       const def = GameData.itemMap?.[ent.id];
-      if (ent.soundKind === 'glass') audio.playPotion();
-      else audio.playCoin();
-      world.addFloatingText(ent.x, ent.y - 28, `+${added} ${def?.name || ent.name}`, ent.rarityInfo?.color || '#59d46a');
+
+      if (ent.isRecipeScroll) {
+        if (typeof audio.playCraft === 'function') audio.playCraft();
+        else audio.playCoin();
+        world.addFloatingText(ent.x, ent.y - 32, `+ ${def?.name || ent.name}`, '#fde047');
+        bus.emit('toast', `Recogiste ${def?.name || ent.name}. Úsalo en tu inventario para aprenderlo.`);
+      } else {
+        if (ent.soundKind === 'glass') audio.playPotion();
+        else audio.playCoin();
+        world.addFloatingText(
+          ent.x,
+          ent.y - 28,
+          `+${added} ${def?.name || ent.name}`,
+          ent.rarityInfo?.color || '#59d46a'
+        );
+      }
+
       if (added < ent.qty) {
         ent.qty -= added;
         ent.name = ent.qty > 1 ? `${def?.name || ent.id} ×${ent.qty}` : (def?.name || ent.id);
@@ -290,17 +447,19 @@ export class WorldLootSystem {
         bus.emit('state_changed');
         return false;
       }
+
       saveGame();
       bus.emit('state_changed');
       return true;
     }
 
     if (ent.kind === 'gear') {
-      const placed = addGearToBag(ent.gearSlot, ent.id);
+      const res = addGearToBag(ent.gearSlot, ent.id);
+      const placed = Boolean(res && res.ok !== false);
       if (!placed) {
         audio.playError();
-        world.addFloatingText(world.player.x, world.player.y - 46, '¡Sin espacio en cuadrícula 12×5!', '#ff7b72');
-        bus.emit('toast', `No cabe ${ent.name} en la cuadrícula 12×5. Queda en el suelo.`);
+        world.addFloatingText(world.player.x, world.player.y - 46, '¡Inventario lleno!', '#ff7b72');
+        bus.emit('toast', `No cabe ${ent.name} en el inventario. Queda en el suelo.`);
         return false;
       }
       audio.playDropMetal();

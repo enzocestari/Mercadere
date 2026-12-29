@@ -1,136 +1,123 @@
 // ============================================================================
 // Mercadere — Sistema Inteligente de Auto-Ajuste 3D (Equipment Auto-Fitter)
 // ============================================================================
-// Calibrado matemáticamente sobre los ejes reales de los huesos Mixamo de
-// hero_base.glb (altura 1.80 m, pies en Y = 0). Normaliza cualquier .glb o
-// malla procedural para evitar armas torcidas, escudos de canto o clipping.
+// Calibrado a los ejes reales del esqueleto Mixamo (hero_base.glb).
+// Define proporciones físicas del héroe (compacto y robusto), anclajes de mano
+// derecha (maza/herramientas), escudo y armaduras, además de realce PBR.
 // ============================================================================
 
 import * as THREE from 'three';
 
-/**
- * Perfiles canónicos de anclaje en el esqueleto Mixamo (hero_base.glb):
- * - rightHand (Idle_9): +X = adelante, +Y = hacia dedos (abajo), +Z = palma (adentro).
- *   rot = [-1.57, 0.72, -1.42] orienta el arma en postura de combate natural
- *   (+40° hacia adelante y arriba, filo hacia el frente-abajo y despeje lateral).
- * - shield en LeftForeArm (Idle_9): -Z = costado externo del brazo, -Y = arriba.
- *   pos = [-0.025, 0.14, -0.085] y rot = [0.04, -2.15, Math.PI] apoyan el escudo
- *   derecho por fuera del antebrazo con la cara frontal hacia afuera y adelante.
- */
+export const HERO_BODY_PROPORTIONS = {
+  targetHeight: 56.0,
+  widthScale: 1.15,
+  heightScale: 0.89,
+  depthScale: 1.14
+};
+
 export const AUTO_FIT_SOCKETS = {
   rightHand: {
     bone: 'mixamorig:RightHand',
-    pos: [0.0, 2.55, 0.72],
-    rot: [-1.57, 0.72, -1.42],
-    scale: 0.90,
+    pos: [0.0, 2.38, 0.62],
+    rot: [-1.52, 0.60, -1.44],
+    scale: 0.96,
     targetLength: {
-      sword: 30,
-      mace: 26,
-      axe: 26,
-      spear: 42,
-      pickaxe: 26,
-      hoe: 28,
-      hammer: 24,
-      rod: 36,
-      default: 28
+      mace: 29.0,
+      axe: 27.0,
+      pickaxe: 27.0,
+      hoe: 28.5,
+      rod: 36.0,
+      sword: 30.0,
+      hammer: 25.0,
+      default: 28.5
     },
     gripFraction: {
-      sword: 0.19,
-      mace: 0.22,
+      mace: 0.25,
       axe: 0.24,
-      spear: 0.42,
       pickaxe: 0.24,
       hoe: 0.24,
-      hammer: 0.24,
       rod: 0.18,
-      default: 0.20
+      sword: 0.19,
+      hammer: 0.24,
+      default: 0.22
     }
   },
   armor: {
     helmet: [
-      { bone: 'Head', pos: [0, 0.125, 0.012], rot: [0, 0, 0], scale: [1, 1, 1] }
+      { bone: 'Head', pos: [0, 0.134, 0.020], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     chest: [
-      {
-        bone: 'Spine1',
-        fallbackBones: ['Spine2', 'Spine', 'Spine01', 'Spine02', 'Chest', 'UpperChest', 'Torso', 'Hips'],
-        pos: [0, 0.032, 0.048],
-        rot: [0.11, 0, 0],
-        scale: [1, 1, 1]
-      }
+      { bone: 'Spine1', pos: [0, 0.090, 0.048], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     gauntlets: [
-      { bone: 'RightForeArm', pos: [0, 0.165, 0.0], rot: [0, 0, 0], scale: [1, 1, 1] },
-      { bone: 'LeftForeArm', pos: [0, 0.165, 0.0], rot: [0, 0, 0], scale: [-1, 1, 1] }
+      { bone: 'RightForeArm', pos: [0, 0.162, 0.0], rot: [0, 0, 0], scale: [1, 1, 1] },
+      { bone: 'LeftForeArm', pos: [0, 0.162, 0.0], rot: [0, 0, 0], scale: [-1, 1, 1] }
     ],
     legs: [
-      { bone: 'RightUpLeg', pos: [0, 0.235, 0.012], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
-      { bone: 'LeftUpLeg', pos: [0, 0.235, 0.012], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
+      { bone: 'RightUpLeg', pos: [0, 0.230, 0.018], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
+      { bone: 'LeftUpLeg', pos: [0, 0.230, 0.018], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
     boots: [
-      { bone: 'RightLeg', pos: [0, 0.478, 0.055], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
-      { bone: 'LeftLeg', pos: [0, 0.478, 0.055], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
+      { bone: 'RightLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
+      { bone: 'LeftLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
     shield: [
-      { bone: 'LeftForeArm', pos: [-0.025, 0.14, -0.085], rot: [0.04, -2.15, Math.PI], scale: [1, 1, 1] }
+      { bone: 'LeftForeArm', pos: [-0.030, 0.145, -0.090], rot: [0.06, -2.02, Math.PI + 0.04], scale: [1, 1, 1] }
     ]
   }
 };
 
+/**
+ * Límites físicos (en metros del rig base) con holgura exterior reforzada en pecho
+ * para envolver por completo la túnica sin clipping.
+ */
 const ARMOR_FIT_SPECS = {
   helmet: {
-    h: 0.255,
-    minX: 0.21,
-    maxX: 0.265,
-    minZ: 0.225,
-    maxZ: 0.285,
+    h: 0.308,
+    minX: 0.268,
+    maxX: 0.330,
+    minZ: 0.285,
+    maxZ: 0.350,
     anchorY: 'center'
   },
   chest: {
-    h: 0.69,
-    minX: 0.75,
-    maxX: 0.80,
-    minZ: 0.48,
-    maxZ: 0.54,
-    anchorY: 'center',
-    procedural: {
-      h: 0.56,
-      minX: 0.57,
-      maxX: 0.62,
-      minZ: 0.43,
-      maxZ: 0.49
-    }
+    h: 0.720,
+    minX: 0.670,
+    maxX: 0.790,
+    minZ: 0.555,
+    maxZ: 0.670,
+    anchorY: 'center'
   },
   gauntlets: {
-    h: 0.25,
-    minX: 0.14,
-    maxX: 0.185,
-    minZ: 0.14,
-    maxZ: 0.185,
+    h: 0.288,
+    minX: 0.180,
+    maxX: 0.232,
+    minZ: 0.180,
+    maxZ: 0.232,
     anchorY: 'center',
     alignMajorY: true
   },
   legs: {
-    h: 0.35,
-    minX: 0.19,
-    maxX: 0.25,
-    minZ: 0.20,
-    maxZ: 0.26,
+    h: 0.415,
+    minX: 0.255,
+    maxX: 0.320,
+    minZ: 0.268,
+    maxZ: 0.332,
     anchorY: 'center',
     alignMajorY: true
   },
   boots: {
-    h: 0.39,
-    minX: 0.155,
-    maxX: 0.205,
-    minZ: 0.27,
-    maxZ: 0.34,
+    h: 0.425,
+    minX: 0.190,
+    maxX: 0.246,
+    minZ: 0.312,
+    maxZ: 0.386,
     anchorY: 'bottom',
     alignMajorY: true,
     alignFootForwardZ: true
   },
   shield: {
-    maxSpan: 0.64
+    maxSpan: 0.68
   }
 };
 
@@ -139,10 +126,13 @@ const TOP_HEAVY_WEAPONS = new Set(['mace', 'axe', 'hammer', 'pickaxe', 'hoe']);
 function measureBounds(object3D) {
   object3D.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(object3D);
-  const size = new THREE.Vector3();
+  const size = new THREE.Vector3(1, 1, 1);
   const center = new THREE.Vector3();
-  box.getSize(size);
-  box.getCenter(center);
+
+  if (!box.isEmpty()) {
+    box.getSize(size);
+    box.getCenter(center);
+  }
 
   const axes = [
     { axis: 'x', len: size.x },
@@ -200,7 +190,47 @@ function clampScaleForAxis(dim, baseScale, minLen, maxLen) {
   return baseScale;
 }
 
-export function autoFitWeaponMesh(rawMesh, weaponKind = 'sword', isGLB = false) {
+export function enhanceEquipmentMaterials(object3D, options = {}) {
+  const {
+    doubleSide = false,
+    metalBoost = 0.08,
+    roughnessClampMin = 0.24,
+    roughnessClampMax = 0.86,
+    emissiveHex = 0,
+    emissiveIntensity = 0
+  } = options;
+
+  object3D.traverse((ch) => {
+    if (!ch.isMesh) return;
+    ch.frustumCulled = false;
+    ch.castShadow = true;
+    ch.receiveShadow = true;
+
+    if (!ch.material) return;
+    const upgradeMat = (m) => {
+      const mc = m.clone();
+      if (doubleSide) mc.side = THREE.DoubleSide;
+      if (typeof mc.metalness === 'number') {
+        mc.metalness = THREE.MathUtils.clamp(mc.metalness + metalBoost, 0.05, 0.95);
+      }
+      if (typeof mc.roughness === 'number') {
+        mc.roughness = THREE.MathUtils.clamp(mc.roughness, roughnessClampMin, roughnessClampMax);
+      }
+      if (mc.emissive && emissiveHex && emissiveIntensity > 0) {
+        mc.emissive.setHex(emissiveHex);
+        mc.emissiveIntensity = emissiveIntensity;
+      }
+      mc.needsUpdate = true;
+      return mc;
+    };
+
+    ch.material = Array.isArray(ch.material)
+      ? ch.material.map(upgradeMat)
+      : upgradeMat(ch.material);
+  });
+}
+
+export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = `AutoFitWeapon_${weaponKind}`;
 
@@ -221,7 +251,10 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'sword', isGLB = false) 
   }
 
   let aligned = measureBounds(orientGroup);
-  if (TOP_HEAVY_WEAPONS.has(weaponKind) && !isTopEndHeavierY(orientGroup, aligned.box, aligned.size, aligned.center)) {
+  if (
+    TOP_HEAVY_WEAPONS.has(weaponKind) &&
+    !isTopEndHeavierY(orientGroup, aligned.box, aligned.size, aligned.center)
+  ) {
     orientGroup.rotation.z += Math.PI;
     aligned = measureBounds(orientGroup);
   }
@@ -296,12 +329,11 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = `AutoFitArmor_${slot}`;
 
-  const baseSpec = ARMOR_FIT_SPECS[slot];
-  if (!baseSpec) {
+  const spec = ARMOR_FIT_SPECS[slot];
+  if (!spec) {
     pivot.add(rawMesh);
     return pivot;
   }
-  const spec = !isGLB && baseSpec.procedural ? { ...baseSpec, ...baseSpec.procedural } : baseSpec;
 
   const orientGroup = new THREE.Group();
   orientGroup.add(rawMesh);

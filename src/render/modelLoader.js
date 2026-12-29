@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import {
+  HERO_BODY_PROPORTIONS,
   AUTO_FIT_SOCKETS,
   autoFitWeaponMesh,
   autoFitArmorPieceMesh,
+  enhanceEquipmentMaterials,
   registerArmorSetModels
 } from './equipmentAutoFit.js';
 
@@ -15,15 +17,17 @@ export { registerArmorSetModels };
  * Coloca cada .glb en ./assets/models/ y cambia enabled a true para activarlo.
  */
 export const MODEL_MANIFEST = {
+  // Personaje principal (Rigged + Idle / Walk / Run / Attack)
   hero: {
     url: './assets/models/hero_base.glb',
     enabled: true,
-    targetHeight: 61.6,
+    targetHeight: HERO_BODY_PROPORTIONS.targetHeight,
+    bodyProportions: HERO_BODY_PROPORTIONS,
     yOffset: 0,
     rotY: 0
   },
 
-  // Set 1: Guardia de la Llanura (7 piezas 3D GLB optimizadas)
+  // Set 1: Guardia de la Llanura (único set activo con 7 piezas 3D GLB)
   gl_helmet: {
     url: './assets/models/sets/guardia_llanura/helmet.glb',
     enabled: true,
@@ -60,7 +64,30 @@ export const MODEL_MANIFEST = {
     isAttachment: true
   },
 
-  // Enemigos (Rigged + Animaciones)
+  // Monstruos Finales / Jefes de Isla (.glb de Meshy.ai — activar enabled: true al subirlos)
+  boss_minotaur: {
+    url: './assets/models/bosses/boss_minotaur.glb',
+    enabled: false,
+    targetHeight: 82,
+    yOffset: 0,
+    rotY: 0
+  },
+  boss_cyclops: {
+    url: './assets/models/bosses/boss_cyclops.glb',
+    enabled: false,
+    targetHeight: 92,
+    yOffset: 0,
+    rotY: 0
+  },
+  boss_obsidian_titan: {
+    url: './assets/models/bosses/boss_obsidian_titan.glb',
+    enabled: false,
+    targetHeight: 98,
+    yOffset: 0,
+    rotY: 0
+  },
+
+  // Enemigos comunes opcionales (.glb)
   wild_boar: {
     url: './assets/models/wild_boar.glb',
     enabled: false,
@@ -85,114 +112,7 @@ export const MODEL_MANIFEST = {
   obsidian_golem: {
     url: './assets/models/obsidian_golem.glb',
     enabled: false,
-    targetHeight: 74,
-    yOffset: 0,
-    rotY: 0
-  },
-
-  // Construcciones y estaciones (Modelos estáticos .glb de Meshy.ai)
-  market_stall: {
-    url: './assets/models/market_stall.glb',
-    enabled: false,
-    targetHeight: 46,
-    yOffset: 0,
-    rotY: 0
-  },
-  artisan_forge: {
-    url: './assets/models/artisan_forge.glb',
-    enabled: false,
-    targetHeight: 50,
-    yOffset: 0,
-    rotY: 0
-  },
-  stone_warehouse: {
-    url: './assets/models/stone_warehouse.glb',
-    enabled: false,
-    targetHeight: 54,
-    yOffset: 0,
-    rotY: 0
-  },
-  watchtower: {
-    url: './assets/models/watchtower.glb',
-    enabled: false,
-    targetHeight: 82,
-    yOffset: 0,
-    rotY: 0
-  },
-  healing_shrine: {
-    url: './assets/models/healing_shrine.glb',
-    enabled: false,
-    targetHeight: 52,
-    yOffset: 0,
-    rotY: 0
-  },
-  lumber_camp: {
-    url: './assets/models/lumber_camp.glb',
-    enabled: false,
-    targetHeight: 44,
-    yOffset: 0,
-    rotY: 0
-  },
-  bronze_brazier: {
-    url: './assets/models/bronze_brazier.glb',
-    enabled: false,
-    targetHeight: 38,
-    yOffset: 0,
-    rotY: 0
-  },
-  workbench: {
-    url: './assets/models/workbench.glb',
-    enabled: false,
-    targetHeight: 34,
-    yOffset: 0,
-    rotY: 0
-  },
-  furnace: {
-    url: './assets/models/stone_furnace.glb',
-    enabled: false,
-    targetHeight: 46,
-    yOffset: 0,
-    rotY: 0
-  },
-  storage_chest: {
-    url: './assets/models/storage_chest.glb',
-    enabled: false,
-    targetHeight: 26,
-    yOffset: 0,
-    rotY: 0
-  },
-  refuge_house: {
-    url: './assets/models/refuge_house.glb',
-    enabled: false,
-    targetHeight: 62,
-    yOffset: 0,
-    rotY: 0
-  },
-  alchemy_tower: {
-    url: './assets/models/alchemy_tower.glb',
-    enabled: false,
-    targetHeight: 74,
-    yOffset: 0,
-    rotY: 0
-  },
-  private_shipyard: {
-    url: './assets/models/private_shipyard.glb',
-    enabled: false,
-    targetHeight: 56,
-    yOffset: 0,
-    rotY: 0
-  },
-  treasure_vault: {
-    url: './assets/models/treasure_vault.glb',
-    enabled: false,
-    targetHeight: 58,
-    yOffset: 0,
-    rotY: 0
-  },
-  hephaestus_anvil: {
-    url: './assets/models/hephaestus_anvil.glb',
-    enabled: false,
-    targetHeight: 46,
+    targetHeight: 76,
     yOffset: 0,
     rotY: 0
   }
@@ -200,16 +120,34 @@ export const MODEL_MANIFEST = {
 
 export const HERO_SOCKET_CONFIG = AUTO_FIT_SOCKETS;
 
+/**
+ * Parámetros de locomoción calibrados para un guerrero compacto y ágil:
+ * - Arranque rápido desde quieto, paso firme al caminar y zancada enérgica al correr.
+ */
 export const HERO_ANIM_CONFIG = {
-  IDLE_DEADZONE: 0.08,
-  WALK_TO_RUN: 0.60,
-  RUN_TO_WALK: 0.54,
-  WALK_TIMESCALE_MIN: 0.45,
-  WALK_TIMESCALE_MAX: 1.00,
-  RUN_TIMESCALE_MIN: 0.86,
-  RUN_TIMESCALE_MAX: 1.02,
-  ATTACK_TIMESCALE: 0.90
+  IDLE_DEADZONE: 0.06,
+  WALK_TO_RUN: 0.52,
+  RUN_TO_WALK: 0.44,
+  WALK_TIMESCALE_MIN: 0.62,
+  WALK_TIMESCALE_MAX: 1.12,
+  RUN_TIMESCALE_MIN: 0.96,
+  RUN_TIMESCALE_MAX: 1.18,
+  ATTACK_TIMESCALE: 1.05
 };
+
+const BONE_FALLBACKS = {
+  Spine1: ['Spine1', 'Spine2', 'Spine01', 'Spine', 'Chest'],
+  Head: ['Head', 'HeadTop_End'],
+  RightForeArm: ['RightForeArm', 'RightArm'],
+  LeftForeArm: ['LeftForeArm', 'LeftArm'],
+  RightUpLeg: ['RightUpLeg'],
+  LeftUpLeg: ['LeftUpLeg'],
+  RightLeg: ['RightLeg'],
+  LeftLeg: ['LeftLeg']
+};
+
+const REFINE_COLORS = [0, 0xd97706, 0xf59e0b, 0xfacc15, 0x38bdf8, 0xa855f7];
+const REFINE_INTENSITY = [0, 0.22, 0.42, 0.65, 0.88, 1.1];
 
 function resolveAttachmentKey(pieceOrKey) {
   if (!pieceOrKey) return null;
@@ -253,7 +191,7 @@ export function syncHeroVisualEquipment(
       heldTier = stateObj.tools.hammer;
     } else if (activeHand === 'weapon') {
       if (stateObj.equipment?.weapon && stateObj.equipment.weapon !== 'none' && stats.weapon) {
-        heldKind = stats.weapon.weaponShape || 'sword';
+        heldKind = stats.weapon.weaponShape || 'mace';
         heldTier = Math.max(1, stats.weapon.tier || 1);
         heldColor = stats.weapon.bladeColor || null;
         heldModelKey = resolveAttachmentKey(stats.weapon);
@@ -263,8 +201,9 @@ export function syncHeroVisualEquipment(
       heldTier = stateObj.tools[activeHand];
     }
 
-    const heldRefine = heldKind === 'sword' ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
-    const heldGemHex = heldKind === 'sword' ? (stats.weaponGem?.hex || null) : null;
+    const isWeapon = activeHand === 'weapon';
+    const heldRefine = isWeapon ? (stats.weaponRefinePlus || 0) : Math.max(0, heldTier - 1);
+    const heldGemHex = isWeapon ? (stats.weaponGem?.hex || null) : null;
     heroRig.setHeldItem(heldKind, heldTier, heldColor, createHeldItemMesh3D, heldRefine, heldGemHex, heldModelKey);
   }
 
@@ -297,11 +236,13 @@ class ModelLoaderManager {
   }
 
   preloadEnabled() {
+    const promises = [];
     for (const [key, cfg] of Object.entries(MODEL_MANIFEST)) {
       if (cfg.enabled) {
-        this.load(key);
+        promises.push(this.load(key));
       }
     }
+    return Promise.all(promises);
   }
 
   load(key) {
@@ -333,7 +274,7 @@ class ModelLoaderManager {
         },
         undefined,
         (err) => {
-          console.warn(`[ModelLoader] No se pudo cargar ${cfg.url}, usando 3D procedural.`, err?.message || err);
+          console.warn(`[ModelLoader] No se pudo cargar ${cfg.url}, usando fallback 3D.`, err?.message || err);
           this.loading.delete(key);
           resolve(null);
         }
@@ -354,8 +295,20 @@ class ModelLoaderManager {
 
     const { gltf, scale, minY, cfg } = entry;
     const clone = SkeletonUtils.clone(gltf.scene);
-    clone.scale.setScalar(scale);
-    clone.position.y = -minY + (cfg.yOffset || 0);
+
+    // Aplicar proporciones corporales ("petizo y morrudo") cuando corresponde
+    const bp = cfg.bodyProportions;
+    if (bp) {
+      clone.scale.set(
+        scale * (bp.widthScale || 1),
+        scale * (bp.heightScale || 1),
+        scale * (bp.depthScale || 1)
+      );
+      clone.position.y = -(minY * (bp.heightScale || 1)) + (cfg.yOffset || 0);
+    } else {
+      clone.scale.setScalar(scale);
+      clone.position.y = -minY + (cfg.yOffset || 0);
+    }
     clone.rotation.y = cfg.rotY || 0;
 
     const materials = [];
@@ -392,11 +345,15 @@ class ModelLoaderManager {
         boneByName.set(normalizeBoneKey(child.name), child);
       }
     });
+
     const findBone = (...names) => {
       for (const n of names) {
-        if (boneByName.has(n)) return boneByName.get(n);
-        const norm = normalizeBoneKey(n);
-        if (boneByName.has(norm)) return boneByName.get(norm);
+        const candidates = BONE_FALLBACKS[n] || [n];
+        for (const cand of candidates) {
+          if (boneByName.has(cand)) return boneByName.get(cand);
+          const norm = normalizeBoneKey(cand);
+          if (boneByName.has(norm)) return boneByName.get(norm);
+        }
       }
       return null;
     };
@@ -410,50 +367,46 @@ class ModelLoaderManager {
       wrapper.updateMatrixWorld(true);
       const boneWorldScale = new THREE.Vector3();
       rightHandBone.getWorldScale(boneWorldScale);
-      const avgBoneScale = Math.max(0.0001, (boneWorldScale.x + boneWorldScale.y + boneWorldScale.z) / 3);
-      const invScale = 1 / avgBoneScale;
+      const invX = 1 / Math.max(0.0001, boneWorldScale.x);
+      const invY = 1 / Math.max(0.0001, boneWorldScale.y);
+      const invZ = 1 / Math.max(0.0001, boneWorldScale.z);
 
       handSocket = new THREE.Group();
       handSocket.name = 'RightHandSocket';
-      handSocket.scale.setScalar(invScale * rhSpec.scale);
+      // Compensación por eje para que las armas/herramientas no se deformen por la silueta morruda
+      handSocket.scale.set(invX * rhSpec.scale, invY * rhSpec.scale, invZ * rhSpec.scale);
       handSocket.position.set(
-        rhSpec.pos[0] * invScale,
-        rhSpec.pos[1] * invScale,
-        rhSpec.pos[2] * invScale
+        rhSpec.pos[0] * invX,
+        rhSpec.pos[1] * invY,
+        rhSpec.pos[2] * invZ
       );
       handSocket.rotation.set(rhSpec.rot[0], rhSpec.rot[1], rhSpec.rot[2]);
       rightHandBone.add(handSocket);
     }
 
-    const buildAttachmentGLB = (modelKey, refinePlus = 0, gemColorHex = null) => {
+    const buildAttachmentGLB = (modelKey, refinePlus = 0, doubleSide = false) => {
       const attEntry = this.cache.get(modelKey);
       if (!attEntry) return null;
       const attClone = attEntry.gltf.scene.clone(true);
-      const refineColors = [0, 0xd97706, 0xf59e0b, 0xfacc15, 0x38bdf8, 0xa855f7];
-      const refineIntensity = [0, 0.22, 0.42, 0.65, 0.88, 1.1];
       const rIdx = Math.max(0, Math.min(5, refinePlus | 0));
-      attClone.traverse((ch) => {
-        if (ch.isMesh) {
-          ch.frustumCulled = false;
-          ch.castShadow = true;
-          ch.receiveShadow = true;
-          if (ch.material && (rIdx > 0 || gemColorHex)) {
-            const cloneMat = (m) => {
-              const mc = m.clone();
-              if (mc.emissive && rIdx > 0) {
-                mc.emissive.setHex(refineColors[rIdx]);
-                mc.emissiveIntensity = refineIntensity[rIdx];
-              }
-              return mc;
-            };
-            ch.material = Array.isArray(ch.material) ? ch.material.map(cloneMat) : cloneMat(ch.material);
-          }
-        }
+      enhanceEquipmentMaterials(attClone, {
+        doubleSide,
+        metalBoost: 0.1,
+        emissiveHex: rIdx > 0 ? REFINE_COLORS[rIdx] : 0,
+        emissiveIntensity: rIdx > 0 ? REFINE_INTENSITY[rIdx] : 0
       });
       return attClone;
     };
 
-    const setHeldItem = (kind, tier = 1, bladeColorHex = null, meshBuilder = null, refinePlus = 0, gemColorHex = null, modelKey = null) => {
+    const setHeldItem = (
+      kind,
+      tier = 1,
+      bladeColorHex = null,
+      meshBuilder = null,
+      refinePlus = 0,
+      gemColorHex = null,
+      modelKey = null
+    ) => {
       if (!handSocket) return;
       if (modelKey && !this.cache.has(modelKey)) {
         this.load(modelKey);
@@ -462,6 +415,7 @@ class ModelLoaderManager {
       const sig = kind ? `${kind}|${tier}|${bladeColorHex || ''}|${refinePlus}|${gemColorHex || ''}|${readyKey}` : '';
       if (sig === currentHeldSig) return;
       currentHeldSig = sig;
+
       while (handSocket.children.length > 0) {
         handSocket.remove(handSocket.children[0]);
       }
@@ -469,8 +423,9 @@ class ModelLoaderManager {
         handSocket.visible = false;
         return;
       }
+
       if (readyKey) {
-        const glbMesh = buildAttachmentGLB(readyKey, refinePlus, gemColorHex);
+        const glbMesh = buildAttachmentGLB(readyKey, refinePlus, false);
         if (glbMesh) {
           const fitted = autoFitWeaponMesh(glbMesh, kind, true);
           handSocket.add(fitted);
@@ -478,6 +433,7 @@ class ModelLoaderManager {
           return;
         }
       }
+
       if (typeof meshBuilder !== 'function') {
         handSocket.visible = false;
         return;
@@ -490,15 +446,6 @@ class ModelLoaderManager {
       } else {
         handSocket.visible = false;
       }
-    };
-
-    const resolveArmorBone = (sp) => {
-      if (!sp) return null;
-      const names = [];
-      if (Array.isArray(sp.bone)) names.push(...sp.bone);
-      else if (sp.bone) names.push(sp.bone);
-      if (Array.isArray(sp.fallbackBones)) names.push(...sp.fallbackBones);
-      return findBone(...names);
     };
 
     const armorSlotsMounted = new Map();
@@ -523,35 +470,25 @@ class ModelLoaderManager {
             if (n.parent) n.parent.remove(n);
           }
         }
+
         const mountedNodes = [];
         if (readyKey) {
           for (const sp of specs) {
-            const bone = resolveArmorBone(sp);
+            const bone = findBone(sp.bone);
             if (!bone) continue;
-            const rawPiece = buildAttachmentGLB(readyKey, 0, null);
+            const needDoubleSide = sp.scale[0] < 0 || slot === 'chest' || slot === 'helmet';
+            const rawPiece = buildAttachmentGLB(readyKey, 0, needDoubleSide);
             if (!rawPiece) continue;
             const piece = autoFitArmorPieceMesh(rawPiece, slot, true);
             piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
             piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
             piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
-            if (sp.scale[0] < 0 || slot === 'chest') {
-              piece.traverse((ch) => {
-                if (ch.isMesh && ch.material) {
-                  const fixSide = (m) => {
-                    const mc = m.clone();
-                    mc.side = THREE.DoubleSide;
-                    return mc;
-                  };
-                  ch.material = Array.isArray(ch.material) ? ch.material.map(fixSide) : fixSide(ch.material);
-                }
-              });
-            }
             bone.add(piece);
             mountedNodes.push(piece);
           }
         } else if (procSig && typeof proceduralBuilder === 'function') {
           for (const sp of specs) {
-            const bone = resolveArmorBone(sp);
+            const bone = findBone(sp.bone);
             if (!bone) continue;
             const rawPiece = proceduralBuilder(slot, pieceDef);
             if (!rawPiece) continue;
@@ -563,6 +500,7 @@ class ModelLoaderManager {
             mountedNodes.push(piece);
           }
         }
+
         armorSlotsMounted.set(slot, { sig, nodes: mountedNodes });
       }
     };
@@ -575,7 +513,9 @@ class ModelLoaderManager {
     if (gltf.animations && gltf.animations.length > 0) {
       mixer = new THREE.AnimationMixer(clone);
       const mapClip = (regex, fallbackIdx = null) => {
-        const clip = gltf.animations.find((c) => regex.test(c.name)) || (fallbackIdx !== null ? gltf.animations[fallbackIdx] : null);
+        const clip =
+          gltf.animations.find((c) => regex.test(c.name)) ||
+          (fallbackIdx !== null ? gltf.animations[fallbackIdx] : null);
         return clip ? mixer.clipAction(clip) : null;
       };
       actions.idle = mapClip(/idle|stand|breath|wait/i, 0);
@@ -620,10 +560,10 @@ class ModelLoaderManager {
         options.fadeDuration !== undefined
           ? options.fadeDuration
           : name === 'attack'
-            ? 0.08
+            ? 0.06
             : isWalkRunSwap
-              ? 0.22
-              : 0.18;
+              ? 0.16
+              : 0.14;
 
       if (activeAction && activeAction !== next) {
         next.enabled = true;

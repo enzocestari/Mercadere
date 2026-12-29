@@ -1,13 +1,79 @@
-import { GameData, state, getPlayerStats } from '../core/state.js';
+// ============================================================================
+// Mercadere — HUD Principal, Minimapa de Exploración y Barra de Objetivo
+// ============================================================================
+// - Sin ciclo día/noche ni contador de días.
+// - Minimapa de isla completa con Niebla de Exploración (muestra qué falta
+//   recorrer + % explorado + Cueva, Jefes, Élites y NPCs).
+// ============================================================================
+
+import {
+  GameData,
+  state,
+  getPlayerStats,
+  getToolBeltState,
+  getIslandConstructions
+} from '../core/state.js';
+import { getZoneAtPosition } from '../data/islands.js';
 import { economy } from '../systems/economy.js';
 import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
 import { iconHTML } from './icons.js';
 
+const FOG_COLS = 28;
+const FOG_ROWS = 20;
+const exploredFogByMap = new Map();
+
 let lastActionIconKey = '';
 let lastSoundState = null;
 let minimapBound = false;
-let minimapOpen = false;
+let minimapOpen = true;
+
+function getFogGrid(mapId) {
+  let grid = exploredFogByMap.get(mapId);
+  if (!grid) {
+    grid = new Uint8Array(FOG_COLS * FOG_ROWS);
+    exploredFogByMap.set(mapId, grid);
+  }
+  return grid;
+}
+
+function revealFogAt(isl, wx, wy) {
+  if (!isl || !isl.size) return { grid: null, pct: 0 };
+  const grid = getFogGrid(isl.id);
+  const w = Math.max(1, isl.size.w);
+  const h = Math.max(1, isl.size.h);
+  const revealRadius = w > 2400 ? 480 : 340;
+
+  const cellW = w / FOG_COLS;
+  const cellH = h / FOG_ROWS;
+  const radCols = Math.ceil(revealRadius / cellW);
+  const radRows = Math.ceil(revealRadius / cellH);
+  const cx = Math.floor((wx / w) * FOG_COLS);
+  const cy = Math.floor((wy / h) * FOG_ROWS);
+
+  for (let r = Math.max(0, cy - radRows); r <= Math.min(FOG_ROWS - 1, cy + radRows); r++) {
+    for (let c = Math.max(0, cx - radCols); c <= Math.min(FOG_COLS - 1, cx + radCols); c++) {
+      const worldCellX = (c + 0.5) * cellW;
+      const worldCellY = (r + 0.5) * cellH;
+      if (Math.hypot(worldCellX - wx, worldCellY - wy) <= revealRadius) {
+        grid[r * FOG_COLS + c] = 1;
+      }
+    }
+  }
+
+  let seen = 0;
+  for (let i = 0; i < grid.length; i++) {
+    if (grid[i]) seen++;
+  }
+  return { grid, pct: Math.round((seen / grid.length) * 100) };
+}
+
+function isCellExplored(grid, isl, wx, wy) {
+  if (!grid || !isl?.size) return true;
+  const c = Math.max(0, Math.min(FOG_COLS - 1, Math.floor((wx / Math.max(1, isl.size.w)) * FOG_COLS)));
+  const r = Math.max(0, Math.min(FOG_ROWS - 1, Math.floor((wy / Math.max(1, isl.size.h)) * FOG_ROWS)));
+  return grid[r * FOG_COLS + c] === 1;
+}
 
 function bindMinimapToggle() {
   if (minimapBound) return;
@@ -15,6 +81,11 @@ function bindMinimapToggle() {
   const wrap = document.getElementById('hud-minimap-wrap');
   if (!btn || !wrap) return;
   minimapBound = true;
+
+  // Mostrar minimapa abierto por defecto para ver el avance de exploración
+  wrap.classList.toggle('collapsed', !minimapOpen);
+  btn.setAttribute('aria-expanded', String(minimapOpen));
+
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     minimapOpen = !minimapOpen;
@@ -24,56 +95,127 @@ function bindMinimapToggle() {
 }
 
 function renderMinimap(world) {
-  if (!minimapOpen || !world || !world.island) return;
+  if (!world || !world.island) return;
+  const isl = world.island;
+  const px = world.player?.x ?? 0;
+  const py = world.player?.y ?? 0;
+
+  // Siempre actualizar la niebla aunque el minimapa esté plegado
+  const { grid, pct } = revealFogAt(isl, px, py);
+
+  if (!minimapOpen) return;
   const canvas = document.getElementById('hud-minimap-canvas');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const w = canvas.width;
-  const h = canvas.height;
-  const cx = w * 0.5;
-  const cy = h * 0.5;
-  const scale = 0.08;
+  const cw = canvas.width;
+  const ch = canvas.height;
+  const pad = 6;
+  const mapW = cw - pad * 2;
+  const mapH = ch - pad * 2;
+  const iw = Math.max(1, isl.size?.w || 1600);
+  const ih = Math.max(1, isl.size?.h || 1180);
 
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = 'rgba(12, 11, 10, 0.92)';
-  ctx.fillRect(0, 0, w, h);
+  const toX = (wx) => pad + (wx / iw) * mapW;
+  const toY = (wy) => pad + (wy / ih) * mapH;
 
-  ctx.strokeStyle = 'rgba(182, 148, 86, 0.28)';
-  ctx.lineWidth = 1;
+  // 1. Fondo (agua profunda o roca de cueva)
+  ctx.clearRect(0, 0, cw, ch);
+  ctx.fillStyle = isl.isCave ? '#121018' : '#0a334d';
+  ctx.fillRect(0, 0, cw, ch);
+
+  // 2. Silueta completa del terreno de la isla/cueva
+  ctx.fillStyle = isl.isCave ? '#38322e' : (isl.palette?.grass || '#5f7e42');
   ctx.beginPath();
-  ctx.arc(cx, cy, w * 0.4, 0, Math.PI * 2);
+  ctx.roundRect(pad + 2, pad + 2, mapW - 4, mapH - 4, isl.isCave ? 6 : 14);
+  ctx.fill();
+
+  ctx.strokeStyle = isl.isCave ? 'rgba(56, 189, 248, 0.45)' : 'rgba(226, 198, 138, 0.55)';
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  const px = world.player?.x ?? 0;
-  const py = world.player?.y ?? 0;
-
-  const drawDots = (list, color, radius = 2) => {
-    if (!Array.isArray(list)) return;
+  // 3. Zonas clave y puntos de interés
+  const drawDot = (wx, wy, color, radius = 2.2) => {
     ctx.fillStyle = color;
-    for (let i = 0; i < list.length; i++) {
-      const it = list[i];
-      if (!it || it.dead || it.depleted) continue;
-      const ix = it.x ?? 0;
-      const iy = it.y ?? 0;
-      const dx = cx + (ix - px) * scale;
-      const dy = cy + (iy - py) * scale;
-      if (dx < 3 || dx > w - 3 || dy < 3 || dy > h - 3) continue;
-      ctx.beginPath();
-      ctx.arc(dx, dy, radius, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.beginPath();
+    ctx.arc(toX(wx), toY(wy), radius, 0, Math.PI * 2);
+    ctx.fill();
   };
 
-  drawDots(world.nodes, 'rgba(116, 178, 118, 0.65)', 1.5);
-  drawDots(world.island.npcs, 'rgba(125, 198, 245, 0.92)', 2.2);
-  drawDots(combat.enemies, 'rgba(225, 76, 68, 0.92)', 2.2);
+  // Construcciones y edificios
+  for (const b of isl.buildings || []) {
+    drawDot(b.x + (b.w || 0) * 0.5, b.y + (b.h || 0) * 0.5, '#f5c85b', 2.4);
+  }
+  if (!isl.isCave) {
+    for (const c of getIslandConstructions(isl.id)) {
+      drawDot(c.x, c.y, '#56c286', 2.0);
+    }
+  }
 
-  ctx.fillStyle = '#f5e6c4';
+  // NPCs
+  for (const npc of isl.npcs || []) {
+    drawDot(npc.x, npc.y, '#7dd3fc', 2.2);
+  }
+
+  // Portal de Cueva (siempre visible como referencia de exploración)
+  if (!isl.isCave && isl.cave?.entrance) {
+    drawDot(isl.cave.entrance.x, isl.cave.entrance.y, '#38bdf8', 3.4);
+  } else if (isl.isCave && isl.exit) {
+    drawDot(isl.exit.x, isl.exit.y, '#fde047', 3.4);
+  }
+
+  // Enemigos ya descubiertos (Jefes en naranja, Élites en dorado, comunes en rojo)
+  for (let i = 0; i < combat.enemies.length; i++) {
+    const en = combat.enemies[i];
+    if (!en || en.dead) continue;
+    if (!en.isBoss && !isCellExplored(grid, isl, en.x, en.y)) continue;
+    if (en.isBoss) {
+      drawDot(en.x, en.y, '#f97316', 3.4);
+    } else if (en.isHeroElite) {
+      drawDot(en.x, en.y, '#facc15', 2.6);
+    } else {
+      drawDot(en.x, en.y, 'rgba(239, 83, 71, 0.9)', 1.7);
+    }
+  }
+
+  // 4. Niebla de guerra sobre las celdas que todavía faltan mirar
+  if (grid) {
+    const cellW = mapW / FOG_COLS;
+    const cellH = mapH / FOG_ROWS;
+    ctx.fillStyle = 'rgba(8, 9, 12, 0.72)';
+    for (let r = 0; r < FOG_ROWS; r++) {
+      for (let c = 0; c < FOG_COLS; c++) {
+        if (grid[r * FOG_COLS + c] === 0) {
+          ctx.fillRect(
+            pad + c * cellW,
+            pad + r * cellH,
+            Math.ceil(cellW),
+            Math.ceil(cellH)
+          );
+        }
+      }
+    }
+  }
+
+  // 5. Jugador (siempre encima de la niebla)
+  const jx = toX(px);
+  const jy = toY(py);
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(cx, cy, 2.8, 0, Math.PI * 2);
+  ctx.arc(jx, jy, 3.1, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = '#f5c85b';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // 6. Indicador de porcentaje explorado
+  ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(10, 9, 8, 0.78)';
+  ctx.fillRect(cw - 34, 3, 31, 13);
+  ctx.fillStyle = '#f5d27a';
+  ctx.fillText(`${pct}%`, cw - 5, 12.5);
 }
 
 function syncEnemyTargetBar() {
@@ -102,20 +244,32 @@ function syncEnemyTargetBar() {
   if (nameEl) nameEl.textContent = target.name || 'Enemigo';
   if (lvEl) lvEl.textContent = `Nv.${target.level || 1}`;
   if (catEl) {
-    const roleTag = target.isBoss ? 'Jefe' : target.isHeroElite ? 'Héroe' : target.role === 'support' ? 'Chamán' : target.role === 'ranged' ? 'Rango' : '';
-    catEl.textContent = roleTag ? `${target.category || 'Bestia'} · ${roleTag}` : (target.category || 'Bestia');
+    const roleTag = target.isBoss
+      ? 'Monstruo Final'
+      : target.isHeroElite
+        ? 'Élite'
+        : target.role === 'support'
+          ? 'Chamán'
+          : target.role === 'ranged'
+            ? 'Rango'
+            : '';
+    catEl.textContent = roleTag
+      ? `${target.category || 'Bestia'} · ${roleTag}`
+      : (target.category || 'Bestia');
   }
   const curHp = Math.max(0, Math.round(target.hp));
   const maxHp = Math.max(1, Math.round(target.maxHp));
   if (hpTextEl) hpTextEl.textContent = `${curHp}/${maxHp}`;
-  if (hpFillEl) hpFillEl.style.width = `${Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100)))}%`;
+  if (hpFillEl) {
+    hpFillEl.style.width = `${Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100)))}%`;
+  }
 }
 
 export function refreshHUD(world) {
   bindMinimapToggle();
 
   const stats = getPlayerStats();
-  const isl = GameData.islandMap[state.currentIslandId];
+  const activeMap = world?.island || GameData.islandMap[state.currentIslandId];
 
   const hpVal = Math.round(state.hp);
   const enVal = Math.round(state.energy);
@@ -142,11 +296,31 @@ export function refreshHUD(world) {
   if (goldEl) goldEl.textContent = state.gold.toLocaleString('es-AR');
 
   const islEl = document.getElementById('hud-island');
-  if (islEl) islEl.textContent = isl ? isl.name : 'Mapa';
+  if (islEl) {
+    islEl.textContent = activeMap ? activeMap.name : 'Mapa';
+  }
 
-  const phaseShort = state.timeOfDay < 0.48 ? '☀' : state.timeOfDay < 0.74 ? '◐' : '☾';
-  const dayEl = document.getElementById('hud-day');
-  if (dayEl) dayEl.textContent = `Día ${state.day} ${phaseShort}`;
+  const statusEl = document.getElementById('hud-day');
+  if (statusEl) {
+    const activeTool = getToolBeltState().find((t) => t.isActive);
+    let badgeText = '';
+    if (activeTool) {
+      badgeText = `${activeTool.name} Nv.${activeTool.level}`;
+    } else if (world?.isInCave) {
+      badgeText = 'Cueva Minera';
+    } else if (world?.island && world.player) {
+      const zone = getZoneAtPosition(world.island, world.player.x, world.player.y);
+      if (zone) badgeText = zone.name;
+    }
+
+    if (badgeText) {
+      statusEl.textContent = badgeText;
+      statusEl.classList.remove('hidden');
+    } else {
+      statusEl.textContent = '';
+      statusEl.classList.add('hidden');
+    }
+  }
 
   if (lastSoundState !== state.soundEnabled) {
     lastSoundState = state.soundEnabled;
@@ -160,7 +334,7 @@ export function refreshHUD(world) {
     const cycle = economy.getCycle();
     cycleEl.textContent = cycle.name;
     const ep = state.economy?.activeEpisode;
-    eventEl.textContent = ep ? `${ep.title} (${ep.daysLeft}d): ${ep.desc}` : cycle.desc;
+    eventEl.textContent = ep ? `${ep.title}: ${ep.desc}` : cycle.desc;
   }
 
   const potionQty =
@@ -181,13 +355,19 @@ export function refreshHUD(world) {
 
   btn.classList.remove('combat-mode', 'idle-mode');
 
-  let desiredIconKey = stats.weapon.iconKey || 'espada_bronce';
+  const activeTool = getToolBeltState().find((t) => t.isActive);
+  let desiredIconKey = activeTool
+    ? activeTool.iconKey
+    : stats.weapon?.id && stats.weapon.id !== 'none'
+      ? stats.weapon.iconKey
+      : 'gl_mace';
+
   if (building.isBuildMode()) {
     desiredIconKey = 'build_temple';
     labelEl.textContent = 'Colocar';
   } else if (world?.nearestTarget) {
     const t = world.nearestTarget;
-    desiredIconKey = t.iconKey || 'espada_bronce';
+    desiredIconKey = t.iconKey || desiredIconKey;
     labelEl.textContent = t.label || 'Usar';
     if (t.kind === 'enemy') btn.classList.add('combat-mode');
   } else {
