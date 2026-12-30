@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="./css/hud.css" />
   <link rel="stylesheet" href="./css/modals.css" />
   <link rel="stylesheet" href="./css/fabricar.css" />
+  <link rel="stylesheet" href="./css/masteries.css" />
   <script type="importmap">
     {
       "imports": {
@@ -187,10 +188,41 @@
           <span class="hud-sq-ico" data-icon="build_temple" data-size="20"></span>
           <span class="hud-sq-label">Edificios</span>
         </button>
+        <button id="btn-hud-masteries" class="hud-sq-btn" type="button" title="Maestrías y Habilidades (K)">
+          <span class="hud-sq-ico" data-icon="hero_shield" data-size="20"></span>
+          <span class="hud-sq-label">Maestrías</span>
+          <span id="hud-skill-dot" class="tq-attr-dot hidden"></span>
+        </button>
       </nav>
     </div>
 
     <div class="action-cluster">
+      <div id="hud-skills-bar" class="hud-skills-bar" aria-label="Habilidades activas">
+        <button id="btn-skill-0" class="hud-skill-btn hidden" data-slot="0" type="button">
+          <span class="hud-skill-ico"></span>
+          <span class="hud-skill-cost"></span>
+          <span class="hud-skill-cd-mask"></span>
+          <span class="hud-skill-cd-text"></span>
+        </button>
+        <button id="btn-skill-1" class="hud-skill-btn hidden" data-slot="1" type="button">
+          <span class="hud-skill-ico"></span>
+          <span class="hud-skill-cost"></span>
+          <span class="hud-skill-cd-mask"></span>
+          <span class="hud-skill-cd-text"></span>
+        </button>
+        <button id="btn-skill-2" class="hud-skill-btn hidden" data-slot="2" type="button">
+          <span class="hud-skill-ico"></span>
+          <span class="hud-skill-cost"></span>
+          <span class="hud-skill-cd-mask"></span>
+          <span class="hud-skill-cd-text"></span>
+        </button>
+        <button id="btn-skill-3" class="hud-skill-btn hidden" data-slot="3" type="button">
+          <span class="hud-skill-ico"></span>
+          <span class="hud-skill-cost"></span>
+          <span class="hud-skill-cd-mask"></span>
+          <span class="hud-skill-cd-text"></span>
+        </button>
+      </div>
       <div class="action-secondary-row">
         <button id="btn-auto-gather" class="auto-gather-btn hidden" type="button" title="Auto-minar / Auto-talar">
           <span data-icon="auto_mine" data-size="20"></span>

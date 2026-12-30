@@ -1,0 +1,1040 @@
+/* css/masteries.css
+ * Estilos del Modal de Maestrías (.mast-) y Barra Táctil de Habilidades en HUD (.hud-skill-)
+ */
+
+.mast-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: rgba(8, 6, 4, 0.78);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.mast-overlay.mast-overlay--open {
+  display: flex;
+}
+
+.mast-overlay *,
+.mast-overlay *::before,
+.mast-overlay *::after {
+  box-sizing: border-box;
+}
+
+.mast-modal {
+  --mast-accent: #d7a85c;
+  width: min(880px, 97vw);
+  height: min(540px, 94dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(165deg, #1e1812 0%, #14110e 60%, #100d0a 100%);
+  border: 1.5px solid rgba(215, 168, 92, 0.65);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(245, 200, 91, 0.25);
+  color: #f3e8d2;
+}
+
+/* ===========================
+ * HEADER
+ * =========================== */
+.mast-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #271f16 0%, #1b150f 100%);
+  border-bottom: 1px solid rgba(215, 168, 92, 0.35);
+}
+
+.mast-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mast-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: #f5c85b;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+.mast-level-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(215, 168, 92, 0.14);
+  border: 1px solid rgba(215, 168, 92, 0.35);
+  color: #dfc496;
+}
+
+.mast-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mast-points-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #b7a892;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(215, 168, 92, 0.28);
+}
+
+.mast-points-badge.mast-points-badge--has {
+  color: #1c1306;
+  background: linear-gradient(180deg, #fce08b 0%, #e1a83d 100%);
+  border-color: #fff0b8;
+  box-shadow: 0 0 12px rgba(245, 200, 91, 0.45);
+}
+
+.mast-close-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgba(215, 168, 92, 0.45);
+  background: linear-gradient(180deg, #32271d 0%, #1f1812 100%);
+  color: #f3e8d2;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.mast-close-btn:active {
+  transform: scale(0.92);
+}
+
+.mast-close-btn:hover {
+  border-color: #f5c85b;
+  background: linear-gradient(180deg, #433325 0%, #2b2017 100%);
+}
+
+/* ===========================
+ * TABS DE MAESTRÍAS
+ * =========================== */
+.mast-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 12px;
+  background: #16120e;
+  border-bottom: 1px solid rgba(215, 168, 92, 0.22);
+}
+
+.mast-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(215, 168, 92, 0.22);
+  background: linear-gradient(180deg, #211b15 0%, #17130f 100%);
+  color: #cbbba2;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+  min-width: 0;
+}
+
+.mast-tab:active {
+  transform: scale(0.97);
+}
+
+.mast-tab.mast-tab--active {
+  color: #fff6e5;
+  border-color: var(--mast-tab-color, #f5c85b);
+  background: linear-gradient(
+    180deg,
+    rgba(245, 200, 91, 0.16) 0%,
+    rgba(28, 23, 18, 0.96) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 10px rgba(0, 0, 0, 0.45);
+}
+
+.mast-tab.mast-tab--active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--mast-tab-color, #f5c85b);
+}
+
+.mast-tab.mast-tab--chosen {
+  border-color: #f5c85b;
+  box-shadow: inset 0 0 0 1px rgba(245, 200, 91, 0.35);
+}
+
+.mast-tab.locked {
+  opacity: 0.52;
+  filter: grayscale(0.65);
+}
+
+.mast-tab.locked.mast-tab--active {
+  opacity: 0.85;
+}
+
+.mast-tab-icon {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(215, 168, 92, 0.2);
+  font-size: 15px;
+}
+
+.mast-tab-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mast-tab-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.15;
+}
+
+.mast-tab-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mast-tab-count {
+  font-size: 10px;
+  font-weight: 700;
+  color: #d7a85c;
+  opacity: 0.9;
+}
+
+.mast-tab-chosen-tag {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(245, 200, 91, 0.2);
+  border: 1px solid rgba(245, 200, 91, 0.65);
+  color: #fce08b;
+}
+
+/* ===========================
+ * CUERPO 2 COLUMNAS (HORIZONTAL)
+ * =========================== */
+.mast-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.02fr 1fr;
+  gap: 10px;
+  padding: 8px 12px 10px;
+  overflow: hidden;
+}
+
+/* ===========================
+ * COLUMNA IZQUIERDA: ÁRBOL
+ * =========================== */
+.mast-tree-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(12, 10, 8, 0.55);
+  border: 1px solid rgba(215, 168, 92, 0.22);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(215, 168, 92, 0.4) transparent;
+}
+
+.mast-branch-desc {
+  flex-shrink: 0;
+  margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(215, 168, 92, 0.16);
+  font-size: 11px;
+  line-height: 1.3;
+  color: #cbbba2;
+}
+
+.mast-tree-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.mast-connector {
+  width: 3px;
+  height: 14px;
+  min-height: 8px;
+  margin: 0 auto;
+  border-radius: 2px;
+  background: rgba(215, 168, 92, 0.18);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mast-connector.mast-connector--lit {
+  background: var(--mast-accent);
+  box-shadow: 0 0 8px var(--mast-accent);
+}
+
+.mast-node {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(215, 168, 92, 0.24);
+  background: linear-gradient(180deg, #211b15 0%, #17130f 100%);
+  color: #f3e8d2;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.mast-node:active {
+  transform: scale(0.985);
+}
+
+.mast-node.mast-node--locked {
+  opacity: 0.68;
+  background: linear-gradient(180deg, #181410 0%, #120f0c 100%);
+}
+
+.mast-node.mast-node--learned {
+  border-color: color-mix(in srgb, var(--mast-accent) 65%, #d7a85c);
+  background: linear-gradient(180deg, #272018 0%, #1a1510 100%);
+}
+
+.mast-node.mast-node--maxed {
+  border-color: #f5c85b;
+  box-shadow: inset 0 0 0 1px rgba(245, 200, 91, 0.25);
+}
+
+.mast-node.mast-node--selected {
+  opacity: 1;
+  border-color: var(--mast-accent);
+  box-shadow:
+    0 0 0 1.5px rgba(245, 200, 91, 0.35),
+    0 0 14px color-mix(in srgb, var(--mast-accent) 45%, transparent);
+}
+
+.mast-node-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 19px;
+  background: radial-gradient(circle at 35% 30%, #2d241b, #14100c);
+  border: 1px solid rgba(215, 168, 92, 0.35);
+}
+
+.mast-node--learned .mast-node-icon {
+  border-color: var(--mast-accent);
+}
+
+.mast-node-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mast-node-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8eed9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mast-node-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mast-type-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.mast-type-tag.mast-type-tag--active {
+  background: rgba(217, 138, 43, 0.22);
+  border: 1px solid rgba(245, 200, 91, 0.48);
+  color: #fcd36a;
+}
+
+.mast-type-tag.mast-type-tag--passive {
+  background: rgba(74, 152, 201, 0.2);
+  border: 1px solid rgba(114, 186, 232, 0.45);
+  color: #9dd4f7;
+}
+
+.mast-node-req {
+  font-size: 10px;
+  font-weight: 700;
+  color: #b77463;
+}
+
+.mast-node-req.mast-node-req--met {
+  color: #a99b84;
+}
+
+.mast-node-right {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.mast-node-rank {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(215, 168, 92, 0.3);
+  color: #e6d5b8;
+}
+
+.mast-node--maxed .mast-node-rank {
+  color: #f5c85b;
+  border-color: rgba(245, 200, 91, 0.65);
+}
+
+.mast-node-hud-tag {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(46, 158, 107, 0.24);
+  border: 1px solid rgba(76, 212, 148, 0.5);
+  color: #8bf0bf;
+}
+
+/* ===========================
+ * COLUMNA DERECHA: INSPECTOR
+ * =========================== */
+.mast-inspector-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #1d1712 0%, #14100d 100%);
+  border: 1px solid rgba(215, 168, 92, 0.3);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(215, 168, 92, 0.4) transparent;
+}
+
+.mast-insp-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mast-insp-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mast-insp-icon {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: 26px;
+  background: radial-gradient(circle at 35% 30%, #33281d, #16110d);
+  border: 1.5px solid var(--mast-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mast-accent) 30%, transparent);
+}
+
+.mast-insp-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mast-insp-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: #fce8bd;
+  line-height: 1.15;
+}
+
+.mast-insp-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mast-insp-rank-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: rgba(215, 168, 92, 0.16);
+  border: 1px solid rgba(215, 168, 92, 0.4);
+  color: #f5c85b;
+}
+
+.mast-insp-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: #dfd2bc;
+}
+
+.mast-insp-costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mast-cost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(215, 168, 92, 0.24);
+  color: #e2cfa9;
+}
+
+/* ===========================
+ * EFECTOS ACTUALES Y PRÓXIMO RANGO
+ * =========================== */
+.mast-insp-effects {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(10, 8, 6, 0.55);
+  border: 1px solid rgba(215, 168, 92, 0.2);
+}
+
+.mast-effects-title {
+  margin: 0 0 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: #c8a265;
+}
+
+.mast-effects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mast-effect-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.mast-effect-label {
+  color: #cfc1a9;
+}
+
+.mast-effect-vals {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mast-effect-cur {
+  color: #f3e8d2;
+}
+
+.mast-effect-arrow {
+  color: #d7a85c;
+  font-size: 10px;
+}
+
+.mast-effect-next {
+  color: #6ce5a3;
+}
+
+/* ===========================
+ * ACCIÓN PRINCIPAL + AVISO + EQUIPAR HUD
+ * =========================== */
+.mast-insp-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mast-exclusive-warn {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(217, 138, 43, 0.14);
+  border: 1px solid rgba(245, 200, 91, 0.4);
+  color: #f6d58e;
+  font-size: 10.5px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.mast-learn-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1.5px solid #f5c85b;
+  background: linear-gradient(180deg, #e7b54a 0%, #b77e1d 100%);
+  color: #1a1205;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 245, 200, 0.55);
+  transition: transform 0.1s ease, filter 0.15s ease;
+}
+
+.mast-learn-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.mast-learn-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.mast-learn-btn:disabled {
+  cursor: not-allowed;
+  border-color: rgba(215, 168, 92, 0.25);
+  background: linear-gradient(180deg, #2a241e 0%, #1d1814 100%);
+  color: #8f8270;
+  box-shadow: none;
+}
+
+.mast-learn-btn.mast-learn-btn--maxed:disabled {
+  border-color: rgba(245, 200, 91, 0.45);
+  color: #f5c85b;
+  background: linear-gradient(180deg, #2c2416 0%, #1e180f 100%);
+}
+
+.mast-lock-reason {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e38c76;
+}
+
+.mast-equip-box {
+  padding-top: 6px;
+  border-top: 1px solid rgba(215, 168, 92, 0.2);
+}
+
+.mast-equip-title {
+  margin: 0 0 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #d7a85c;
+}
+
+.mast-equip-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.mast-slot-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 4px;
+  border-radius: 7px;
+  border: 1px solid rgba(215, 168, 92, 0.3);
+  background: linear-gradient(180deg, #26201a 0%, #181410 100%);
+  color: #d8cab3;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.mast-slot-btn:active {
+  transform: scale(0.95);
+}
+
+.mast-slot-btn.mast-slot-btn--equipped {
+  border-color: #5ee2a0;
+  background: linear-gradient(180deg, rgba(46, 158, 107, 0.35) 0%, rgba(20, 52, 37, 0.8) 100%);
+  color: #d9ffec;
+  box-shadow: 0 0 8px rgba(76, 212, 148, 0.25);
+}
+
+.mast-slot-num {
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.mast-slot-status {
+  font-size: 10px;
+  opacity: 0.88;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ===================================================
+ * BARRA TÁCTIL DE HABILIDADES ACTIVAS EN HUD ARPG
+ * =================================================== */
+.hud-skills-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-bottom: 6px;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hud-skills-bar:not(:has(.hud-skill-btn:not(.hidden))) {
+  display: none;
+}
+
+.hud-skill-btn {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #d7a85c;
+  background: radial-gradient(circle at 35% 28%, #30251b 0%, #18130e 68%, #0e0b08 100%);
+  color: #f8eed9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 1px rgba(245, 200, 91, 0.4),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.65);
+  transition: transform 0.1s ease, border-color 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hud-skill-btn.hidden {
+  display: none !important;
+}
+
+.hud-skill-btn:active:not(.on-cooldown):not(.no-energy) {
+  transform: scale(0.9);
+  border-color: #ffe394;
+  filter: brightness(1.18);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.7),
+    0 0 12px rgba(245, 200, 91, 0.55);
+}
+
+.hud-skill-ico {
+  position: relative;
+  z-index: 1;
+  font-size: 20px;
+  line-height: 1;
+  transform: translateY(-3px);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+  pointer-events: none;
+}
+
+.hud-skill-cost {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  z-index: 2;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  line-height: 1;
+  color: #84d8ff;
+  text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+.hud-skill-cd-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--cd-pct, 100%);
+  z-index: 3;
+  background: rgba(7, 5, 4, 0.76);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.hud-skill-cd-text {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fff3cf;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 8px rgba(245, 200, 91, 0.65);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+/* Estado en enfriamiento */
+.hud-skill-btn.on-cooldown {
+  border-color: rgba(168, 134, 84, 0.55);
+  cursor: default;
+}
+
+.hud-skill-btn.on-cooldown .hud-skill-ico {
+  filter: grayscale(0.55) brightness(0.6);
+}
+
+.hud-skill-btn.on-cooldown .hud-skill-cd-mask,
+.hud-skill-btn.on-cooldown .hud-skill-cd-text {
+  opacity: 1;
+}
+
+/* Estado sin energía suficiente */
+.hud-skill-btn.no-energy {
+  border-color: rgba(201, 74, 56, 0.8);
+  background: radial-gradient(circle at 35% 28%, #2a1816 0%, #170e0d 72%, #0e0808 100%);
+  filter: saturate(0.65) brightness(0.76);
+}
+
+.hud-skill-btn.no-energy .hud-skill-cost {
+  color: #ff8c7a;
+}
+
+/* ===========================
+ * COMPACTO PARA CELULAR HORIZONTAL BAJO (<= 410px alto)
+ * =========================== */
+@media (max-height: 410px) and (orientation: landscape) {
+  .mast-overlay {
+    padding: 4px;
+  }
+
+  .mast-modal {
+    height: 96dvh;
+    border-radius: 10px;
+  }
+
+  .mast-header {
+    padding: 5px 10px;
+  }
+
+  .mast-title {
+    font-size: 14px;
+  }
+
+  .mast-tabs {
+    padding: 4px 10px;
+    gap: 5px;
+  }
+
+  .mast-tab {
+    padding: 4px 6px;
+  }
+
+  .mast-tab-icon {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
+
+  .mast-body {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .mast-tree-col {
+    padding: 6px 8px;
+  }
+
+  .mast-branch-desc {
+    display: none;
+  }
+
+  .mast-connector {
+    height: 8px;
+  }
+
+  .mast-node {
+    padding: 5px 7px;
+    gap: 7px;
+  }
+
+  .mast-node-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 16px;
+  }
+
+  .mast-inspector-col {
+    padding: 7px 9px;
+    gap: 5px;
+  }
+
+  .mast-insp-icon {
+    width: 38px;
+    height: 38px;
+    font-size: 21px;
+  }
+
+  .mast-insp-name {
+    font-size: 13.5px;
+  }
+
+  .mast-insp-desc {
+    font-size: 11px;
+  }
+
+  .mast-exclusive-warn {
+    padding: 4px 6px;
+    font-size: 9.5px;
+  }
+
+  .mast-learn-btn {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .hud-skills-bar {
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+
+  .hud-skill-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hud-skill-ico {
+    font-size: 18px;
+  }
+}
+
+/* ===========================
+ * CELULAR VERTICAL (PORTRAIT)
+ * =========================== */
+@media (max-width: 660px) and (orientation: portrait), (max-width: 540px) {
+  .mast-modal {
+    width: 97vw;
+    height: min(760px, 94dvh);
+  }
+
+  .mast-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 6px 8px;
+  }
+
+  .mast-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    overflow-y: auto;
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .mast-tree-col,
+  .mast-inspector-col {
+    overflow: visible;
+  }
+
+  .mast-connector {
+    height: 10px;
+  }
+}

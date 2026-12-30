@@ -13,6 +13,7 @@ import { audio } from '../core/audio.js';
 import { economy } from '../systems/economy.js';
 import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
+import { castSkillSlot, renderHudSkillsBar } from '../systems/skills.js';
 import { iconHTML } from './icons.js';
 import { refreshHUD as renderHUD } from './hudView.js';
 import { renderMarketModal } from './modalMarket.js';
@@ -28,6 +29,7 @@ import { renderFurnaceModal } from './modalFurnace.js';
 import { renderChestModal } from './modalChest.js';
 import { renderStationModal } from './modalStation.js';
 import { renderBlacksmithModal } from './modalBlacksmith.js';
+import { openMasteriesModal, closeMasteriesModal } from './modalMasteries.js';
 
 const MODAL_HEADER_ICONS = {
   market: 'market_scales',
@@ -63,10 +65,22 @@ export class UIController {
 
     this.bindDOM();
     this.bindBus();
+
+    // Actualiza la cuenta regresiva de enfriamiento y energía en los 4 botones de habilidades
+    renderHudSkillsBar();
+    this._skillHudTimer = setInterval(() => {
+      renderHudSkillsBar();
+    }, 200);
+  }
+
+  isMasteriesOpen() {
+    const el = document.getElementById('masteries-modal-overlay');
+    if (!el || el.classList.contains('hidden')) return false;
+    return window.getComputedStyle(el).display !== 'none';
   }
 
   isBlockingOverlay() {
-    return Boolean(this.currentModal || this.fishingAnim || this.isSailing);
+    return Boolean(this.currentModal || this.fishingAnim || this.isSailing || this.isMasteriesOpen());
   }
 
   bindDOM() {
@@ -115,6 +129,31 @@ export class UIController {
         this.openModal('buildings');
       }
     });
+
+    document.getElementById('btn-hud-masteries')?.addEventListener('click', () => {
+      if (this.isSailing) return;
+      audio.unlock();
+      building.cancelBuildMode();
+      if (this.isMasteriesOpen()) {
+        closeMasteriesModal();
+      } else {
+        this.closeModal();
+        openMasteriesModal(() => {
+          this.refreshHUD();
+          if (this.currentModal) this.renderModal();
+        });
+      }
+    });
+
+    // Botones táctiles de habilidades activas (Ranuras 1 a 4 en el HUD)
+    for (let slot = 0; slot < 4; slot++) {
+      document.getElementById(`btn-skill-${slot}`)?.addEventListener('click', () => {
+        if (this.isBlockingOverlay()) return;
+        audio.unlock();
+        castSkillSlot(slot, this.world, this);
+        this.refreshHUD();
+      });
+    }
 
     document.getElementById('modal-close')?.addEventListener('click', () => this.closeModal());
     document.getElementById('game-modal')?.addEventListener('click', (e) => {
@@ -182,7 +221,8 @@ export class UIController {
     bus.on('day_rollover', () => this.advanceDay());
     bus.on('level_up', ({ level }) => {
       audio.playUpgrade();
-      this.toast(`¡Subiste a Nivel ${level}! +2 puntos de maestría en Héroe y +1% éxito en Horno.`);
+      this.toast(`¡Subiste a Nivel ${level}! +1 punto de habilidad en Maestrías y +2 atributos en Héroe.`);
+      this.refreshHUD();
     });
     bus.on('furnace_cycle_done', ({ uid, ok, outputId, successPct }) => {
       if (this.currentModal === 'furnace' && this.modalContext?.uid === uid) {
@@ -249,6 +289,13 @@ export class UIController {
 
   refreshHUD() {
     renderHUD(this.world);
+    renderHudSkillsBar();
+
+    const skillDot = document.getElementById('hud-skill-dot');
+    if (skillDot) {
+      skillDot.classList.toggle('hidden', (state.skillPoints || 0) <= 0);
+    }
+
     // Actualizar barra de progreso del Horno en vivo si está abierto
     if (this.currentModal === 'furnace' && this.modalContext?.uid) {
       const now = performance.now();
@@ -296,6 +343,7 @@ export class UIController {
 
   openModal(payload) {
     if (payload === 'vault' || payload === 'handcraft') return;
+    closeMasteriesModal();
     if (typeof payload === 'object' && payload !== null) {
       if (payload.type === 'vault' || payload.type === 'handcraft') return;
       this.currentModal = payload.type;

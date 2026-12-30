@@ -21,6 +21,7 @@ import { BUILDINGS_DATA } from '../data/buildings.js';
 import { ENEMIES_DATA } from '../data/enemies.js';
 import { ISLANDS_DATA, getIslandCaveDef } from '../data/islands.js';
 import { QUESTS_DATA } from '../data/quests.js';
+import { MASTERIES_DATA, getSkillById } from '../data/masteries.js';
 import {
   GRID_COLS,
   GRID_ROWS,
@@ -74,7 +75,8 @@ export const GameData = {
   enemies: ENEMIES_DATA,
   islands: ISLANDS_DATA,
   islandMap: Object.fromEntries(ISLANDS_DATA.map((i) => [i.id, i])),
-  quests: QUESTS_DATA
+  quests: QUESTS_DATA,
+  masteries: MASTERIES_DATA
 };
 
 export const WEAPON_GEMS = {
@@ -144,6 +146,10 @@ export function createInitialState() {
     xp: 0,
     level: 1,
     attrPoints: 0,
+    chosenMastery: null,
+    skillPoints: 1,
+    skills: {},
+    equippedSkills: [null, null, null, null],
     attributes: {
       str: 1,
       vit: 1,
@@ -261,6 +267,59 @@ function hydrateState(parsed) {
         }
       : null;
 
+  const parsedSkills = {};
+  if (parsed.skills && typeof parsed.skills === 'object') {
+    for (const [skillId, rawRank] of Object.entries(parsed.skills)) {
+      const skillDef = getSkillById(skillId);
+      const rank = Math.floor(Number(rawRank) || 0);
+      if (skillDef && rank > 0) {
+        parsedSkills[skillId] = Math.min(skillDef.maxRank || 3, rank);
+      }
+    }
+  }
+
+  let parsedChosenMastery = parsed.chosenMastery || null;
+  if (
+    parsedChosenMastery &&
+    !MASTERIES_DATA.some((m) => m.id === parsedChosenMastery)
+  ) {
+    parsedChosenMastery = null;
+  }
+  if (!parsedChosenMastery) {
+    for (const [skillId, rank] of Object.entries(parsedSkills)) {
+      if (rank > 0) {
+        const skillDef = getSkillById(skillId);
+        if (skillDef?.masteryId) {
+          parsedChosenMastery = skillDef.masteryId;
+          break;
+        }
+      }
+    }
+  }
+
+  const parsedEquippedSkills = [null, null, null, null];
+  if (Array.isArray(parsed.equippedSkills)) {
+    const seenEquipped = new Set();
+    for (let i = 0; i < 4; i++) {
+      const skillId = parsed.equippedSkills[i];
+      const skillDef = skillId ? getSkillById(skillId) : null;
+      if (
+        skillDef &&
+        skillDef.type === 'active' &&
+        (parsedSkills[skillId] || 0) > 0 &&
+        !seenEquipped.has(skillId)
+      ) {
+        parsedEquippedSkills[i] = skillId;
+        seenEquipped.add(skillId);
+      }
+    }
+  }
+
+  const parsedSkillPoints =
+    typeof parsed.skillPoints === 'number' && Number.isFinite(parsed.skillPoints)
+      ? Math.max(0, Math.floor(parsed.skillPoints))
+      : Math.max(1, Math.floor(Number(parsed.level) || 1));
+
   const sanitizeUnlocked = (arr) =>
     Array.isArray(arr) ? arr.filter((id) => isValidGlbGearId(id) && id !== 'none') : [];
 
@@ -270,6 +329,10 @@ function hydrateState(parsed) {
     // Siempre luz diurna fija, sin ciclo día/noche
     day: 1,
     timeOfDay: FIXED_DAYLIGHT_TIME,
+    chosenMastery: parsedChosenMastery,
+    skillPoints: parsedSkillPoints,
+    skills: parsedSkills,
+    equippedSkills: parsedEquippedSkills,
     attributes: { ...base.attributes, ...(parsed.attributes || {}) },
     equipment: { ...base.equipment, ...(parsed.equipment || {}) },
     weaponGems: { ...(parsed.weaponGems || {}) },
@@ -498,6 +561,7 @@ export function getPlayerStats() {
 
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
+  const masteryBonuses = getMasteryPassiveBonuses();
 
   // Bonos de set deterministas (parcial 3/6 y completo 6/6)
   const setEval = evaluateArmorSetBonuses(state.equipment);
@@ -561,13 +625,15 @@ export function getPlayerStats() {
     (armor.id !== 'none' ? (armorUpgradeLv - 1) * 18 : 0) +
     (amulet.bonusHp || 0) +
     (weaponGem?.hp || 0) +
-    refugeBonuses.bonusHp;
+    refugeBonuses.bonusHp +
+    (masteryBonuses.maxHpBonus || 0);
 
   const maxEnergy =
     CONFIG.PLAYER.BASE_ENERGY +
     (state.level - 1) * 8 +
     (trade - 1) * 12 +
-    refugeBonuses.bonusEnergy;
+    refugeBonuses.bonusEnergy +
+    (masteryBonuses.maxEnergyBonus || 0);
 
   // Daño y crítico reflejan siempre el arma equipada en el slot ARMA (no cae a 1 al usar herramienta)
   const atk = hasWeaponInSlot
@@ -577,8 +643,15 @@ export function getPlayerStats() {
       (weapon.atk || 0) +
       weaponRefinePlus * 5 +
       (weaponGem?.atk || 0) +
-      (amulet.atk || 0)
-    : Math.max(2, CONFIG.PLAYER.BASE_ATK + (str - 1) * 2 + (amulet.atk || 0));
+      (amulet.atk || 0) +
+      (masteryBonuses.atkBonus || 0)
+    : Math.max(
+        2,
+        CONFIG.PLAYER.BASE_ATK +
+          (str - 1) * 2 +
+          (amulet.atk || 0) +
+          (masteryBonuses.atkBonus || 0)
+      );
 
   const baseDef =
     CONFIG.PLAYER.BASE_DEF +
@@ -586,7 +659,8 @@ export function getPlayerStats() {
     (vit - 1) * 2 +
     setBonusDef +
     (weaponGem?.def || 0) +
-    (amulet.def || 0);
+    (amulet.def || 0) +
+    (masteryBonuses.defBonus || 0);
 
   const def =
     baseDef +
@@ -596,16 +670,23 @@ export function getPlayerStats() {
 
   const critChance = hasWeaponInSlot
     ? Math.min(
-        0.68,
+        0.75,
         (weapon.crit || 0.08) +
           weaponRefinePlus * 0.02 +
           (weaponGem?.crit || 0) +
-          (str - 1) * 0.015
+          (str - 1) * 0.015 +
+          (masteryBonuses.critPct || 0) / 100
       )
-    : Math.min(0.15, 0.03 + (str - 1) * 0.01);
+    : Math.min(
+        0.35,
+        0.03 + (str - 1) * 0.01 + (masteryBonuses.critPct || 0) / 100
+      );
 
   const attackSpeed = Number(
-    ((weapon.attackSpeed || 1.2) * (1 + Math.min(0.35, (trade - 1) * 0.015))).toFixed(2)
+    (
+      (weapon.attackSpeed || 1.2) *
+      (1 + Math.min(0.35, (trade - 1) * 0.015) + (masteryBonuses.atkSpeedPct || 0) / 100)
+    ).toFixed(2)
   );
   const dps = Math.round(atk * attackSpeed * (1 + critChance * 0.65));
 
@@ -614,10 +695,14 @@ export function getPlayerStats() {
     (trade - 1) * 0.04 +
     (amulet.tradePct || 0) / 100 +
     (weaponGem?.tradePct || 0) / 100 +
-    refugeBonuses.sellBonusPct / 100;
+    refugeBonuses.sellBonusPct / 100 +
+    (masteryBonuses.sellPricePct || 0) / 100;
 
-  const speed = CONFIG.PLAYER.BASE_SPEED + Math.min(12, (state.level - 1) * 1.2);
-  const walkSpeed = CONFIG.PLAYER.WALK_SPEED + Math.min(6, (state.level - 1) * 0.6);
+  const moveSpeedMult = 1 + (masteryBonuses.moveSpeedPct || 0) / 100;
+  const speed = (CONFIG.PLAYER.BASE_SPEED + Math.min(12, (state.level - 1) * 1.2)) * moveSpeedMult;
+  const walkSpeed = (CONFIG.PLAYER.WALK_SPEED + Math.min(6, (state.level - 1) * 0.6)) * moveSpeedMult;
+
+  const blockPct = Math.min(75, (shield.blockPct || 0) + (masteryBonuses.blockPct || 0));
 
   let craftBonusPct = 0;
   for (const c of getAllConstructions()) {
@@ -635,7 +720,7 @@ export function getPlayerStats() {
     baseDef,
     armorZones,
     resistances,
-    blockPct: shield.blockPct || 0,
+    blockPct,
     wearResistPct,
     activeSets,
     critChance,
@@ -658,7 +743,8 @@ export function getPlayerStats() {
     weaponGem,
     armorUpgradeLv,
     craftBonusPct,
-    refugeBonuses
+    refugeBonuses,
+    masteryBonuses
   };
 }
 
@@ -978,7 +1064,7 @@ export function recordGathered(itemId, qty) {
 }
 
 // ============================================================================
-// PROGRESIÓN, ATRIBUTOS, CONSUMIBLES Y PERSISTENCIA
+// PROGRESIÓN, ATRIBUTOS, MAESTRÍAS, CONSUMIBLES Y PERSISTENCIA
 // ============================================================================
 
 export function addXP(amount) {
@@ -989,6 +1075,7 @@ export function addXP(amount) {
     state.xp -= needed;
     state.level++;
     state.attrPoints += 2;
+    state.skillPoints = (state.skillPoints || 0) + 1;
     const stats = getPlayerStats();
     state.hp = stats.maxHp;
     state.energy = stats.maxEnergy;
@@ -1045,6 +1132,129 @@ export function getRankTitle() {
     'Campeón del Olimpo'
   ];
   return ranks[Math.min(ranks.length - 1, Math.floor((state.level - 1) / 2))];
+}
+
+export function getSkillRank(skillId) {
+  return state.skills?.[skillId] || 0;
+}
+
+export function canLearnSkill(skillId) {
+  const skill = getSkillById(skillId);
+  if (!skill) {
+    return { ok: false, reason: 'Habilidad inexistente.' };
+  }
+
+  if (state.chosenMastery && skill.masteryId !== state.chosenMastery) {
+    return { ok: false, reason: 'Bloqueada: ya elegiste otra Maestría.' };
+  }
+
+  const rank = getSkillRank(skillId);
+  if (rank >= skill.maxRank) {
+    return { ok: false, reason: 'Rango máximo alcanzado.' };
+  }
+
+  if (state.level < skill.reqLevel) {
+    return { ok: false, reason: `Requiere nivel ${skill.reqLevel}.` };
+  }
+
+  if (skill.reqSkillId && getSkillRank(skill.reqSkillId) < 1) {
+    const reqSkill = getSkillById(skill.reqSkillId);
+    return {
+      ok: false,
+      reason: `Requiere aprender ${reqSkill ? reqSkill.name : skill.reqSkillId}.`
+    };
+  }
+
+  if ((state.skillPoints || 0) < 1) {
+    return { ok: false, reason: 'No tenés puntos de habilidad disponibles.' };
+  }
+
+  return { ok: true, reason: '' };
+}
+
+export function learnSkill(skillId) {
+  const check = canLearnSkill(skillId);
+  const skill = getSkillById(skillId);
+  if (!check.ok || !skill) {
+    return { ok: false, reason: check.reason, rank: getSkillRank(skillId), skill };
+  }
+
+  if (!state.skills || typeof state.skills !== 'object') {
+    state.skills = {};
+  }
+
+  if (!state.chosenMastery) {
+    state.chosenMastery = skill.masteryId;
+  }
+
+  state.skillPoints = Math.max(0, (state.skillPoints || 0) - 1);
+  const newRank = getSkillRank(skillId) + 1;
+  state.skills[skillId] = newRank;
+
+  if (!Array.isArray(state.equippedSkills) || state.equippedSkills.length !== 4) {
+    const prev = Array.isArray(state.equippedSkills) ? state.equippedSkills : [];
+    state.equippedSkills = [prev[0] || null, prev[1] || null, prev[2] || null, prev[3] || null];
+  }
+
+  if (skill.type === 'active' && !state.equippedSkills.includes(skillId)) {
+    const emptySlotIdx = state.equippedSkills.indexOf(null);
+    if (emptySlotIdx !== -1) {
+      state.equippedSkills[emptySlotIdx] = skillId;
+    }
+  }
+
+  if (skill.type === 'passive' && skill.effects) {
+    const stats = getPlayerStats();
+    if (skill.effects.maxHpBonus) {
+      state.hp = Math.min(stats.maxHp, state.hp + skill.effects.maxHpBonus);
+    }
+    if (skill.effects.maxEnergyBonus) {
+      state.energy = Math.min(stats.maxEnergy, state.energy + skill.effects.maxEnergyBonus);
+    }
+  }
+
+  saveGame();
+  return { ok: true, rank: newRank, skill };
+}
+
+export function getMasteryPassiveBonuses() {
+  const totals = {
+    atkBonus: 0,
+    critPct: 0,
+    critDmgPct: 0,
+    atkSpeedPct: 0,
+    defBonus: 0,
+    maxHpBonus: 0,
+    blockPct: 0,
+    hpRegenPerSec: 0,
+    gatherSpeedPct: 0,
+    toolCritPct: 0,
+    doubleDropPct: 0,
+    toolCritDmgPct: 0,
+    goldPct: 0,
+    sellPricePct: 0,
+    maxEnergyBonus: 0,
+    energyRegenPct: 0,
+    moveSpeedPct: 0
+  };
+
+  if (!state.skills || typeof state.skills !== 'object') {
+    return totals;
+  }
+
+  for (const [skillId, rawRank] of Object.entries(state.skills)) {
+    const rank = Math.max(0, Math.floor(Number(rawRank) || 0));
+    if (rank <= 0) continue;
+    const skill = getSkillById(skillId);
+    if (!skill || skill.type !== 'passive' || !skill.effects) continue;
+
+    for (const [key, value] of Object.entries(skill.effects)) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      totals[key] = (totals[key] || 0) + value * rank;
+    }
+  }
+
+  return totals;
 }
 
 export function saveGame() {
