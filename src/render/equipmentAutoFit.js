@@ -8,6 +8,12 @@
 
 import * as THREE from 'three';
 
+/**
+ * Proporciones corporales del héroe ("petizo y morrudo"):
+ * - targetHeight: altura visual en unidades de mundo (más compacto y sólido).
+ * - widthScale / depthScale: ensancha hombros, pecho y piernas para silueta fornida.
+ * - heightScale: comprime suavemente la estatura sin perder legibilidad en celular.
+ */
 export const HERO_BODY_PROPORTIONS = {
   targetHeight: 56.0,
   widthScale: 1.15,
@@ -15,6 +21,14 @@ export const HERO_BODY_PROPORTIONS = {
   depthScale: 1.14
 };
 
+/**
+ * Perfiles canónicos de anclaje en el esqueleto Mixamo (hero_base.glb).
+ * - rightHand: agarre firme dentro de la palma cerrada, proyectado al frente (+35°)
+ *   y con despeje lateral natural para maza y herramientas.
+ * - shield: apoyado sobre el costado externo del antebrazo izquierdo en guardia.
+ * - armor: posiciones locales en metros del rig base; las dimensiones finales se
+ *   resuelven por límites físicos dentro de ARMOR_FIT_SPECS.
+ */
 export const AUTO_FIT_SOCKETS = {
   rightHand: {
     bone: 'mixamorig:RightHand',
@@ -44,74 +58,75 @@ export const AUTO_FIT_SOCKETS = {
   },
   armor: {
     helmet: [
-      { bone: 'Head', pos: [0, 0.134, 0.020], rot: [0, 0, 0], scale: [1, 1, 1] }
+      { bone: 'Head', pos: [0, 0.136, 0.016], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     chest: [
-      { bone: 'Spine1', pos: [0, 0.090, 0.048], rot: [0, 0, 0], scale: [1, 1, 1] }
+      { bone: 'Spine1', pos: [0, 0.105, 0.020], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     gauntlets: [
       { bone: 'RightForeArm', pos: [0, 0.162, 0.0], rot: [0, 0, 0], scale: [1, 1, 1] },
       { bone: 'LeftForeArm', pos: [0, 0.162, 0.0], rot: [0, 0, 0], scale: [-1, 1, 1] }
     ],
     legs: [
-      { bone: 'RightUpLeg', pos: [0, 0.230, 0.018], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
-      { bone: 'LeftUpLeg', pos: [0, 0.230, 0.018], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
+      { bone: 'RightUpLeg', pos: [0, 0.232, 0.014], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
+      { bone: 'LeftUpLeg', pos: [0, 0.232, 0.014], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
     boots: [
       { bone: 'RightLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
       { bone: 'LeftLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
     shield: [
-      { bone: 'LeftForeArm', pos: [-0.030, 0.145, -0.090], rot: [0.06, -2.02, Math.PI + 0.04], scale: [1, 1, 1] }
+      { bone: 'LeftForeArm', pos: [-0.028, 0.145, -0.088], rot: [0.06, -2.02, Math.PI + 0.04], scale: [1, 1, 1] }
     ]
   }
 };
 
 /**
- * Límites físicos (en metros del rig base) con holgura exterior reforzada en pecho
- * para envolver por completo la túnica sin clipping.
+ * Límites físicos (en metros del rig base) calibrados a la anatomía real del héroe.
+ * Pechera en punto intermedio: hombros contenidos (X) y profundidad (Z) suficiente
+ * para envolver pecho y espalda sin que asome la túnica blanca.
  */
 const ARMOR_FIT_SPECS = {
   helmet: {
-    h: 0.308,
-    minX: 0.268,
-    maxX: 0.330,
-    minZ: 0.285,
-    maxZ: 0.350,
+    h: 0.295,
+    minX: 0.255,
+    maxX: 0.315,
+    minZ: 0.270,
+    maxZ: 0.335,
     anchorY: 'center'
   },
   chest: {
-    h: 0.720,
-    minX: 0.670,
-    maxX: 0.790,
-    minZ: 0.555,
-    maxZ: 0.670,
+    h: 0.555,
+    minX: 0.480,
+    maxX: 0.545,
+    minZ: 0.415,
+    maxZ: 0.465,
     anchorY: 'center'
   },
   gauntlets: {
-    h: 0.288,
-    minX: 0.180,
-    maxX: 0.232,
-    minZ: 0.180,
-    maxZ: 0.232,
+    h: 0.282,
+    minX: 0.175,
+    maxX: 0.225,
+    minZ: 0.175,
+    maxZ: 0.225,
     anchorY: 'center',
     alignMajorY: true
   },
   legs: {
-    h: 0.415,
-    minX: 0.255,
-    maxX: 0.320,
-    minZ: 0.268,
-    maxZ: 0.332,
+    h: 0.392,
+    minX: 0.238,
+    maxX: 0.300,
+    minZ: 0.248,
+    maxZ: 0.312,
     anchorY: 'center',
     alignMajorY: true
   },
   boots: {
-    h: 0.425,
-    minX: 0.190,
-    maxX: 0.246,
-    minZ: 0.312,
-    maxZ: 0.386,
+    h: 0.422,
+    minX: 0.186,
+    maxX: 0.242,
+    minZ: 0.308,
+    maxZ: 0.382,
     anchorY: 'bottom',
     alignMajorY: true,
     alignFootForwardZ: true
@@ -190,6 +205,10 @@ function clampScaleForAxis(dim, baseScale, minLen, maxLen) {
   return baseScale;
 }
 
+/**
+ * Realza materiales PBR de equipo GLB (armadura, maza, escudo) para que los
+ * reflejos metálicos y relieves se distingan nítidos en pantallas móviles.
+ */
 export function enhanceEquipmentMaterials(object3D, options = {}) {
   const {
     doubleSide = false,
@@ -230,6 +249,13 @@ export function enhanceEquipmentMaterials(object3D, options = {}) {
   });
 }
 
+/**
+ * Auto-ajusta cualquier arma o herramienta (GLB o procedural):
+ * 1) Eje longitudinal en +Y.
+ * 2) Cabeza pesada arriba (maza/hacha/pico/pala).
+ * 3) Plano de filo/cabeza alineado en Z para el tajo vertical.
+ * 4) Empuñadura clavada en (0, 0, 0) dentro de la palma.
+ */
 export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = `AutoFitWeapon_${weaponKind}`;
@@ -283,6 +309,10 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   return pivot;
 }
 
+/**
+ * Auto-ajusta cualquier escudo (GLB o procedural):
+ * Cara frontal en +Z, altura en +Y, centro en (0, 0, 0) y tamaño físico real.
+ */
 export function autoFitShieldMesh(rawMesh, isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = 'AutoFitShield';
@@ -321,6 +351,10 @@ export function autoFitShieldMesh(rawMesh, isGLB = false) {
   return pivot;
 }
 
+/**
+ * Auto-ajusta cualquier pieza de armadura (casco, pechera, guantes, piernas, botas)
+ * a sus límites físicos reales sobre el héroe, evitando clipping o deformaciones.
+ */
 export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   if (slot === 'shield') {
     return autoFitShieldMesh(rawMesh, isGLB);
@@ -373,6 +407,9 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   return pivot;
 }
 
+/**
+ * Helper declarativo para registrar nuevos sets .glb en MODEL_MANIFEST.
+ */
 export function registerArmorSetModels(manifest, prefix, baseDir, enabled = true) {
   const parts = [
     ['helmet', 'helmet.glb'],

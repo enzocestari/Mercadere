@@ -90,6 +90,10 @@ export const ITEMS_DATA = {
     // Materiales Refinados (Nivel 2 Horno: Metales Refinados | Nivel 3 Herrero: Lingotes)
     // ========================================================================
     { id: 'tablon_noble', name: 'Tablón Labrado', iconKey: 'tablon_noble', category: 'refined', rarity: 'common', basePrice: 28, volatility: 0.14, tier: 1, buyable: false, source: 'Mesa de Crafteo', desc: 'Madera cepillada para barcos, armas y casas.' },
+    { id: 'palo', name: 'Palo de Madera', iconKey: 'roble', category: 'refined', rarity: 'common', basePrice: 6, volatility: 0.10, tier: 1, buyable: false, source: 'Fabricar 3×3', desc: 'Mango tallado para herramientas, espadas y antorchas.' },
+    { id: 'antorcha', name: 'Antorcha', iconKey: 'campfire', category: 'refined', rarity: 'common', basePrice: 12, volatility: 0.10, tier: 1, buyable: false, source: 'Fabricar 3×3', desc: 'Antorcha encendida con carbón y palo.' },
+    { id: 'pico_madera', name: 'Pico de Madera', iconKey: 'tool_pickaxe', category: 'refined', rarity: 'common', basePrice: 22, volatility: 0.10, tier: 1, buyable: false, source: 'Fabricar 3×3', desc: 'Pico básico fabricado con tablones y palos.' },
+    { id: 'espada_madera', name: 'Espada de Madera', iconKey: 'lanza_primitiva', category: 'refined', rarity: 'common', basePrice: 20, volatility: 0.10, tier: 1, buyable: false, source: 'Fabricar 3×3', desc: 'Espada ligera tallada en madera labrada.' },
     { id: 'bloque_marmol', name: 'Bloque de Mármol', iconKey: 'bloque_marmol', category: 'refined', rarity: 'common', basePrice: 32, volatility: 0.14, tier: 1, buyable: false, source: 'Mesa de Crafteo', desc: 'Bloque tallado para templos y esculturas.' },
     { id: 'cuero_curtido', name: 'Cuero Curtido', iconKey: 'cuero_curtido', category: 'refined', rarity: 'uncommon', basePrice: 54, volatility: 0.16, tier: 1, buyable: false, source: 'Mesa de Crafteo', desc: 'Cuero tratado y cosido con remaches para armaduras.' },
 

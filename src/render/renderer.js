@@ -22,6 +22,8 @@ import {
   lerpAngle
 } from './meshes3d.js';
 
+const WOOD_LOOT_ITEMS = new Set(['roble', 'pino', 'caoba', 'ebano', 'tablon_noble']);
+
 const BIOME_LIGHTING = Object.freeze({
   mediterranean: {
     sunHex: 0xfff1d0,
@@ -522,6 +524,14 @@ export class GameRenderer {
       if (mesh.userData?.constructionType === key && !mesh.userData?.isGLB) {
         this.islandGroup.remove(mesh);
         this.constructionMeshes.delete(uid);
+      }
+    }
+    if (key === 'prop_madera') {
+      for (const [uid, mesh] of this.lootMeshes.entries()) {
+        if (WOOD_LOOT_ITEMS.has(mesh.userData?.itemId) && !mesh.userData?.isGLB) {
+          this.dynamicGroup.remove(mesh);
+          this.lootMeshes.delete(uid);
+        }
       }
     }
   }
@@ -1052,7 +1062,18 @@ export class GameRenderer {
       activeLootUids.add(it.uid);
       let mesh = this.lootMeshes.get(it.uid);
       if (!mesh) {
-        mesh = createLootMesh3D(it);
+        if (WOOD_LOOT_ITEMS.has(it.itemId) && modelLoader.hasReadyModel('prop_madera')) {
+          const inst = modelLoader.createInstance('prop_madera');
+          if (inst && inst.root) {
+            mesh = inst.root;
+            mesh.userData.isGLB = true;
+            mesh.userData.modelKey = 'prop_madera';
+          }
+        }
+        if (!mesh) {
+          mesh = createLootMesh3D(it);
+        }
+        mesh.userData.itemId = it.itemId || '';
         if (it.isRecipeScroll || it.kind === 'gear') {
           const beamColor = it.isRecipeScroll ? 0xfde047 : 0x38bdf8;
           const beamH = it.isRecipeScroll ? 78 : 54;
@@ -1422,7 +1443,7 @@ export class GameRenderer {
       drawPlaque(pos.x, pos.y, npc.name);
     }
 
-    // 5. Contador de cargas y barra de extracción sobre árboles y vetas (Punto 4)
+    // 5. Contador de cargas y barra de extracción sobre árboles y vetas
     const activeGather = world.gatherSession?.active ? world.gatherSession : null;
     const nearNodeRef =
       world.nearestNode ||

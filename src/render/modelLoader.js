@@ -13,7 +13,7 @@ import {
 export { registerArmorSetModels };
 
 /**
- * Registro de modelos .glb exportados desde Meshy.ai.
+ * Registro de modelos .glb exportados desde Meshy.ai y Blender.
  * Coloca cada .glb en ./assets/models/ y cambia enabled a true para activarlo.
  */
 export const MODEL_MANIFEST = {
@@ -62,6 +62,21 @@ export const MODEL_MANIFEST = {
     url: './assets/models/sets/guardia_llanura/mace.glb',
     enabled: true,
     isAttachment: true
+  },
+
+  // Herramientas y Props 3D generados en Blender (.glb)
+  tool_pickaxe_t1: {
+    url: './assets/models/props/pico_primitivo.glb',
+    enabled: true,
+    isAttachment: true
+  },
+  prop_madera: {
+    url: './assets/models/props/madera.glb',
+    enabled: true,
+    isProp: true,
+    targetHeight: 11.5,
+    yOffset: 0,
+    rotY: 0
   },
 
   // Monstruos Finales / Jefes de Isla (.glb de Meshy.ai — activar enabled: true al subirlos)
@@ -199,6 +214,9 @@ export function syncHeroVisualEquipment(
     } else if ((stateObj.tools?.[activeHand] || 0) > 0) {
       heldKind = activeHand;
       heldTier = stateObj.tools[activeHand];
+      if (activeHand === 'pickaxe') {
+        heldModelKey = 'tool_pickaxe_t1';
+      }
     }
 
     const isWeapon = activeHand === 'weapon';

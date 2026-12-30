@@ -17,6 +17,7 @@ import { iconHTML } from './icons.js';
 import { refreshHUD as renderHUD } from './hudView.js';
 import { renderMarketModal } from './modalMarket.js';
 import { renderCraftModal, renderAlchemyModal } from './modalCraft.js';
+import { renderUpgradeModal } from './modalUpgrade.js';
 import { renderBuildModal } from './modalBuild.js';
 import { renderBuildingsInventoryModal } from './modalBuildings.js';
 import { renderCharacterModal, hideTQTooltip } from './modalCharacter.js';
@@ -31,6 +32,7 @@ import { renderBlacksmithModal } from './modalBlacksmith.js';
 const MODAL_HEADER_ICONS = {
   market: 'market_scales',
   craft: 'workbench',
+  upgrade: 'rubi',
   blacksmith: 'craft_anvil',
   alchemy: 'pocion_ambrosia',
   build: 'build_temple',
@@ -54,7 +56,7 @@ export class UIController {
     this.marketFilter = 'all';
     this.marketTab = 'shop';
     this.marketShopGroup = 'all';
-    this.craftTab = 'workbench';
+    this.craftTab = 'fabricar';
     this.buildTab = 'station';
     this.fishingAnim = null;
     this.isSailing = false;
@@ -84,7 +86,23 @@ export class UIController {
       audio.unlock();
       building.cancelBuildMode();
       if (this.currentModal === 'craft') this.closeModal();
-      else this.openModal('craft');
+      else this.openModal({ type: 'craft', tab: 'fabricar' });
+    });
+
+    document.getElementById('btn-hud-upgrade')?.addEventListener('click', () => {
+      if (this.isSailing) return;
+      audio.unlock();
+      building.cancelBuildMode();
+      if (this.currentModal === 'upgrade') this.closeModal();
+      else this.openModal('upgrade');
+    });
+
+    document.getElementById('btn-hud-blacksmith')?.addEventListener('click', () => {
+      if (this.isSailing) return;
+      audio.unlock();
+      building.cancelBuildMode();
+      if (this.currentModal === 'blacksmith') this.closeModal();
+      else this.openModal('blacksmith');
     });
 
     document.getElementById('btn-hud-buildings')?.addEventListener('click', () => {
@@ -334,7 +352,10 @@ export class UIController {
       sheetEl.classList.toggle('tq1-buildings-sheet', this.currentModal === 'buildings');
       sheetEl.classList.toggle('tq1-market-sheet', this.currentModal === 'market');
       sheetEl.classList.toggle('tq1-chest-sheet', this.currentModal === 'chest');
-      sheetEl.classList.toggle('tq1-craft-sheet', this.currentModal === 'craft');
+      sheetEl.classList.toggle(
+        'tq1-craft-sheet',
+        this.currentModal === 'craft' || this.currentModal === 'upgrade'
+      );
     }
 
     const renderKey = `${this.currentModal}:${this.getActiveSubTabKey()}`;
@@ -363,6 +384,7 @@ export class UIController {
 
     if (this.currentModal === 'market') renderMarketModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'craft') renderCraftModal(this, titleEl, tabsEl, bodyEl);
+    else if (this.currentModal === 'upgrade') renderUpgradeModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'blacksmith') renderBlacksmithModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'alchemy') renderAlchemyModal(this, titleEl, tabsEl, bodyEl);
     else if (this.currentModal === 'build') renderBuildModal(this, titleEl, tabsEl, bodyEl);
