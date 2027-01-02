@@ -1,14 +1,22 @@
 // ============================================================================
-// Mercadere — Modal de Baúl (Doble Panel Horizontal + Regla Estricto No-Swap)
-// - Izquierda: Baúl Nv.X (cuadrícula en filas de 6) + botón compacto Recoger.
-// - Derecha Arriba: 7 ranuras de equipamiento sincronizadas.
-// - Derecha Abajo: Inventario | Materiales | Estadísticas (deshabilitada en gris).
+// Mercadere — Modal de Baúl Privado y Baúl Admin (v4.0 — Instancias +0..+9)
+// - Baúl normal: doble panel horizontal, estricto no-swap, instancias y gemas.
+// - Baúl Admin: grilla 6×4 de solo retiro para entregas directas por cuenta.
 // ============================================================================
 
 import {
+  ADMIN_CHEST_SLOTS,
   GameData,
+  WEAPON_GEMS,
   state,
   getPlayerStats,
+  getEquippedGearPlus,
+  getEquippedGearGem,
+  getCurrentAccount,
+  getAdminChestSlots,
+  getAdminChestCount,
+  claimAdminChestSlot,
+  claimAllAdminChest,
   getIslandConstructions,
   getGridUsedCells,
   getGridTotalCells,
@@ -21,22 +29,24 @@ import {
   GRID_COLS,
   GRID_ROWS,
   GEAR_SLOT_META,
+  clampRefinePlus,
   getRarityInfo,
-  getEntryMeta,
+  getGearDef,
   getEntrySize,
   getMaxStack,
   getGridKeyForItem,
-  canPlaceAt,
-  canMergeStackAt
+  canPlaceAt
 } from '../systems/inventoryGrid.js';
+import { getRefineVisualTier } from '../data/upgrades.js';
 import { refuge } from '../systems/refuge.js';
 import { building } from '../systems/building.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
-import { iconHTML } from './icons.js';
+import { iconHTML, toolIconKey } from './icons.js';
 import { renderTetrisGrid, hideTQTooltip } from './modalCharacter.js';
+import { heroPreview3D } from '../render/heroPreview3d.js';
 
-const EQUIP_ORDER = [
+const EQUIP_ORDER = Object.freeze([
   { key: 'weapon', label: 'Arma', emptyIcon: 'slot_weapon' },
   { key: 'helmet', label: 'Casco', emptyIcon: 'slot_helmet' },
   { key: 'armor', label: 'Pecho', emptyIcon: 'slot_armor' },
@@ -44,40 +54,100 @@ const EQUIP_ORDER = [
   { key: 'legs', label: 'Piernas', emptyIcon: 'slot_legs' },
   { key: 'boots', label: 'Botas', emptyIcon: 'slot_boots' },
   { key: 'shield', label: 'Escudo', emptyIcon: 'slot_shield' }
-];
+]);
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getToolVisualTier(lv) {
+  const n = Number(lv) || 0;
+  if (n >= 6) return 4;
+  if (n >= 5) return 3;
+  if (n >= 3) return 2;
+  if (n >= 2) return 1;
+  return 0;
+}
+
+function cleanupOrphanGhosts() {
+  document.querySelectorAll('.tq1-drag-ghost').forEach((g) => g.remove());
+}
 
 function getChestEntryMeta(slotData) {
   if (!slotData) return null;
+
   if (slotData.kind === 'item') {
     const it = GameData.itemMap?.[slotData.id];
     if (!it) return null;
     return {
       name: it.name,
+      sub: `Ítem · ×${slotData.qty || 1}`,
       iconKey: it.iconKey || 'roble',
       rarity: it.rarity || 'common',
-      short: null
+      short: null,
+      plus: 0,
+      gemObj: null,
+      visualTier: 0,
+      note: slotData.note || ''
     };
   }
+
   if (slotData.kind === 'tool') {
     const tDef = GameData.tools?.[slotData.id];
     if (!tDef) return null;
-    const lv = Math.max(1, Number(slotData.level) || 1);
+    const lv = Math.max(1, Math.min(6, Number(slotData.level) || 1));
     const tierObj = tDef.tiers?.[lv - 1];
     return {
       name: tierObj?.title || tDef.name || slotData.id,
-      iconKey: tDef.iconKey || 'tool_pickaxe',
+      sub: `Herramienta · Nv.${lv}`,
+      iconKey: toolIconKey(slotData.id, lv),
       rarity: lv >= 5 ? 'epic' : lv >= 3 ? 'rare' : lv >= 2 ? 'uncommon' : 'common',
-      short: `N${lv}`
+      short: `N${lv}`,
+      plus: 0,
+      gemObj: null,
+      visualTier: getToolVisualTier(lv),
+      note: slotData.note || ''
     };
   }
-  const meta = refuge.getGearSlotMeta(slotData.kind);
-  const obj = meta?.dict?.[slotData.id];
-  if (!obj) return null;
+
+  if (slotData.kind === 'wings' || slotData.kind === 'pet') {
+    const plus = clampRefinePlus(slotData.refinePlus);
+    const kindLbl = slotData.kind === 'wings' ? 'Alas' : 'Mascota';
+    return {
+      name: `${slotData.name || slotData.id}${plus > 0 ? ` +${plus}` : ''}`,
+      sub: `${kindLbl} (Cosmético)`,
+      iconKey: slotData.iconKey || 'gold_coin',
+      rarity: slotData.rarity || 'mythic',
+      short: plus > 0 ? `+${plus}` : kindLbl.slice(0, 3).toUpperCase(),
+      plus,
+      gemObj: null,
+      visualTier: getRefineVisualTier(plus),
+      note: slotData.note || ''
+    };
+  }
+
+  const gDef = getGearDef(GameData, slotData.kind, slotData.id);
+  if (!gDef) return null;
+  const plus = clampRefinePlus(slotData.refinePlus);
+  const gemObj =
+    slotData.kind === 'weapon' && slotData.gemId ? WEAPON_GEMS[slotData.gemId] || null : null;
+  const slotLabel = GEAR_SLOT_META[slotData.kind]?.label || slotData.kind;
+
   return {
-    name: obj.name,
-    iconKey: obj.iconKey,
-    rarity: obj.rarity || 'common',
-    short: meta.short
+    name: `${gDef.name}${plus > 0 ? ` +${plus}` : ''}`,
+    sub: `${slotLabel}${gemObj ? ` · ♦ ${gemObj.name}` : ''}`,
+    iconKey: gDef.iconKey || `slot_${slotData.kind}`,
+    rarity: gDef.rarity || 'common',
+    short: plus > 0 ? `+${plus}` : null,
+    plus,
+    gemObj,
+    visualTier: getRefineVisualTier(plus),
+    note: slotData.note || ''
   };
 }
 
@@ -86,22 +156,37 @@ function buildCompactEquipRowHTML(stats) {
     const piece = stats[s.key];
     const filled = Boolean(piece && piece.id !== 'none');
     const rar = filled ? getRarityInfo(piece.rarity) : null;
+    const plus = filled ? getEquippedGearPlus(s.key) : 0;
+    const gemId = filled && s.key === 'weapon' ? getEquippedGearGem('weapon') : null;
+    const gemObj = gemId ? WEAPON_GEMS[gemId] || null : null;
+    const vTier = filled ? getRefineVisualTier(plus) : 0;
+    const refCls = vTier > 0 ? `refine-tier-${vTier}` : '';
     const styleAttr = filled ? `style="border-color:${rar.border};background:${rar.bg}"` : '';
+    const titleStr = filled
+      ? `${s.label}: ${piece.name}${plus > 0 ? ` +${plus}` : ''}${gemObj ? ` (♦ ${gemObj.name})` : ''}`
+      : `${s.label}: Vacío`;
+
     return `
       <div
-        class="chest-eq-slot ${filled ? 'filled' : 'empty'}"
+        class="chest-eq-slot ${filled ? 'filled' : 'empty'} ${refCls}"
         data-chest-eq="${s.key}"
         ${styleAttr}
-        title="${s.label}: ${filled ? piece.name : 'Vacío'}"
+        title="${escapeHtml(titleStr)}"
       >
         <span class="chest-eq-lbl">${s.label}</span>
         <div class="chest-eq-art">${iconHTML(filled ? piece.iconKey : s.emptyIcon, 28, 'tq1-art-img')}</div>
+        ${gemObj ? `<span style="position:absolute;bottom:1px;left:2px;font-size:8px;color:${gemObj.color};text-shadow:0 1px 2px #000;z-index:4;pointer-events:none">♦</span>` : ''}
+        ${plus > 0 ? `<span style="position:absolute;bottom:0;right:2px;font-size:8px;font-weight:800;color:#f8ca54;text-shadow:0 1px 2px #000;z-index:4;pointer-events:none">+${plus}</span>` : ''}
       </div>
     `;
   }).join('');
 }
 
+// ============================================================================
+// 1. BAÚL NORMAL DE EDIFICIO (DEPÓSITO + RETIRO ESTRICTO NO-SWAP)
+// ============================================================================
 export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
+  cleanupOrphanGhosts();
   hideTQTooltip();
   tabsEl.innerHTML = '';
 
@@ -139,14 +224,16 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     } else {
       const meta = getChestEntryMeta(entry);
       const rar = getRarityInfo(meta?.rarity || 'common');
+      const refCls = meta?.visualTier > 0 ? `refine-tier-${meta.visualTier}` : '';
       chestCellsHtml.push(`
         <div
-          class="chest-cell filled"
+          class="chest-cell filled ${refCls}"
           data-chest-idx="${i}"
           style="border-color:${rar.border};background:linear-gradient(180deg, ${rar.bg}, rgba(10,9,8,0.92))"
-          title="${meta?.name || entry.id}"
+          title="${escapeHtml(meta?.name || entry.id)}"
         >
-          ${meta?.short ? `<span class="chest-cell-tag">${meta.short}</span>` : ''}
+          ${meta?.short ? `<span class="chest-cell-tag">${escapeHtml(meta.short)}</span>` : ''}
+          ${meta?.gemObj ? `<span style="position:absolute;top:1px;right:2px;font-size:8px;color:${meta.gemObj.color};text-shadow:0 1px 2px #000;z-index:4;pointer-events:none">♦</span>` : ''}
           <div class="chest-cell-art">${iconHTML(meta?.iconKey || 'roble', 34, 'tq1-art-img')}</div>
           ${entry.kind === 'item' && (entry.qty || 1) > 1 ? `<span class="chest-cell-qty">${entry.qty}</span>` : ''}
         </div>
@@ -195,7 +282,6 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
   let activeGridKey = ui.chestRightTab === 'materials' ? 'materialsGrid' : 'bagGrid';
   let bagCellNodes = [];
 
-  // Recoger baúl en la mano conservando nivel e ítems
   wrap.querySelector('#btn-chest-pickup')?.addEventListener('click', () => {
     const res = building.pickupChestToHand(islandId, c.uid);
     if (res.ok) {
@@ -285,6 +371,20 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     let moved = false;
     let ghostEl = null;
 
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', abort);
+      window.removeEventListener('blur', abort);
+    };
+
+    const abort = () => {
+      cleanup();
+      if (ghostEl) ghostEl.remove();
+      payload.el.classList.remove('is-dragging');
+      clearHighlights();
+    };
+
     const onMove = (ev) => {
       if (ev.pointerId !== pointerId) return;
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 7) return;
@@ -337,15 +437,11 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
 
     const finish = (ev) => {
       if (ev.pointerId !== pointerId) return;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-
+      cleanup();
       if (ghostEl) ghostEl.remove();
       payload.el.classList.remove('is-dragging');
       clearHighlights();
 
-      // Toque rápido sin arrastrar -> transferir entre Baúl e Inventario/Materiales
       if (!moved) {
         if (payload.source === 'chest') {
           const res = refuge.withdrawChestSlotToGrid(c.uid, c, payload.slotIdx);
@@ -362,6 +458,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
           if (res.ok) {
             audio.playCraft();
             saveGame();
+            heroPreview3D?.syncEquipment?.();
             bus.emit('state_changed');
           } else {
             audio.playError();
@@ -373,7 +470,6 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
         return;
       }
 
-      // Soltar en ranura del Baúl (estricto sin swap)
       const overChestIdx = getChestSlotAtPoint(ev.clientX, ev.clientY);
       if (overChestIdx !== null) {
         if (payload.source === 'chest') {
@@ -390,13 +486,13 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
         return;
       }
 
-      // Soltar en ranura de Equipamiento
       const overEq = getEqSlotAtPoint(ev.clientX, ev.clientY);
       if (overEq && payload.source === 'grid' && payload.gridKey === 'bagGrid') {
         const res = equipGridEntry(payload.uid, overEq.dataset.chestEq);
         if (res.ok) {
           audio.playDropMetal();
           saveGame();
+          heroPreview3D?.syncEquipment?.();
           bus.emit('state_changed');
         } else {
           audio.playError();
@@ -406,7 +502,6 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
         return;
       }
 
-      // Soltar en grilla de Inventario / Materiales (estricto sin swap)
       const gc = getBagCoordsAtPoint(ev.clientX, ev.clientY, payload.w, payload.h);
       if (gc) {
         if (payload.source === 'chest') {
@@ -426,6 +521,7 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
             if (res.ok) {
               audio.playCraft();
               saveGame();
+              heroPreview3D?.syncEquipment?.();
               bus.emit('state_changed');
             } else {
               audio.playError();
@@ -441,10 +537,10 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    window.addEventListener('pointercancel', abort);
+    window.addEventListener('blur', abort);
   };
 
-  // Wire eventos de las ranuras del Baúl
   chestSlotEls.forEach((el) => {
     const idx = Number(el.dataset.chestIdx);
     const entry = slots[idx];
@@ -465,7 +561,6 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     });
   });
 
-  // Wire eventos de las 7 ranuras de equipamiento compactas
   eqSlotEls.forEach((el) => {
     const slotKey = el.dataset.chestEq;
     const eqId = state.equipment?.[slotKey];
@@ -519,6 +614,177 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
           iconKey: dragPayload.meta?.iconKey || 'roble',
           el: dragPayload.el
         });
+      }
+    });
+  };
+
+  wrap.querySelectorAll('[data-chest-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      const next = btn.dataset.chestTab;
+      if (ui.chestRightTab === next) return;
+      ui.chestRightTab = next;
+      renderBagGrid();
+    };
+  });
+
+  renderBagGrid();
+}
+
+// ============================================================================
+// 2. BAÚL ADMIN DE LA ISLA PRIVADA (GRILLA 6×4 · SOLO RETIRO POR CUENTA)
+// ============================================================================
+export function renderAdminChestModal(ui, titleEl, tabsEl, bodyEl) {
+  cleanupOrphanGhosts();
+  hideTQTooltip();
+  tabsEl.innerHTML = '';
+
+  if (!ui.chestRightTab || !['inventory', 'materials'].includes(ui.chestRightTab)) {
+    ui.chestRightTab = 'inventory';
+  }
+
+  const acc = getCurrentAccount();
+  const slots = getAdminChestSlots(acc.id);
+  const usedCount = getAdminChestCount(acc.id);
+  const stats = getPlayerStats();
+
+  titleEl.textContent = `Baúl Admin — ${acc.name}`;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'chest-two-col';
+
+  const cellsHtml = [];
+  for (let i = 0; i < ADMIN_CHEST_SLOTS; i++) {
+    const entry = slots[i] || null;
+    if (!entry) {
+      cellsHtml.push(`<div class="chest-cell empty" data-admin-idx="${i}"></div>`);
+    } else {
+      const meta = getChestEntryMeta(entry);
+      const rar = getRarityInfo(meta?.rarity || 'common');
+      const refCls = meta?.visualTier > 0 ? `refine-tier-${meta.visualTier}` : '';
+      const tip = `${meta?.name || entry.id}${meta?.sub ? ` · ${meta.sub}` : ''}${meta?.note ? ` — "${meta.note}"` : ''} (Tocá para retirar)`;
+      cellsHtml.push(`
+        <div
+          class="chest-cell filled ${refCls}"
+          data-admin-idx="${i}"
+          style="border-color:${rar.border};background:linear-gradient(180deg, ${rar.bg}, rgba(10,9,8,0.94));cursor:pointer"
+          title="${escapeHtml(tip)}"
+        >
+          ${meta?.short ? `<span class="chest-cell-tag">${escapeHtml(meta.short)}</span>` : ''}
+          ${meta?.gemObj ? `<span style="position:absolute;top:1px;right:2px;font-size:8px;color:${meta.gemObj.color};text-shadow:0 1px 2px #000;z-index:4;pointer-events:none">♦</span>` : ''}
+          <div class="chest-cell-art">${iconHTML(meta?.iconKey || 'bag_cargo', 34, 'tq1-art-img')}</div>
+          ${entry.kind === 'item' && (entry.qty || 1) > 1 ? `<span class="chest-cell-qty">${entry.qty}</span>` : ''}
+        </div>
+      `);
+    }
+  }
+
+  wrap.innerHTML = `
+    <section class="chest-col-left" aria-label="Baúl Admin (Solo Retiro)">
+      <div class="chest-col-head">
+        <span class="chest-col-title">📦 Baúl Admin <small>${usedCount}/${ADMIN_CHEST_SLOTS}</small></span>
+        <button type="button" class="tq1-mini-btn active" id="btn-admin-claim-all" ${usedCount === 0 ? 'disabled' : ''}>Retirar Todo</button>
+      </div>
+      <div class="chest-grid-6" id="admin-chest-grid">${cellsHtml.join('')}</div>
+      <div style="font-size:9.5px;color:var(--text-muted);padding:2px 3px;line-height:1.25">
+        ${
+          usedCount > 0
+            ? 'Tocá cualquier entrega para pasarla a tu inventario (solo retiro).'
+            : 'No tenés entregas pendientes en este momento.'
+        }
+      </div>
+    </section>
+
+    <section class="chest-col-right" aria-label="Equipo e Inventario">
+      <div class="chest-eq-strip" id="admin-eq-strip">
+        ${buildCompactEquipRowHTML(stats)}
+      </div>
+
+      <div class="chest-bag-box">
+        <div class="tq1-bag-switchbar">
+          <div class="tq1-seg-tabs">
+            <button type="button" class="tq1-seg-btn ${ui.chestRightTab === 'inventory' ? 'active' : ''}" data-chest-tab="inventory">Inventario</button>
+            <button type="button" class="tq1-seg-btn ${ui.chestRightTab === 'materials' ? 'active' : ''}" data-chest-tab="materials">Materiales</button>
+            <button type="button" class="tq1-seg-btn is-disabled" disabled aria-disabled="true">Estadísticas</button>
+          </div>
+          <span class="tq1-cap-txt" id="admin-bag-cap"></span>
+        </div>
+        <div class="chest-grid-host-wrap">
+          <div id="admin-bag-grid-host"></div>
+        </div>
+      </div>
+    </section>
+  `;
+
+  bodyEl.appendChild(wrap);
+
+  const bagGridHost = wrap.querySelector('#admin-bag-grid-host');
+  const bagCapEl = wrap.querySelector('#admin-bag-cap');
+
+  // Retirar una entrega al tocar su casillero
+  wrap.querySelectorAll('[data-admin-idx]').forEach((el) => {
+    const idx = Number(el.dataset.adminIdx);
+    const entry = slots[idx];
+    if (!entry) return;
+    el.onclick = () => {
+      const meta = getChestEntryMeta(entry);
+      const res = claimAdminChestSlot(idx, acc.id);
+      if (res.ok) {
+        audio.playUpgrade();
+        ui.toast(`📦 Retirado: ${meta?.name || entry.id}`);
+        bus.emit('state_changed');
+        ui.refreshHUD();
+        ui.renderModal();
+      } else {
+        audio.playError();
+        ui.toast(res.reason || 'Sin espacio en tu inventario.');
+      }
+    };
+  });
+
+  // Retirar todo
+  wrap.querySelector('#btn-admin-claim-all')?.addEventListener('click', () => {
+    const res = claimAllAdminChest(acc.id);
+    if (res.ok) {
+      audio.playUpgrade();
+      const remTxt = res.remainingCount > 0 ? ` (${res.remainingCount} sin espacio)` : '';
+      ui.toast(`📦 Retiraste ${res.claimedCount} envíos${remTxt}`);
+      bus.emit('state_changed');
+      ui.refreshHUD();
+      ui.renderModal();
+    } else {
+      audio.playError();
+      ui.toast('Sin espacio en tu inventario para retirar.');
+    }
+  });
+
+  const renderBagGrid = () => {
+    const activeGridKey = ui.chestRightTab === 'materials' ? 'materialsGrid' : 'bagGrid';
+    const used = getGridUsedCells(activeGridKey);
+    const total = getGridTotalCells();
+    if (bagCapEl) {
+      bagCapEl.textContent = `${ui.chestRightTab === 'materials' ? 'Materiales' : 'Inventario'} ${used}/${total}`;
+    }
+    wrap.querySelectorAll('[data-chest-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.chestTab === ui.chestRightTab);
+    });
+
+    renderTetrisGrid(bagGridHost, ui, {
+      gridKey: activeGridKey,
+      allowDrag: false,
+      onItemRightClick: (entry) => {
+        if (GEAR_SLOT_META[entry.kind]) {
+          const res = equipGridEntry(entry.uid);
+          if (res.ok) {
+            audio.playDropMetal();
+            saveGame();
+            heroPreview3D?.syncEquipment?.();
+            bus.emit('state_changed');
+            ui.refreshHUD();
+            ui.renderModal();
+          } else {
+            audio.playError();
+          }
+        }
       }
     });
   };

@@ -1,16 +1,12 @@
 // ============================================================================
-// Mercadere — Motor de Inventario Espacial 12×5 (Inventario, Materiales, Edificios)
+// Mercadere — Motor de Inventario Espacial 12×5 (v3.5 — Instancias +0..+9)
 // ============================================================================
 // - Matrices fijas de 12 columnas × 5 filas (60 celdas).
 // - El oro NUNCA ocupa celdas.
-// - Equipo equipado vive en state.equipment[slot].
-// - Equipo sin equipar, herramientas, consumibles y semillas viven en state.bagGrid.
-// - Materiales, minerales, maderas, lingotes y recursos viven en state.materialsGrid.
-// - Edificios ya fabricados viven en state.buildingsGrid.
-// - Movimiento estricto SIN intercambio (no-swap): solo permite soltar en celdas
-//   completamente vacías o apilar el mismo ítem apilable si tiene espacio.
-// - Sincroniza automáticamente state.inventory y state.unlocked* para mantener
-//   100% compatibilidad con crafteo, hornos, herrero, baúles, granjas y misiones.
+// - Equipo equipado vive en state.equipment[slot] + state.equippedGearMeta[slot].
+// - Cada pieza en bagGrid conserva su propio refinePlus (0..9) y gemId propio,
+//   evitando que subir una pieza replique el nivel en duplicados del inventario.
+// - Movimiento estricto SIN intercambio (no-swap).
 // ============================================================================
 
 export const GRID_COLS = 12;
@@ -53,6 +49,51 @@ let uidCounter = 1;
 export function nextGridUid() {
   uidCounter += 1;
   return `bg_${Date.now().toString(36)}_${uidCounter}`;
+}
+
+export function clampRefinePlus(val) {
+  return Math.max(0, Math.min(9, Math.floor(Number(val) || 0)));
+}
+
+export function ensureEquippedGearMeta(targetState) {
+  if (!targetState.equippedGearMeta || typeof targetState.equippedGearMeta !== 'object') {
+    targetState.equippedGearMeta = {};
+  }
+  for (const slot of Object.keys(GEAR_SLOT_META)) {
+    const cur = targetState.equippedGearMeta[slot];
+    if (!cur || typeof cur !== 'object') {
+      const eqId = targetState.equipment?.[slot];
+      const legacyLv = eqId && eqId !== 'none' ? Number(targetState.gearLevels?.[slot]?.[eqId]) || 1 : 1;
+      const legacyGem = slot === 'weapon' && eqId && eqId !== 'none' ? targetState.weaponGems?.[eqId] || null : null;
+      targetState.equippedGearMeta[slot] = {
+        refinePlus: clampRefinePlus(legacyLv - 1),
+        gemId: legacyGem
+      };
+    } else {
+      cur.refinePlus = clampRefinePlus(cur.refinePlus);
+      cur.gemId = cur.gemId || null;
+    }
+  }
+  return targetState.equippedGearMeta;
+}
+
+function syncLegacyEquippedLevel(targetState, slot, pieceId, refinePlus, gemId) {
+  if (!pieceId || pieceId === 'none') return;
+  if (!targetState.gearLevels || typeof targetState.gearLevels !== 'object') {
+    targetState.gearLevels = {};
+  }
+  if (!targetState.gearLevels[slot] || typeof targetState.gearLevels[slot] !== 'object') {
+    targetState.gearLevels[slot] = {};
+  }
+  targetState.gearLevels[slot][pieceId] = clampRefinePlus(refinePlus) + 1;
+
+  if (slot === 'weapon') {
+    if (!targetState.weaponGems || typeof targetState.weaponGems !== 'object') {
+      targetState.weaponGems = {};
+    }
+    if (gemId) targetState.weaponGems[pieceId] = gemId;
+    else delete targetState.weaponGems[pieceId];
+  }
 }
 
 export function isMaterialItem(GameData, itemId) {
@@ -155,12 +196,15 @@ export function getEntryMeta(GameData, entry) {
   }
   const gDef = getGearDef(GameData, entry.kind, entry.id);
   if (!gDef) return null;
+  const refinePlus = clampRefinePlus(entry.refinePlus);
   return {
     name: gDef.name,
     iconKey: gDef.iconKey,
     rarity: gDef.rarity || 'common',
     desc: gDef.desc || '',
     def: gDef,
+    refinePlus,
+    gemId: entry.gemId || null,
     sellPrice: gDef.sellPrice || Math.max(10, Math.round((gDef.priceGold || 50) * 0.45))
   };
 }
@@ -239,13 +283,11 @@ function syncToolsInBagGrid(targetState, GameData) {
   const bag = ensureGridArray(targetState, 'bagGrid');
   const tools = targetState.tools || {};
 
-  // Remove tool entries whose level dropped to 0 or invalid
   targetState.bagGrid = bag.filter((e) => {
     if (e.kind !== 'tool') return true;
     return (tools[e.id] || 0) > 0 && Boolean(GameData.tools?.[e.id]);
   });
 
-  // Update existing tool levels or add missing owned tools
   for (const [toolKey, lv] of Object.entries(tools)) {
     if (!lv || lv <= 0 || !GameData.tools?.[toolKey]) continue;
     const existing = targetState.bagGrid.find((e) => e.kind === 'tool' && e.id === toolKey);
@@ -275,10 +317,11 @@ export function syncLegacyStateFromGrid(targetState, GameData) {
   ensureGridArray(targetState, 'bagGrid');
   ensureGridArray(targetState, 'materialsGrid');
   ensureGridArray(targetState, 'buildingsGrid');
+  ensureEquippedGearMeta(targetState);
 
   syncToolsInBagGrid(targetState, GameData);
 
-  // 1. Rebuild state.inventory counts from ALL 3 grids so craft/furnace/blacksmith/building never break
+  // 1. Rebuild state.inventory counts from ALL 3 grids
   const inv = {};
   for (const gridKey of ['bagGrid', 'materialsGrid', 'buildingsGrid']) {
     for (const e of targetState[gridKey]) {
@@ -346,6 +389,10 @@ function normalizeGridEntries(rawList, GameData, expectedGridKey, overflowByGrid
       qty: raw.kind === 'item' ? Math.max(1, raw.qty | 0) : 1
     };
     if (raw.kind === 'tool') entry.level = raw.level || 1;
+    if (GEAR_SLOT_META[raw.kind]) {
+      entry.refinePlus = clampRefinePlus(raw.refinePlus);
+      entry.gemId = raw.gemId || null;
+    }
 
     const check = canPlaceAt(tempGrid, entry.x, entry.y, w, h);
     if (check.fits) {
@@ -369,6 +416,7 @@ export function hydrateGridFromLegacy(targetState, GameData) {
   ensureGridArray(targetState, 'bagGrid');
   ensureGridArray(targetState, 'materialsGrid');
   ensureGridArray(targetState, 'buildingsGrid');
+  ensureEquippedGearMeta(targetState);
 
   const hadAnyGridEntry =
     targetState.bagGrid.length > 0 ||
@@ -385,18 +433,19 @@ export function hydrateGridFromLegacy(targetState, GameData) {
   targetState.materialsGrid = cleanMats;
   targetState.buildingsGrid = cleanBlds;
 
-  // Place any migrated entries into their proper grid
   for (const gridKey of ['bagGrid', 'materialsGrid', 'buildingsGrid']) {
     for (const raw of overflow[gridKey]) {
       if (raw.kind === 'item') {
         addItemToGrid(targetState, GameData, raw.id, raw.qty || 1);
       } else if (GEAR_SLOT_META[raw.kind]) {
-        addGearToGrid(targetState, GameData, raw.kind, raw.id);
+        addGearToGrid(targetState, GameData, raw.kind, raw.id, null, {
+          refinePlus: raw.refinePlus || 0,
+          gemId: raw.gemId || null
+        });
       }
     }
   }
 
-  // If migrating an old save with completely empty grids, populate from legacy inventory & unequipped gear
   if (!hadAnyGridEntry) {
     for (const [itemId, qty] of Object.entries(targetState.inventory || {})) {
       if (!GameData.itemMap?.[itemId] || qty <= 0) continue;
@@ -423,7 +472,6 @@ export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
   let remaining = qty | 0;
   let added = 0;
 
-  // 1. Fill existing stacks first
   for (const e of grid) {
     if (remaining <= 0) break;
     if (e.kind === 'item' && e.id === itemId && e.qty < maxStack) {
@@ -434,7 +482,6 @@ export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
     }
   }
 
-  // 2. Place new 1×1 stacks into free slots
   while (remaining > 0) {
     const spot = findFreeSlot(grid, 1, 1);
     if (!spot) break;
@@ -484,7 +531,7 @@ export function removeItemFromGrid(targetState, GameData, itemId, qty = 1) {
   return true;
 }
 
-export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos = null) {
+export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos = null, opts = {}) {
   const meta = GEAR_SLOT_META[slot];
   if (!meta || !gearId || gearId === 'none') return null;
   if (!getGearDef(GameData, slot, gearId)) return null;
@@ -507,11 +554,11 @@ export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos 
     y: pos.y,
     w,
     h,
-    qty: 1
+    qty: 1,
+    refinePlus: clampRefinePlus(opts?.refinePlus),
+    gemId: opts?.gemId || null
   };
   grid.push(entry);
-  if (slot === 'weapon' && !targetState.gearLevels.weapon[gearId]) targetState.gearLevels.weapon[gearId] = 1;
-  if (slot === 'armor' && !targetState.gearLevels.armor[gearId]) targetState.gearLevels.armor[gearId] = 1;
   syncLegacyStateFromGrid(targetState, GameData);
   return entry;
 }
@@ -530,12 +577,6 @@ export function removeGridEntryByUid(targetState, GameData, uid) {
   return null;
 }
 
-/**
- * Move an entry inside a 12×5 grid (STRICT NO-SWAP).
- * - If destination is completely empty: places directly.
- * - If destination has 1 overlapping identical stackable item with room: merges stack.
- * - Otherwise (any cell occupied by another item): BLOCKS movement and leaves item intact.
- */
 export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, gridKey = 'bagGrid') {
   const grid = ensureGridArray(targetState, gridKey);
   const entry = grid.find((e) => e.uid === uid);
@@ -550,7 +591,6 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, g
     return { ok: true, action: 'move' };
   }
 
-  // Only allow merging identical stackable items; NEVER swap with another item
   if (check.overlappingUids.length === 1) {
     const other = grid.find((e) => e.uid === check.overlappingUids[0]);
     if (other && entry.kind === 'item' && other.kind === 'item' && entry.id === other.id) {
@@ -573,10 +613,12 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, g
 }
 
 /**
- * Equip a gear entry from bagGrid into its paper-doll slot.
+ * Equipa una pieza desde bagGrid preservando su refinePlus y gemId individuales
+ * y devolviendo al bagGrid la pieza previa con SU propio refinePlus y gemId.
  */
 export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
   const bag = ensureGridArray(targetState, 'bagGrid');
+  const eqMeta = ensureEquippedGearMeta(targetState);
   const entry = bag.find((e) => e.uid === uid);
   if (!entry) return { ok: false, reason: 'Objeto no encontrado' };
   const slot = entry.kind;
@@ -588,6 +630,7 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
 
   const prevId = targetState.equipment[slot];
   const hasPrev = Boolean(prevId && prevId !== 'none');
+  const prevMeta = eqMeta[slot] || { refinePlus: 0, gemId: null };
 
   const oldPos = { x: entry.x, y: entry.y };
   const withoutNew = bag.filter((e) => e.uid !== uid);
@@ -611,18 +654,22 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
       y: dest.y,
       w: pw,
       h: ph,
-      qty: 1
+      qty: 1,
+      refinePlus: clampRefinePlus(prevMeta.refinePlus),
+      gemId: prevMeta.gemId || null
     });
   }
 
+  const newPlus = clampRefinePlus(entry.refinePlus);
+  const newGem = entry.gemId || null;
+
   targetState.bagGrid = withoutNew;
   targetState.equipment[slot] = entry.id;
+  eqMeta[slot] = { refinePlus: newPlus, gemId: newGem };
+  syncLegacyEquippedLevel(targetState, slot, entry.id, newPlus, newGem);
+
   if (slot === 'weapon') {
     targetState.equipment.activeHand = 'weapon';
-    if (!targetState.gearLevels.weapon[entry.id]) targetState.gearLevels.weapon[entry.id] = 1;
-  }
-  if (slot === 'armor' && !targetState.gearLevels.armor[entry.id]) {
-    targetState.gearLevels.armor[entry.id] = 1;
   }
 
   syncLegacyStateFromGrid(targetState, GameData);
@@ -630,7 +677,7 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
 }
 
 /**
- * Unequip an item from one of the 7 paper-doll slots into bagGrid (NO-SWAP when dropped on occupied cells).
+ * Desequipa una pieza de las 7 ranuras del Paper-Doll preservando su refinePlus y gemId.
  */
 export function unequipToGrid(targetState, GameData, slot, targetX = null, targetY = null) {
   const meta = GEAR_SLOT_META[slot];
@@ -639,10 +686,12 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
   if (!curId || curId === 'none') return { ok: false, reason: 'Ranura vacía' };
 
   const bag = ensureGridArray(targetState, 'bagGrid');
+  const eqMeta = ensureEquippedGearMeta(targetState);
+  const curMeta = eqMeta[slot] || { refinePlus: 0, gemId: null };
+
   const [w, h] = getEntrySize(GameData, slot, curId);
   let pos = null;
 
-  // If dropped directly onto a specific cell in the grid, strictly require empty cells (no swap)
   if (targetX !== null && targetY !== null) {
     const chk = canPlaceAt(bag, targetX, targetY, w, h);
     if (!chk.fits) {
@@ -663,9 +712,12 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
     y: pos.y,
     w,
     h,
-    qty: 1
+    qty: 1,
+    refinePlus: clampRefinePlus(curMeta.refinePlus),
+    gemId: curMeta.gemId || null
   });
   targetState.equipment[slot] = meta.fallback;
+  eqMeta[slot] = { refinePlus: 0, gemId: null };
   if (slot === 'weapon' && targetState.equipment.activeHand === 'weapon') {
     targetState.equipment.activeHand = 'none';
   }
@@ -674,7 +726,7 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
 }
 
 /**
- * Auto-sort a 12×5 grid: merges stacks, sorts largest-first & by category/rarity, packs cleanly.
+ * Auto-ordenar 12×5: fusiona pilas, ordena por tamaño/tipo/rareza/+nivel y empaqueta limpio.
  */
 export function autoSortGrid(targetState, GameData, gridKey = 'bagGrid') {
   const grid = ensureGridArray(targetState, gridKey);
@@ -713,6 +765,8 @@ export function autoSortGrid(targetState, GameData, gridKey = 'bagGrid') {
     const mb = getEntryMeta(GameData, b);
     const rDiff = (rarityRank[mb?.rarity] || 2) - (rarityRank[ma?.rarity] || 2);
     if (rDiff !== 0) return rDiff;
+    const plusDiff = clampRefinePlus(b.refinePlus) - clampRefinePlus(a.refinePlus);
+    if (plusDiff !== 0) return plusDiff;
     return (ma?.name || a.id).localeCompare(mb?.name || b.id);
   });
 

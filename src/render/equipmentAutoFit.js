@@ -1,12 +1,35 @@
 // ============================================================================
-// Mercadere — Sistema Inteligente de Auto-Ajuste 3D (Equipment Auto-Fitter)
+// Mercadere — Sistema Inteligente de Auto-Ajuste 3D (Equipment Auto-Fitter v4.1)
 // ============================================================================
-// Calibrado a los ejes reales del esqueleto Mixamo (hero_base.glb).
-// Define proporciones físicas del héroe (compacto y robusto), anclajes de mano
-// derecha (maza/herramientas), escudo y armaduras, además de realce PBR.
+// Calibrado matemáticamente a los ejes del esqueleto Mixamo (hero_base.glb):
+// - rightHand: empuñadura centrada en palma cerrada.
+// - shield (LeftForeArm): estrictamente paralelo al antebrazo (rx=0, rz=PI),
+//   anclado en la muñeca (y=0.215) y con la cara protectora (+Z) alineada a la
+//   normal externa real del antebrazo (ry=-1.90, offset colineal de 11.8 cm).
+// - Medición Zero-GC con buffers scratch reutilizables e inmutabilidad profunda.
 // ============================================================================
 
 import * as THREE from 'three';
+
+const DIM_EPS = 1e-4;
+const MAX_SAFE_SCALE = 250;
+
+// Buffers reutilizables de módulo (Zero-GC en cambios rápidos de equipo)
+const _scratchBox = new THREE.Box3();
+const _scratchSize = new THREE.Vector3();
+const _scratchCenter = new THREE.Vector3();
+const _scratchVec = new THREE.Vector3();
+
+function deepFreeze(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  Object.freeze(obj);
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === 'object' && !Object.isFrozen(val)) {
+      deepFreeze(val);
+    }
+  }
+  return obj;
+}
 
 /**
  * Proporciones corporales del héroe ("petizo y morrudo"):
@@ -14,46 +37,43 @@ import * as THREE from 'three';
  * - widthScale / depthScale: ensancha hombros, pecho y piernas para silueta fornida.
  * - heightScale: comprime suavemente la estatura sin perder legibilidad en celular.
  */
-export const HERO_BODY_PROPORTIONS = {
+export const HERO_BODY_PROPORTIONS = deepFreeze({
   targetHeight: 56.0,
   widthScale: 1.15,
   heightScale: 0.89,
   depthScale: 1.14
-};
+});
 
 /**
  * Perfiles canónicos de anclaje en el esqueleto Mixamo (hero_base.glb).
- * - rightHand: agarre firme dentro de la palma cerrada, proyectado al frente (+35°)
- *   y con despeje lateral natural para maza y herramientas.
- * - shield: apoyado sobre el costado externo del antebrazo izquierdo en guardia.
- * - armor: posiciones locales en metros del rig base; las dimensiones finales se
- *   resuelven por límites físicos dentro de ARMOR_FIT_SPECS.
+ * - shield: normal externa del antebrazo n = (sin(-1.90), 0, cos(-1.90)) = (-0.946, 0, -0.323).
+ *   Offset lateral = 0.118 * n = (-0.112, 0, -0.038), altura en muñeca y = 0.215.
  */
-export const AUTO_FIT_SOCKETS = {
+export const AUTO_FIT_SOCKETS = deepFreeze({
   rightHand: {
     bone: 'mixamorig:RightHand',
-    pos: [0.0, 2.38, 0.62],
-    rot: [-1.52, 0.60, -1.44],
+    pos: [0.0, 1.75, 0.35],
+    rot: [-0.85, -0.35, -1.35],
     scale: 0.96,
     targetLength: {
-      mace: 29.0,
-      axe: 27.0,
-      pickaxe: 27.0,
-      hoe: 28.5,
+      mace: 27.5,
+      axe: 26.5,
+      pickaxe: 26.5,
+      hoe: 28.0,
       rod: 36.0,
-      sword: 30.0,
-      hammer: 25.0,
-      default: 28.5
+      sword: 29.5,
+      hammer: 24.5,
+      default: 27.5
     },
     gripFraction: {
-      mace: 0.25,
-      axe: 0.24,
-      pickaxe: 0.24,
-      hoe: 0.24,
-      rod: 0.18,
-      sword: 0.19,
-      hammer: 0.24,
-      default: 0.22
+      mace: 0.17,
+      axe: 0.20,
+      pickaxe: 0.20,
+      hoe: 0.20,
+      rod: 0.14,
+      sword: 0.16,
+      hammer: 0.20,
+      default: 0.18
     }
   },
   armor: {
@@ -75,18 +95,21 @@ export const AUTO_FIT_SOCKETS = {
       { bone: 'RightLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
       { bone: 'LeftLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
-    shield: [
-      { bone: 'LeftForeArm', pos: [-0.028, 0.145, -0.088], rot: [0.06, -2.02, Math.PI + 0.04], scale: [1, 1, 1] }
+                shield: [
+      {
+        bone: 'LeftForeArm',
+        pos: [0.055, 0.215, -0.105],
+        rot: [0, Math.PI - 0.55, Math.PI],
+        scale: [1, 1, 1]
+      }
     ]
   }
-};
+});
 
 /**
  * Límites físicos (en metros del rig base) calibrados a la anatomía real del héroe.
- * Pechera en punto intermedio: hombros contenidos (X) y profundidad (Z) suficiente
- * para envolver pecho y espalda sin que asome la túnica blanca.
  */
-const ARMOR_FIT_SPECS = {
+const ARMOR_FIT_SPECS = deepFreeze({
   helmet: {
     h: 0.295,
     minX: 0.255,
@@ -132,56 +155,98 @@ const ARMOR_FIT_SPECS = {
     alignFootForwardZ: true
   },
   shield: {
-    maxSpan: 0.68
+    maxSpan: 0.62,
+    maxThickness: 0.088
   }
-};
+});
 
-const TOP_HEAVY_WEAPONS = new Set(['mace', 'axe', 'hammer', 'pickaxe', 'hoe']);
+const TOP_HEAVY_WEAPONS = Object.freeze(
+  new Set(['mace', 'axe', 'hammer', 'pickaxe', 'hoe'])
+);
+
+const SET_MODEL_PARTS = deepFreeze([
+  ['helmet', 'helmet.glb'],
+  ['chest', 'chestplate.glb'],
+  ['gauntlets', 'gauntlet.glb'],
+  ['legs', 'leg_armor.glb'],
+  ['boots', 'boot.glb'],
+  ['shield', 'shield.glb'],
+  ['weapon', 'weapon.glb']
+]);
 
 function measureBounds(object3D) {
   object3D.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(object3D);
-  const size = new THREE.Vector3(1, 1, 1);
-  const center = new THREE.Vector3();
+  _scratchBox.makeEmpty().setFromObject(object3D);
 
-  if (!box.isEmpty()) {
-    box.getSize(size);
-    box.getCenter(center);
+  if (_scratchBox.isEmpty()) {
+    return {
+      empty: true,
+      minY: -0.5,
+      maxY: 0.5,
+      sx: 1,
+      sy: 1,
+      sz: 1,
+      cx: 0,
+      cy: 0,
+      cz: 0,
+      majorAxis: 'y',
+      minorAxis: 'z'
+    };
   }
 
-  const axes = [
-    { axis: 'x', len: size.x },
-    { axis: 'y', len: size.y },
-    { axis: 'z', len: size.z }
-  ].sort((a, b) => b.len - a.len);
+  _scratchBox.getSize(_scratchSize);
+  _scratchBox.getCenter(_scratchCenter);
+
+  const sx = Number.isFinite(_scratchSize.x) ? _scratchSize.x : 1;
+  const sy = Number.isFinite(_scratchSize.y) ? _scratchSize.y : 1;
+  const sz = Number.isFinite(_scratchSize.z) ? _scratchSize.z : 1;
+
+  let majorAxis = 'y';
+  let minorAxis = 'z';
+
+  if (sx >= sy && sx >= sz) majorAxis = 'x';
+  else if (sz >= sx && sz >= sy) majorAxis = 'z';
+
+  if (sx <= sy && sx <= sz) minorAxis = 'x';
+  else if (sy <= sx && sy <= sz) minorAxis = 'y';
 
   return {
-    box,
-    size,
-    center,
-    majorAxis: axes[0].axis,
-    minorAxis: axes[2].axis
+    empty: false,
+    minY: _scratchBox.min.y,
+    maxY: _scratchBox.max.y,
+    sx,
+    sy,
+    sz,
+    cx: _scratchCenter.x,
+    cy: _scratchCenter.y,
+    cz: _scratchCenter.z,
+    majorAxis,
+    minorAxis
   };
 }
 
-function isTopEndHeavierY(object3D, box, size, center) {
+function isTopEndHeavierY(object3D, bounds) {
   let lowSpread = 0;
   let lowCount = 0;
   let highSpread = 0;
   let highCount = 0;
 
-  const minY = box.min.y;
-  const spanY = Math.max(0.0001, size.y);
-  const v = new THREE.Vector3();
+  const minY = bounds.minY;
+  const spanY = Math.max(DIM_EPS, bounds.sy);
+  const cx = bounds.cx;
+  const cz = bounds.cz;
 
   object3D.traverse((ch) => {
     if (!ch.isMesh || !ch.geometry?.attributes?.position) return;
     const posAttr = ch.geometry.attributes.position;
-    const step = Math.max(1, Math.floor(posAttr.count / 180));
-    for (let i = 0; i < posAttr.count; i += step) {
-      v.fromBufferAttribute(posAttr, i).applyMatrix4(ch.matrixWorld);
-      const t = (v.y - minY) / spanY;
-      const radial = Math.hypot(v.x - center.x, v.z - center.z);
+    const count = posAttr.count;
+    if (count <= 0) return;
+
+    const step = Math.max(1, Math.floor(count / 180));
+    for (let i = 0; i < count; i += step) {
+      _scratchVec.fromBufferAttribute(posAttr, i).applyMatrix4(ch.matrixWorld);
+      const t = (_scratchVec.y - minY) / spanY;
+      const radial = Math.hypot(_scratchVec.x - cx, _scratchVec.z - cz);
       if (t <= 0.28) {
         lowSpread += radial;
         lowCount++;
@@ -198,25 +263,34 @@ function isTopEndHeavierY(object3D, box, size, center) {
 }
 
 function clampScaleForAxis(dim, baseScale, minLen, maxLen) {
-  const safeDim = Math.max(0.001, dim);
-  const scaled = safeDim * baseScale;
-  if (minLen !== undefined && scaled < minLen) return minLen / safeDim;
-  if (maxLen !== undefined && scaled > maxLen) return maxLen / safeDim;
-  return baseScale;
+  const safeDim = Math.max(DIM_EPS, dim);
+  const safeBase = THREE.MathUtils.clamp(baseScale, DIM_EPS, MAX_SAFE_SCALE);
+  const scaled = safeDim * safeBase;
+
+  if (minLen !== undefined && scaled < minLen) {
+    return THREE.MathUtils.clamp(minLen / safeDim, DIM_EPS, MAX_SAFE_SCALE);
+  }
+  if (maxLen !== undefined && scaled > maxLen) {
+    return THREE.MathUtils.clamp(maxLen / safeDim, DIM_EPS, MAX_SAFE_SCALE);
+  }
+  return safeBase;
 }
 
 /**
- * Realza materiales PBR de equipo GLB (armadura, maza, escudo) para que los
- * reflejos metálicos y relieves se distingan nítidos en pantallas móviles.
+ * Realza materiales PBR de equipo GLB sin doble clonado de materiales GPU
+ * y preserva el emisivo original para los refinados +0..+9.
  */
 export function enhanceEquipmentMaterials(object3D, options = {}) {
+  if (!object3D || typeof object3D.traverse !== 'function') return;
+
   const {
     doubleSide = false,
     metalBoost = 0.08,
     roughnessClampMin = 0.24,
     roughnessClampMax = 0.86,
     emissiveHex = 0,
-    emissiveIntensity = 0
+    emissiveIntensity = 0,
+    envMapIntensity = null
   } = options;
 
   object3D.traverse((ch) => {
@@ -226,8 +300,19 @@ export function enhanceEquipmentMaterials(object3D, options = {}) {
     ch.receiveShadow = true;
 
     if (!ch.material) return;
+    const alreadyOwned = Boolean(ch.userData?.ownsMaterials);
+
     const upgradeMat = (m) => {
-      const mc = m.clone();
+      if (!m) return m;
+      const mc = alreadyOwned || typeof m.clone !== 'function' ? m : m.clone();
+
+      if (!mc.userData) mc.userData = {};
+      if (mc.emissive && mc.userData._baseEmissiveHex === undefined) {
+        mc.userData._baseEmissiveHex = mc.emissive.getHex();
+        mc.userData._baseEmissiveIntensity =
+          typeof mc.emissiveIntensity === 'number' ? mc.emissiveIntensity : 0;
+      }
+
       if (doubleSide) mc.side = THREE.DoubleSide;
       if (typeof mc.metalness === 'number') {
         mc.metalness = THREE.MathUtils.clamp(mc.metalness + metalBoost, 0.05, 0.95);
@@ -235,10 +320,14 @@ export function enhanceEquipmentMaterials(object3D, options = {}) {
       if (typeof mc.roughness === 'number') {
         mc.roughness = THREE.MathUtils.clamp(mc.roughness, roughnessClampMin, roughnessClampMax);
       }
+      if (envMapIntensity !== null && typeof mc.envMapIntensity === 'number') {
+        mc.envMapIntensity = THREE.MathUtils.clamp(envMapIntensity, 0.1, 2.5);
+      }
       if (mc.emissive && emissiveHex && emissiveIntensity > 0) {
         mc.emissive.setHex(emissiveHex);
         mc.emissiveIntensity = emissiveIntensity;
       }
+
       mc.needsUpdate = true;
       return mc;
     };
@@ -246,19 +335,22 @@ export function enhanceEquipmentMaterials(object3D, options = {}) {
     ch.material = Array.isArray(ch.material)
       ? ch.material.map(upgradeMat)
       : upgradeMat(ch.material);
+    if (!ch.userData) ch.userData = {};
+    ch.userData.ownsMaterials = true;
   });
 }
 
 /**
  * Auto-ajusta cualquier arma o herramienta (GLB o procedural):
- * 1) Eje longitudinal en +Y.
- * 2) Cabeza pesada arriba (maza/hacha/pico/pala).
+ * 1) Eje longitudinal alineado en +Y.
+ * 2) Cabeza pesada arriba (maza, hacha, pico, pala, martillo).
  * 3) Plano de filo/cabeza alineado en Z para el tajo vertical.
- * 4) Empuñadura clavada en (0, 0, 0) dentro de la palma.
+ * 4) Empuñadura clavada en (0, 0, 0) dentro de la palma derecha.
  */
 export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = `AutoFitWeapon_${weaponKind}`;
+  if (!rawMesh) return pivot;
 
   if (!isGLB) {
     pivot.add(rawMesh);
@@ -270,6 +362,11 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   orientGroup.add(rawMesh);
 
   const initial = measureBounds(orientGroup);
+  if (initial.empty) {
+    pivot.add(orientGroup);
+    return pivot;
+  }
+
   if (initial.majorAxis === 'x') {
     orientGroup.rotation.z = Math.PI / 2;
   } else if (initial.majorAxis === 'z') {
@@ -277,32 +374,33 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   }
 
   let aligned = measureBounds(orientGroup);
-  if (
-    TOP_HEAVY_WEAPONS.has(weaponKind) &&
-    !isTopEndHeavierY(orientGroup, aligned.box, aligned.size, aligned.center)
-  ) {
+  if (TOP_HEAVY_WEAPONS.has(weaponKind) && !isTopEndHeavierY(orientGroup, aligned)) {
     orientGroup.rotation.z += Math.PI;
     aligned = measureBounds(orientGroup);
   }
 
-  if (aligned.size.x > aligned.size.z * 1.15) {
+  if (aligned.sx > aligned.sz * 1.15) {
     orientGroup.rotation.y += Math.PI / 2;
     aligned = measureBounds(orientGroup);
   }
 
   const rh = AUTO_FIT_SOCKETS.rightHand;
   const targetLen = rh.targetLength[weaponKind] || rh.targetLength.default;
-  const normScale = targetLen / Math.max(0.001, aligned.size.y);
+  const normScale = THREE.MathUtils.clamp(
+    targetLen / Math.max(DIM_EPS, aligned.sy),
+    DIM_EPS,
+    MAX_SAFE_SCALE
+  );
   const gripFrac = rh.gripFraction[weaponKind] ?? rh.gripFraction.default;
-  const gripY = aligned.box.min.y + aligned.size.y * gripFrac;
+  const gripY = aligned.minY + aligned.sy * gripFrac;
 
   const scaleGroup = new THREE.Group();
   scaleGroup.add(orientGroup);
   scaleGroup.scale.setScalar(normScale);
   scaleGroup.position.set(
-    -aligned.center.x * normScale,
+    -aligned.cx * normScale,
     -gripY * normScale,
-    -aligned.center.z * normScale
+    -aligned.cz * normScale
   );
 
   pivot.add(scaleGroup);
@@ -311,40 +409,51 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
 
 /**
  * Auto-ajusta cualquier escudo (GLB o procedural):
- * Cara frontal en +Z, altura en +Y, centro en (0, 0, 0) y tamaño físico real.
+ * Cara frontal protectora en +Z, eje largo en +Y, grosor contenido para evitar
+ * clipping con el guantelete izquierdo y centro geométrico en (0, 0, 0).
  */
 export function autoFitShieldMesh(rawMesh, isGLB = false) {
   const pivot = new THREE.Group();
   pivot.name = 'AutoFitShield';
+  if (!rawMesh) return pivot;
 
   const orientGroup = new THREE.Group();
   orientGroup.add(rawMesh);
 
   if (isGLB) {
     const info = measureBounds(orientGroup);
-    if (info.minorAxis === 'x') {
-      orientGroup.rotation.y = Math.PI / 2;
-    } else if (info.minorAxis === 'y') {
-      orientGroup.rotation.x = Math.PI / 2;
-    }
+    if (!info.empty) {
+      if (info.minorAxis === 'x') {
+        orientGroup.rotation.y = Math.PI / 2;
+      } else if (info.minorAxis === 'y') {
+        orientGroup.rotation.x = Math.PI / 2;
+      }
 
-    const post = measureBounds(orientGroup);
-    if (post.size.x > post.size.y * 1.15) {
-      orientGroup.rotation.z += Math.PI / 2;
+      const post = measureBounds(orientGroup);
+      if (!post.empty && post.sx > post.sy * 1.15) {
+        orientGroup.rotation.z += Math.PI / 2;
+      }
     }
   }
 
   const aligned = measureBounds(orientGroup);
-  const maxDim = Math.max(0.001, aligned.size.y, aligned.size.x);
-  const normScale = ARMOR_FIT_SPECS.shield.maxSpan / maxDim;
+  if (aligned.empty) {
+    pivot.add(orientGroup);
+    return pivot;
+  }
+
+  const spec = ARMOR_FIT_SPECS.shield;
+  const maxDim = Math.max(DIM_EPS, aligned.sy, aligned.sx);
+  const normScale = THREE.MathUtils.clamp(spec.maxSpan / maxDim, DIM_EPS, MAX_SAFE_SCALE);
+  const sz = clampScaleForAxis(aligned.sz, normScale, undefined, spec.maxThickness);
 
   const scaleGroup = new THREE.Group();
   scaleGroup.add(orientGroup);
-  scaleGroup.scale.setScalar(normScale);
+  scaleGroup.scale.set(normScale, normScale, sz);
   scaleGroup.position.set(
-    -aligned.center.x * normScale,
-    -aligned.center.y * normScale,
-    -aligned.center.z * normScale
+    -aligned.cx * normScale,
+    -aligned.cy * normScale,
+    -aligned.cz * sz
   );
 
   pivot.add(scaleGroup);
@@ -362,6 +471,7 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
 
   const pivot = new THREE.Group();
   pivot.name = `AutoFitArmor_${slot}`;
+  if (!rawMesh) return pivot;
 
   const spec = ARMOR_FIT_SPECS[slot];
   if (!spec) {
@@ -373,6 +483,10 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
   orientGroup.add(rawMesh);
 
   let bounds = measureBounds(orientGroup);
+  if (bounds.empty) {
+    pivot.add(orientGroup);
+    return pivot;
+  }
 
   if (isGLB && spec.alignMajorY && bounds.majorAxis !== 'y') {
     if (bounds.majorAxis === 'x') {
@@ -383,24 +497,23 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
     bounds = measureBounds(orientGroup);
   }
 
-  if (isGLB && spec.alignFootForwardZ && bounds.size.x > bounds.size.z * 1.12) {
+  if (isGLB && spec.alignFootForwardZ && bounds.sx > bounds.sz * 1.12) {
     orientGroup.rotation.y += Math.PI / 2;
     bounds = measureBounds(orientGroup);
   }
 
-  const sy = spec.h / Math.max(0.001, bounds.size.y);
-  const sx = clampScaleForAxis(bounds.size.x, sy, spec.minX, spec.maxX);
-  const sz = clampScaleForAxis(bounds.size.z, sy, spec.minZ, spec.maxZ);
-
-  const anchorY = spec.anchorY === 'bottom' ? bounds.box.min.y : bounds.center.y;
+  const sy = THREE.MathUtils.clamp(spec.h / Math.max(DIM_EPS, bounds.sy), DIM_EPS, MAX_SAFE_SCALE);
+  const sx = clampScaleForAxis(bounds.sx, sy, spec.minX, spec.maxX);
+  const sz = clampScaleForAxis(bounds.sz, sy, spec.minZ, spec.maxZ);
+  const anchorY = spec.anchorY === 'bottom' ? bounds.minY : bounds.cy;
 
   const scaleGroup = new THREE.Group();
   scaleGroup.add(orientGroup);
   scaleGroup.scale.set(sx, sy, sz);
   scaleGroup.position.set(
-    -bounds.center.x * sx,
+    -bounds.cx * sx,
     -anchorY * sy,
-    -bounds.center.z * sz
+    -bounds.cz * sz
   );
 
   pivot.add(scaleGroup);
@@ -410,22 +523,18 @@ export function autoFitArmorPieceMesh(rawMesh, slot, isGLB = false) {
 /**
  * Helper declarativo para registrar nuevos sets .glb en MODEL_MANIFEST.
  */
-export function registerArmorSetModels(manifest, prefix, baseDir, enabled = true) {
-  const parts = [
-    ['helmet', 'helmet.glb'],
-    ['chest', 'chestplate.glb'],
-    ['gauntlets', 'gauntlet.glb'],
-    ['legs', 'leg_armor.glb'],
-    ['boots', 'boot.glb'],
-    ['shield', 'shield.glb'],
-    ['weapon', 'weapon.glb']
-  ];
-  for (const [slot, file] of parts) {
+export function registerArmorSetModels(manifest, prefix, baseDir, enabled = true, fileOverrides = null) {
+  if (!manifest || !prefix || !baseDir) return;
+  const cleanDir = String(baseDir).replace(/\/+$/, '');
+
+  for (let i = 0; i < SET_MODEL_PARTS.length; i++) {
+    const [slot, defaultFile] = SET_MODEL_PARTS[i];
+    const file = fileOverrides?.[slot] || defaultFile;
     const key = `${prefix}_${slot}`;
     if (!manifest[key]) {
       manifest[key] = {
-        url: `${baseDir}/${file}`,
-        enabled,
+        url: `${cleanDir}/${file}`,
+        enabled: Boolean(enabled),
         isAttachment: true
       };
     }

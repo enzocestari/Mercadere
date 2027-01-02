@@ -1,4 +1,9 @@
+// ============================================================================
+// Mercadere — Controlador Central de Interfaz y Modales (v4.0 + Baúl Admin)
+// ============================================================================
+
 import {
+  FIXED_DAYLIGHT_TIME,
   GameData,
   state,
   getPlayerStats,
@@ -11,7 +16,6 @@ import {
 import { bus } from '../core/eventBus.js';
 import { audio } from '../core/audio.js';
 import { economy } from '../systems/economy.js';
-import { combat } from '../systems/combat.js';
 import { building } from '../systems/building.js';
 import { castSkillSlot, renderHudSkillsBar } from '../systems/skills.js';
 import { iconHTML } from './icons.js';
@@ -26,28 +30,119 @@ import { heroPreview3D } from '../render/heroPreview3d.js';
 import { renderMapModal } from './modalMap.js';
 import { renderQuestsModal, renderNewsModal, renderDiaryModal } from './modalQuests.js';
 import { renderFurnaceModal } from './modalFurnace.js';
-import { renderChestModal } from './modalChest.js';
+import { renderChestModal, renderAdminChestModal } from './modalChest.js';
 import { renderStationModal } from './modalStation.js';
 import { renderBlacksmithModal } from './modalBlacksmith.js';
 import { openMasteriesModal, closeMasteriesModal } from './modalMasteries.js';
 
-const MODAL_HEADER_ICONS = {
-  market: 'market_scales',
-  craft: 'workbench',
-  upgrade: 'rubi',
-  blacksmith: 'craft_anvil',
-  alchemy: 'pocion_ambrosia',
-  build: 'build_temple',
-  buildings: 'build_temple',
-  character: 'hero_shield',
-  map: 'sail_ship',
-  quests: 'quest_scroll',
-  diary: 'quest_scroll',
-  news: 'chronicle',
-  furnace: 'furnace',
-  chest: 'storage_chest',
-  station: 'workbench'
-};
+const BLOCKED_LEGACY_MODALS = new Set(['vault', 'handcraft']);
+
+const SHEET_VARIANT_CLASSES = Object.freeze([
+  'tq1-sheet',
+  'tq1-buildings-sheet',
+  'tq1-market-sheet',
+  'tq1-chest-sheet',
+  'tq1-craft-sheet'
+]);
+
+const MODAL_REGISTRY = Object.freeze({
+  market: {
+    icon: 'market_scales',
+    sheetClass: 'tq1-market-sheet',
+    hideGold: true,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderMarketModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  craft: {
+    icon: 'workbench',
+    sheetClass: 'tq1-craft-sheet',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderCraftModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  upgrade: {
+    icon: 'rubi',
+    sheetClass: 'tq1-craft-sheet',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderUpgradeModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  blacksmith: {
+    icon: 'craft_anvil',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderBlacksmithModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  alchemy: {
+    icon: 'pocion_ambrosia',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderAlchemyModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  build: {
+    icon: 'build_temple',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderBuildModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  buildings: {
+    icon: 'build_temple',
+    sheetClass: 'tq1-buildings-sheet',
+    hideGold: true,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderBuildingsInventoryModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  character: {
+    icon: 'hero_shield',
+    sheetClass: 'tq1-sheet',
+    hideGold: true,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderCharacterModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  map: {
+    icon: 'sail_ship',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, _tabsEl, bodyEl) => renderMapModal(ui, titleEl, bodyEl)
+  },
+  quests: {
+    icon: 'quest_scroll',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, _tabsEl, bodyEl) => renderQuestsModal(ui, titleEl, bodyEl)
+  },
+  diary: {
+    icon: 'quest_scroll',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderDiaryModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  news: {
+    icon: 'chronicle',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, _tabsEl, bodyEl) => renderNewsModal(ui, titleEl, bodyEl)
+  },
+  furnace: {
+    icon: 'furnace',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderFurnaceModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  chest: {
+    icon: 'storage_chest',
+    sheetClass: 'tq1-chest-sheet',
+    hideGold: true,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderChestModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  admin_chest: {
+    icon: 'storage_chest',
+    sheetClass: 'tq1-chest-sheet',
+    hideGold: true,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderAdminChestModal(ui, titleEl, tabsEl, bodyEl)
+  },
+  station: {
+    icon: 'workbench',
+    sheetClass: '',
+    hideGold: false,
+    render: (ui, titleEl, tabsEl, bodyEl) => renderStationModal(ui, titleEl, tabsEl, bodyEl)
+  }
+});
 
 export class UIController {
   constructor(world) {
@@ -62,15 +157,41 @@ export class UIController {
     this.buildTab = 'station';
     this.fishingAnim = null;
     this.isSailing = false;
+    this._sailingTimer = null;
+    this._lastFurnaceTick = 0;
+
+    this._onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (document.getElementById('merc-admin-overlay')) return;
+      if (this.fishingAnim) {
+        this.stopFishing();
+      } else if (this.isMasteriesOpen()) {
+        closeMasteriesModal();
+      } else if (this.currentModal && !this.isSailing) {
+        this.closeModal();
+      }
+    };
 
     this.bindDOM();
     this.bindBus();
 
-    // Actualiza la cuenta regresiva de enfriamiento y energía en los 4 botones de habilidades
     renderHudSkillsBar();
     this._skillHudTimer = setInterval(() => {
       renderHudSkillsBar();
     }, 200);
+  }
+
+  destroy() {
+    if (this._skillHudTimer) {
+      clearInterval(this._skillHudTimer);
+      this._skillHudTimer = null;
+    }
+    if (this._sailingTimer) {
+      clearInterval(this._sailingTimer);
+      this._sailingTimer = null;
+    }
+    this.stopFishing();
+    window.removeEventListener('keydown', this._onKeyDown);
   }
 
   isMasteriesOpen() {
@@ -84,51 +205,23 @@ export class UIController {
   }
 
   bindDOM() {
-    document.getElementById('btn-hud-inventory')?.addEventListener('click', () => {
-      if (this.isSailing) return;
-      audio.unlock();
-      building.cancelBuildMode();
-      if (this.currentModal === 'character') {
-        this.closeModal();
-      } else {
-        this.openModal({ type: 'character', tab: 'inventory' });
-      }
-    });
+    window.addEventListener('keydown', this._onKeyDown);
 
-    document.getElementById('btn-hud-craft')?.addEventListener('click', () => {
-      if (this.isSailing) return;
-      audio.unlock();
-      building.cancelBuildMode();
-      if (this.currentModal === 'craft') this.closeModal();
-      else this.openModal({ type: 'craft', tab: 'fabricar' });
-    });
+    const toggleHudModal = (id, modalType, openPayload = modalType) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        if (this.isSailing) return;
+        audio.unlock();
+        building.cancelBuildMode();
+        if (this.currentModal === modalType) this.closeModal();
+        else this.openModal(openPayload);
+      });
+    };
 
-    document.getElementById('btn-hud-upgrade')?.addEventListener('click', () => {
-      if (this.isSailing) return;
-      audio.unlock();
-      building.cancelBuildMode();
-      if (this.currentModal === 'upgrade') this.closeModal();
-      else this.openModal('upgrade');
-    });
-
-    document.getElementById('btn-hud-blacksmith')?.addEventListener('click', () => {
-      if (this.isSailing) return;
-      audio.unlock();
-      building.cancelBuildMode();
-      if (this.currentModal === 'blacksmith') this.closeModal();
-      else this.openModal('blacksmith');
-    });
-
-    document.getElementById('btn-hud-buildings')?.addEventListener('click', () => {
-      if (this.isSailing) return;
-      audio.unlock();
-      building.cancelBuildMode();
-      if (this.currentModal === 'buildings') {
-        this.closeModal();
-      } else {
-        this.openModal('buildings');
-      }
-    });
+    toggleHudModal('btn-hud-inventory', 'character', { type: 'character', tab: 'inventory' });
+    toggleHudModal('btn-hud-craft', 'craft', { type: 'craft', tab: 'fabricar' });
+    toggleHudModal('btn-hud-upgrade', 'upgrade');
+    toggleHudModal('btn-hud-blacksmith', 'blacksmith');
+    toggleHudModal('btn-hud-buildings', 'buildings');
 
     document.getElementById('btn-hud-masteries')?.addEventListener('click', () => {
       if (this.isSailing) return;
@@ -145,7 +238,6 @@ export class UIController {
       }
     });
 
-    // Botones táctiles de habilidades activas (Ranuras 1 a 4 en el HUD)
     for (let slot = 0; slot < 4; slot++) {
       document.getElementById(`btn-skill-${slot}`)?.addEventListener('click', () => {
         if (this.isBlockingOverlay()) return;
@@ -241,11 +333,14 @@ export class UIController {
     });
     bus.on('build_mode_changed', ({ active, def }) => {
       const bar = document.getElementById('build-mode-bar');
-      if (active && def) {
-        document.getElementById('build-mode-name').textContent = def.name;
-        bar.classList.remove('hidden');
-      } else {
-        bar.classList.add('hidden');
+      const nameEl = document.getElementById('build-mode-name');
+      if (bar) {
+        if (active && def) {
+          if (nameEl) nameEl.textContent = def.name;
+          bar.classList.remove('hidden');
+        } else {
+          bar.classList.add('hidden');
+        }
       }
       this.refreshHUD();
     });
@@ -263,7 +358,12 @@ export class UIController {
     if (res) {
       audio.playPotion();
       this.world.spawnParticles(this.world.player.x, this.world.player.y - 14, '#56c286', 12);
-      this.world.addFloatingText(this.world.player.x, this.world.player.y - 46, `+${res.hpGained} HP  +${res.enGained} EN`, '#7ee2aa');
+      this.world.addFloatingText(
+        this.world.player.x,
+        this.world.player.y - 46,
+        `+${res.hpGained} HP  +${res.enGained} EN`,
+        '#7ee2aa'
+      );
       this.refreshHUD();
     }
   }
@@ -296,10 +396,9 @@ export class UIController {
       skillDot.classList.toggle('hidden', (state.skillPoints || 0) <= 0);
     }
 
-    // Actualizar barra de progreso del Horno en vivo si está abierto
     if (this.currentModal === 'furnace' && this.modalContext?.uid) {
       const now = performance.now();
-      if (!this._lastFurnaceTick || now - this._lastFurnaceTick >= 420) {
+      if (now - this._lastFurnaceTick >= 420) {
         this._lastFurnaceTick = now;
         this.renderModal();
       }
@@ -311,7 +410,7 @@ export class UIController {
     const stats = getPlayerStats();
     state.energy = stats.maxEnergy;
     state.hp = fullHeal ? stats.maxHp : Math.min(stats.maxHp, state.hp + Math.round(stats.maxHp * 0.45));
-    state.timeOfDay = 0.24;
+    state.timeOfDay = FIXED_DAYLIGHT_TIME;
     audio.playUpgrade();
 
     const extras = [];
@@ -342,20 +441,23 @@ export class UIController {
   }
 
   openModal(payload) {
-    if (payload === 'vault' || payload === 'handcraft') return;
+    const modalType = typeof payload === 'object' && payload !== null ? payload.type : payload;
+    if (!modalType || BLOCKED_LEGACY_MODALS.has(modalType) || !MODAL_REGISTRY[modalType]) return;
+
     closeMasteriesModal();
+
     if (typeof payload === 'object' && payload !== null) {
-      if (payload.type === 'vault' || payload.type === 'handcraft') return;
       this.currentModal = payload.type;
       this.modalContext = payload;
       if (payload.type === 'craft' && payload.tab) this.craftTab = payload.tab;
       if (payload.type === 'build' && payload.tab) this.buildTab = payload.tab;
       if (payload.type === 'character' && payload.tab) this.charRightTab = payload.tab;
     } else {
-      this.currentModal = payload;
+      this.currentModal = modalType;
       this.modalContext = null;
     }
-    document.getElementById('game-modal').classList.remove('hidden');
+
+    document.getElementById('game-modal')?.classList.remove('hidden');
     this.renderModal();
   }
 
@@ -365,16 +467,19 @@ export class UIController {
     this.lastRenderKey = '';
     hideTQTooltip();
     heroPreview3D.pause();
-    document.getElementById('game-modal').classList.add('hidden');
+    document.getElementById('game-modal')?.classList.add('hidden');
   }
 
   getActiveSubTabKey() {
-    if (this.currentModal === 'market') return `${this.marketTab}:${this.marketShopGroup}:${this.marketBagKey || 'bagGrid'}`;
+    if (this.currentModal === 'market') {
+      return `${this.marketTab}:${this.marketShopGroup}:${this.marketBagKey || 'bagGrid'}`;
+    }
     if (this.currentModal === 'craft') return this.craftTab;
     if (this.currentModal === 'build') return this.buildTab;
     if (this.currentModal === 'character') return this.charRightTab || 'inventory';
     if (this.currentModal === 'diary') return this.diaryTab || 'quests';
     if (this.currentModal === 'blacksmith') return this.blacksmithTab || 'forge';
+    if (this.currentModal === 'admin_chest') return this.chestRightTab || 'inventory';
     if (this.currentModal === 'furnace' || this.currentModal === 'chest' || this.currentModal === 'station') {
       return this.modalContext?.uid || '';
     }
@@ -382,12 +487,16 @@ export class UIController {
   }
 
   renderModal() {
+    const spec = MODAL_REGISTRY[this.currentModal];
+    if (!spec) return;
+
     const sheetEl = document.getElementById('modal-sheet');
     const titleEl = document.getElementById('modal-title');
     const titleIconEl = document.getElementById('modal-title-icon');
     const goldBadgeEl = document.getElementById('modal-gold-display');
     const tabsEl = document.getElementById('modal-tabs');
     const bodyEl = document.getElementById('modal-body');
+    if (!titleEl || !tabsEl || !bodyEl) return;
 
     hideTQTooltip();
 
@@ -396,14 +505,9 @@ export class UIController {
     }
 
     if (sheetEl) {
-      sheetEl.classList.toggle('tq1-sheet', this.currentModal === 'character');
-      sheetEl.classList.toggle('tq1-buildings-sheet', this.currentModal === 'buildings');
-      sheetEl.classList.toggle('tq1-market-sheet', this.currentModal === 'market');
-      sheetEl.classList.toggle('tq1-chest-sheet', this.currentModal === 'chest');
-      sheetEl.classList.toggle(
-        'tq1-craft-sheet',
-        this.currentModal === 'craft' || this.currentModal === 'upgrade'
-      );
+      for (const cls of SHEET_VARIANT_CLASSES) {
+        sheetEl.classList.toggle(cls, cls === spec.sheetClass);
+      }
     }
 
     const renderKey = `${this.currentModal}:${this.getActiveSubTabKey()}`;
@@ -414,39 +518,18 @@ export class UIController {
     tabsEl.innerHTML = '';
     bodyEl.innerHTML = '';
 
-    const hdrIconKey = MODAL_HEADER_ICONS[this.currentModal] || 'gold_coin';
-    if (titleIconEl) titleIconEl.innerHTML = iconHTML(hdrIconKey, 18);
+    if (titleIconEl) titleIconEl.innerHTML = iconHTML(spec.icon || 'gold_coin', 18);
     if (goldBadgeEl) {
-      if (
-        this.currentModal === 'character' ||
-        this.currentModal === 'market' ||
-        this.currentModal === 'buildings' ||
-        this.currentModal === 'chest'
-      ) {
+      if (spec.hideGold) {
         goldBadgeEl.classList.add('hidden');
       } else {
         goldBadgeEl.classList.remove('hidden');
-        goldBadgeEl.innerHTML = `${iconHTML('gold_coin', 14)} <span>${state.gold}</span>`;
+        goldBadgeEl.innerHTML = `${iconHTML('gold_coin', 14)} <span>${(state.gold || 0).toLocaleString('es-AR')}</span>`;
       }
     }
 
-    if (this.currentModal === 'market') renderMarketModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'craft') renderCraftModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'upgrade') renderUpgradeModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'blacksmith') renderBlacksmithModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'alchemy') renderAlchemyModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'build') renderBuildModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'buildings') renderBuildingsInventoryModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'character') renderCharacterModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'map') renderMapModal(this, titleEl, bodyEl);
-    else if (this.currentModal === 'quests') renderQuestsModal(this, titleEl, bodyEl);
-    else if (this.currentModal === 'diary') renderDiaryModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'news') renderNewsModal(this, titleEl, bodyEl);
-    else if (this.currentModal === 'furnace') renderFurnaceModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'chest') renderChestModal(this, titleEl, tabsEl, bodyEl);
-    else if (this.currentModal === 'station') renderStationModal(this, titleEl, tabsEl, bodyEl);
+    spec.render(this, titleEl, tabsEl, bodyEl);
 
-    // Normalizar accesibilidad ARIA en todas las pestañas de modales
     const hasTabs = tabsEl.children.length > 0;
     tabsEl.classList.toggle('hidden', !hasTabs);
     if (hasTabs) {
@@ -461,34 +544,38 @@ export class UIController {
   }
 
   startSailing(destId, cost) {
-    if (state.gold < cost || this.isSailing) return;
-    state.gold -= cost;
+    const dest = GameData.islandMap[destId];
+    if (!dest || state.gold < cost || this.isSailing) return;
+    state.gold = Math.max(0, state.gold - cost);
     this.closeModal();
     this.isSailing = true;
 
-    const dest = GameData.islandMap[destId];
-    const sailTier = GameData.shipUpgrades.sails[state.ship.sails - 1];
+    const sailList = GameData.shipUpgrades?.sails || [];
+    const sailIdx = Math.max(0, Math.min(sailList.length - 1, (state.ship?.sails || 1) - 1));
+    const sailSpeed = Math.max(0.5, Number(sailList[sailIdx]?.speed) || 1);
     const shipyardPct = getPlayerStats().refugeBonuses?.sailDiscountPct || 0;
-    const shipyardTimeMult = 1 - shipyardPct / 100;
+    const shipyardTimeMult = Math.max(0.25, 1 - shipyardPct / 100);
 
     const modal = document.getElementById('sailing-modal');
     const bar = document.getElementById('sailing-bar');
     const shipEl = document.getElementById('sailing-ship');
     const logEl = document.getElementById('sailing-log');
-    document.getElementById('sailing-title').textContent = `Rumbo a ${dest.name}...`;
-    bar.style.width = '0%';
-    shipEl.style.left = '5%';
-    logEl.textContent = 'Vientos del Egeo impulsan tu nave...';
-    modal.classList.remove('hidden');
+    const titleEl = document.getElementById('sailing-title');
+    if (titleEl) titleEl.textContent = `Rumbo a ${dest.name}...`;
+    if (bar) bar.style.width = '0%';
+    if (shipEl) shipEl.style.left = '5%';
+    if (logEl) logEl.textContent = 'Vientos del Egeo impulsan tu nave...';
+    modal?.classList.remove('hidden');
 
     let progress = 0;
     let eventTriggered = false;
-    const stepMs = Math.max(28, Math.round((85 / sailTier.speed) * shipyardTimeMult));
+    const stepMs = Math.max(28, Math.round((85 / sailSpeed) * shipyardTimeMult));
 
-    const timer = setInterval(() => {
+    if (this._sailingTimer) clearInterval(this._sailingTimer);
+    this._sailingTimer = setInterval(() => {
       progress += 6;
-      bar.style.width = `${Math.min(100, progress)}%`;
-      shipEl.style.left = `${5 + Math.min(82, progress * 0.82)}%`;
+      if (bar) bar.style.width = `${Math.min(100, progress)}%`;
+      if (shipEl) shipEl.style.left = `${5 + Math.min(82, progress * 0.82)}%`;
 
       if (!eventTriggered && progress >= 48) {
         eventTriggered = true;
@@ -496,26 +583,28 @@ export class UIController {
         if (r < 0.36) {
           const bonus = 18 + Math.floor(Math.random() * 28);
           state.gold += bonus;
-          logEl.textContent = `¡Rescataste un ánfora con monedas! +${bonus} de oro.`;
+          if (logEl) logEl.textContent = `¡Rescataste un ánfora con monedas! +${bonus} de oro.`;
           audio.playCoin();
         } else if (r < 0.68 && addItem('atun', 1) > 0) {
           recordGathered('atun', 1);
-          logEl.textContent = '¡Pesca en alta mar! +1 Atún Plateado.';
+          if (logEl) logEl.textContent = '¡Pesca en alta mar! +1 Atún Plateado.';
           audio.playSplash();
-        } else {
+        } else if (logEl) {
           logEl.textContent = 'Brisa de Céfiro: travesía veloz y despejada.';
         }
       }
 
       if (progress >= 100) {
-        clearInterval(timer);
+        clearInterval(this._sailingTimer);
+        this._sailingTimer = null;
         this.isSailing = false;
-        modal.classList.add('hidden');
-        state.stats.trips++;
+        modal?.classList.add('hidden');
+        state.stats.trips = (state.stats.trips || 0) + 1;
         economy.advanceDay();
         const stats = getPlayerStats();
         state.energy = Math.min(stats.maxEnergy, state.energy + 30);
         state.hp = Math.min(stats.maxHp, state.hp + 25);
+        saveGame();
         this.world.loadIsland(destId);
         audio.playUpgrade();
         this.toast(`Arribaste a ${dest.name} (Día ${state.day})`);
@@ -525,23 +614,40 @@ export class UIController {
   }
 
   startFishing(spot) {
+    if (!spot || !Array.isArray(spot.pool) || spot.pool.length === 0) return;
     this.activeFishSpot = spot;
-    const rodLv = state.tools.rod;
-    const zoneWidth = 18 + rodLv * 6;
-    const zoneStart = 20 + Math.random() * (60 - zoneWidth);
-    this.fishingState = { pos: 0, dir: 1, speed: 1.5 - rodLv * 0.12, zoneStart, zoneEnd: zoneStart + zoneWidth };
+    const rodLv = Math.max(1, Number(state.tools?.rod) || 1);
+    const zoneWidth = Math.min(48, 18 + rodLv * 6);
+    const zoneStart = 20 + Math.random() * Math.max(4, 60 - zoneWidth);
+    this.fishingState = {
+      pos: 0,
+      dir: 1,
+      speed: Math.max(0.65, 1.5 - rodLv * 0.12),
+      zoneStart,
+      zoneEnd: zoneStart + zoneWidth
+    };
 
     const zoneEl = document.getElementById('fishing-zone');
-    zoneEl.style.left = `${zoneStart}%`;
-    zoneEl.style.width = `${zoneWidth}%`;
-    document.getElementById('fishing-modal').classList.remove('hidden');
+    if (zoneEl) {
+      zoneEl.style.left = `${zoneStart}%`;
+      zoneEl.style.width = `${zoneWidth}%`;
+    }
+    document.getElementById('fishing-modal')?.classList.remove('hidden');
 
     const tick = () => {
       const fs = this.fishingState;
+      if (!fs) return;
       fs.pos += fs.dir * fs.speed;
-      if (fs.pos >= 97) { fs.pos = 97; fs.dir = -1; }
-      if (fs.pos <= 0) { fs.pos = 0; fs.dir = 1; }
-      document.getElementById('fishing-cursor').style.left = `${fs.pos}%`;
+      if (fs.pos >= 97) {
+        fs.pos = 97;
+        fs.dir = -1;
+      }
+      if (fs.pos <= 0) {
+        fs.pos = 0;
+        fs.dir = 1;
+      }
+      const cursorEl = document.getElementById('fishing-cursor');
+      if (cursorEl) cursorEl.style.left = `${fs.pos}%`;
       this.fishingAnim = requestAnimationFrame(tick);
     };
     this.fishingAnim = requestAnimationFrame(tick);
@@ -549,16 +655,18 @@ export class UIController {
 
   pullFish() {
     const fs = this.fishingState;
+    const spot = this.activeFishSpot;
     this.stopFishing();
     state.energy = Math.max(0, state.energy - 6);
 
-    if (fs && fs.pos >= fs.zoneStart - 2 && fs.pos <= fs.zoneEnd + 2) {
-      const pool = this.activeFishSpot.pool;
-      const maxIndex = Math.min(pool.length - 1, state.tools.rod - 1);
+    const pool = Array.isArray(spot?.pool) ? spot.pool : [];
+    if (fs && pool.length > 0 && fs.pos >= fs.zoneStart - 2 && fs.pos <= fs.zoneEnd + 2) {
+      const rodLv = Math.max(1, Number(state.tools?.rod) || 1);
+      const maxIndex = Math.min(pool.length - 1, rodLv - 1);
       const fishId = pool[Math.floor(Math.random() * (maxIndex + 1))];
       const added = addItem(fishId, 1);
       const item = GameData.itemMap[fishId];
-      if (added > 0) {
+      if (added > 0 && item) {
         recordGathered(fishId, added);
         audio.playCoin();
         this.world.addFloatingText(this.world.player.x, this.world.player.y - 45, `+1 ${item.name}`, '#67bfe0');
@@ -577,6 +685,7 @@ export class UIController {
   stopFishing() {
     if (this.fishingAnim) cancelAnimationFrame(this.fishingAnim);
     this.fishingAnim = null;
-    document.getElementById('fishing-modal').classList.add('hidden');
+    this.fishingState = null;
+    document.getElementById('fishing-modal')?.classList.add('hidden');
   }
 }

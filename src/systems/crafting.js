@@ -1,5 +1,9 @@
+// ============================================================================
+// Mercadere — Motor de Crafteo, Lingotes Nv.3 y Forja MU por Instancia (v4.0)
+// ============================================================================
 import {
   GameData,
+  WEAPON_GEMS,
   state,
   hasMaterials,
   consumeMaterials,
@@ -9,14 +13,33 @@ import {
   equipGridEntry,
   unequipSlotToGrid,
   syncGridState,
-  getCargoUsed,
-  getMaxCargo,
   getPlayerStats,
-  getGearUpgradeLevel,
+  getEquippedGearPlus,
+  setEquippedGearPlus,
+  getEquippedGearGem,
+  setEquippedGearGem,
+  getBagEntryRefinePlus,
+  setBagEntryRefinePlus,
+  setBagEntryGem,
   addXP,
   saveGame
 } from '../core/state.js';
-import { evaluateBlacksmithUpgrade, TOOL_BASE_NAMES } from '../data/upgrades.js';
+import {
+  GEAR_SLOT_META,
+  clampRefinePlus,
+  ensureEquippedGearMeta,
+  getEntrySize,
+  getGridKeyForItem,
+  getMaxStack,
+  findFreeSlot,
+  getGearDef
+} from './inventoryGrid.js';
+import {
+  evaluateBlacksmithUpgrade,
+  evaluateGearRefine,
+  isRefineableGearSlot,
+  TOOL_BASE_NAMES
+} from '../data/upgrades.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 
@@ -26,9 +49,9 @@ export const BLACKSMITH_INGOT_RECIPES = Object.freeze([
     name: 'Lingote de Bronce',
     outputId: 'lingote_bronce',
     outputQty: 1,
-    inputs: [{ id: 'cobre_refinado', qty: 2 }, { id: 'carbon', qty: 1 }],
-    goldCost: 12,
-    xp: 22,
+    inputs: [{ id: 'cobre_refinado', qty: 3 }, { id: 'carbon', qty: 2 }],
+    goldCost: 20,
+    xp: 24,
     desc: 'Lingote Nivel 3 forjado con Cobre Refinado del Horno.'
   },
   {
@@ -36,9 +59,9 @@ export const BLACKSMITH_INGOT_RECIPES = Object.freeze([
     name: 'Lingote de Hierro',
     outputId: 'lingote_hierro',
     outputQty: 1,
-    inputs: [{ id: 'hierro_refinado', qty: 2 }, { id: 'carbon', qty: 1 }],
-    goldCost: 18,
-    xp: 26,
+    inputs: [{ id: 'hierro_refinado', qty: 3 }, { id: 'carbon', qty: 2 }],
+    goldCost: 30,
+    xp: 30,
     desc: 'Lingote Nivel 3 forjado con Hierro Refinado del Horno.'
   },
   {
@@ -46,9 +69,9 @@ export const BLACKSMITH_INGOT_RECIPES = Object.freeze([
     name: 'Lingote de Plata',
     outputId: 'lingote_plata',
     outputQty: 1,
-    inputs: [{ id: 'plata_refinada', qty: 2 }, { id: 'carbon', qty: 1 }],
-    goldCost: 26,
-    xp: 34,
+    inputs: [{ id: 'plata_refinada', qty: 3 }, { id: 'carbon', qty: 2 }],
+    goldCost: 45,
+    xp: 38,
     desc: 'Lingote Nivel 3 de plata rúnica para herramientas Nv.4 y reliquias.'
   },
   {
@@ -56,65 +79,182 @@ export const BLACKSMITH_INGOT_RECIPES = Object.freeze([
     name: 'Lingote de Acero',
     outputId: 'lingote_acero',
     outputQty: 1,
-    inputs: [{ id: 'hierro_refinado', qty: 2 }, { id: 'carbon', qty: 2 }],
-    goldCost: 34,
-    xp: 38,
-    desc: 'Acero templado Nivel 3 para herramientas Nv.5 y forja imperial.'
+    inputs: [{ id: 'hierro_refinado', qty: 3 }, { id: 'carbon', qty: 3 }],
+    goldCost: 58,
+    xp: 44,
+    desc: 'Acero templado Nivel 3 para herramientas Nv.5 y refinado +7.'
   },
   {
     id: 'bs_ingot_oro',
     name: 'Lingote de Oro Real',
     outputId: 'lingote_oro',
     outputQty: 1,
-    inputs: [{ id: 'oro_refinado', qty: 2 }, { id: 'carbon', qty: 1 }],
-    goldCost: 48,
-    xp: 46,
-    desc: 'Lingote Nivel 3 de oro puro para joyas, reliquias y herramientas Nv.5.'
+    inputs: [{ id: 'oro_refinado', qty: 3 }, { id: 'carbon', qty: 2 }],
+    goldCost: 80,
+    xp: 52,
+    desc: 'Lingote Nivel 3 de oro puro para joyas, reliquias y refinado +8.'
   },
   {
     id: 'bs_ingot_oricalco',
-    name: 'Lingote de Oricalco',
+    name: 'Lingote de Mitril',
     outputId: 'lingote_oricalco',
     outputQty: 1,
-    inputs: [{ id: 'oricalco_refinado', qty: 2 }, { id: 'lingote_oro', qty: 1 }],
-    goldCost: 85,
-    xp: 65,
-    desc: 'Lingote Nivel 3 mítico para herramientas Nv.6 y Talismán del Olimpo.'
+    inputs: [{ id: 'oricalco_refinado', qty: 3 }, { id: 'lingote_oro', qty: 1 }],
+    goldCost: 140,
+    xp: 75,
+    desc: 'Lingote Nivel 3 mítico para herramientas Nv.6 y refinado +9.'
   }
 ]);
 
+const INGOT_RECIPE_MAP = Object.freeze(
+  Object.fromEntries(BLACKSMITH_INGOT_RECIPES.map((r) => [r.id, r]))
+);
+
+const WOOD_IDS = Object.freeze(['roble', 'pino', 'caoba', 'ebano']);
+const ALLOWED_ACTIVE_HANDS = Object.freeze(['weapon', 'axe', 'pickaxe', 'hoe', 'rod', 'hammer', 'none']);
+
+/**
+ * Calcula cuántas unidades de `outputId` caben en su grilla destino (`bagGrid`,
+ * `materialsGrid` o `buildingsGrid`) tras descontar `inputs` consumidos.
+ */
+function getAvailableItemCapacity(outputId, inputs = []) {
+  if (!GameData.itemMap?.[outputId]) return 0;
+  const targetGridKey = getGridKeyForItem(GameData, outputId);
+  const maxStack = getMaxStack(GameData, 'item', outputId);
+
+  // Clonar superficialmente la grilla destino y simular el consumo de insumos en ella
+  const simGrid = (state[targetGridKey] || []).map((e) => ({ ...e }));
+
+  for (const inp of inputs) {
+    if (!inp?.id || (inp.qty || 0) <= 0) continue;
+    if (getGridKeyForItem(GameData, inp.id) !== targetGridKey) continue;
+    let rem = inp.qty;
+    const stacks = simGrid
+      .filter((e) => e.kind === 'item' && e.id === inp.id && e.qty > 0)
+      .sort((a, b) => a.qty - b.qty);
+    for (const st of stacks) {
+      if (rem <= 0) break;
+      const take = Math.min(st.qty, rem);
+      st.qty -= take;
+      rem -= take;
+    }
+  }
+
+  const alive = simGrid.filter((e) => !(e.kind === 'item' && e.qty <= 0));
+  let capacity = 0;
+
+  // 1. Espacio restante en pilas existentes del mismo ítem
+  for (const e of alive) {
+    if (e.kind === 'item' && e.id === outputId && e.qty < maxStack) {
+      capacity += maxStack - e.qty;
+    }
+  }
+
+  // 2. Celdas 1×1 libres disponibles en la grilla destino
+  const temp = alive.map((e) => ({ ...e }));
+  while (true) {
+    const spot = findFreeSlot(temp, 1, 1);
+    if (!spot) break;
+    temp.push({ uid: '__sim', kind: 'item', id: outputId, x: spot.x, y: spot.y, w: 1, h: 1, qty: maxStack });
+    capacity += maxStack;
+  }
+
+  return capacity;
+}
+
+/**
+ * Resuelve la instancia exacta de equipo a refinar o engarzar:
+ * - targetUid === 'equipped' -> la pieza equipada en esa ranura.
+ * - targetUid === 'bg_...'   -> la entrada puntual en state.bagGrid.
+ * - targetUid == null        -> prioriza equipada si coincide el id; si no, primera copia en bagGrid.
+ */
+function resolveGearInstance(slot, gearId, targetUid = null) {
+  if (!isRefineableGearSlot(slot)) return null;
+  const def = getGearDef(GameData, slot, gearId);
+  if (!def || def.id === 'none') return null;
+
+  const isEquippedMatch = state.equipment?.[slot] === gearId;
+
+  if (targetUid === 'equipped') {
+    if (!isEquippedMatch) return null;
+    return {
+      source: 'equipped',
+      slot,
+      id: gearId,
+      uid: 'equipped',
+      plus: getEquippedGearPlus(slot),
+      gemId: slot === 'weapon' ? getEquippedGearGem('weapon') : null,
+      def,
+      entry: null
+    };
+  }
+
+  if (targetUid) {
+    const entry = (state.bagGrid || []).find(
+      (e) => e && e.uid === targetUid && e.kind === slot && e.id === gearId
+    );
+    if (!entry) return null;
+    return {
+      source: 'bag',
+      slot,
+      id: gearId,
+      uid: entry.uid,
+      plus: getBagEntryRefinePlus(entry.uid),
+      gemId: slot === 'weapon' ? entry.gemId || null : null,
+      def,
+      entry
+    };
+  }
+
+  if (isEquippedMatch) {
+    return {
+      source: 'equipped',
+      slot,
+      id: gearId,
+      uid: 'equipped',
+      plus: getEquippedGearPlus(slot),
+      gemId: slot === 'weapon' ? getEquippedGearGem('weapon') : null,
+      def,
+      entry: null
+    };
+  }
+
+  const bagEntry = (state.bagGrid || []).find(
+    (e) => e && e.kind === slot && e.id === gearId
+  );
+  if (!bagEntry) return null;
+  return {
+    source: 'bag',
+    slot,
+    id: gearId,
+    uid: bagEntry.uid,
+    plus: getBagEntryRefinePlus(bagEntry.uid),
+    gemId: slot === 'weapon' ? bagEntry.gemId || null : null,
+    def,
+    entry: bagEntry
+  };
+}
+
 export class CraftingSystem {
+  /**
+   * Indica si una receta corresponde a un desbloqueo único ya poseído
+   * (herramientas del cinturón de nivel igual/superior o amuletos únicos).
+   * Las 7 piezas de equipo permiten fabricar copias adicionales para refinar.
+   */
   isRecipeOwnedGear(recipe) {
     if (!recipe?.output) return false;
-    if (recipe.output.type === 'weapon') {
-      return (state.unlockedWeapons || []).includes(recipe.output.id);
-    }
-    if (recipe.output.type === 'armor') {
-      return (state.unlockedArmors || []).includes(recipe.output.id);
+    if (recipe.output.type === 'tool') {
+      return (state.tools?.[recipe.output.id] || 0) >= (recipe.output.level || 1);
     }
     if (recipe.output.type === 'amulet') {
       return (state.unlockedAmulets || []).includes(recipe.output.id);
     }
-    const extraUnlockKey = {
-      helmet: 'unlockedHelmets',
-      gauntlets: 'unlockedGauntlets',
-      legs: 'unlockedLegs',
-      boots: 'unlockedBoots',
-      shield: 'unlockedShields'
-    }[recipe.output.type];
-    if (extraUnlockKey) {
-      return (state[extraUnlockKey] || []).includes(recipe.output.id);
-    }
-    if (recipe.output.type === 'tool') {
-      return (state.tools?.[recipe.output.id] || 0) >= (recipe.output.level || 1);
-    }
     return false;
   }
 
-  // Evalúa las ranuras colocadas y devuelve TODAS las recetas válidas (sin bloqueos por pergamino)
   matchWorkbenchAll(slots) {
     const placed = {};
-    for (const s of slots) {
+    for (const s of slots || []) {
       if (s && s.id && s.qty > 0) {
         placed[s.id] = (placed[s.id] || 0) + s.qty;
       }
@@ -137,7 +277,6 @@ export class CraftingSystem {
     return matches;
   }
 
-  // Compatibilidad con llamadas antiguas
   matchWorkbenchSlots(slots) {
     const all = this.matchWorkbenchAll(slots);
     return all[0] || null;
@@ -162,62 +301,81 @@ export class CraftingSystem {
     if (r.reqWorkbench && this.getEffectiveWorkbenchLevel() < r.reqWorkbench) {
       return { ok: false, reason: `Requiere Mesa Nv.${r.reqWorkbench}` };
     }
+
     const goldCost = this.getEffectiveGoldCost(r);
     if (state.gold < goldCost) return { ok: false, reason: 'Oro insuficiente' };
     if (!hasMaterials(r.inputs)) return { ok: false, reason: 'Faltan materiales' };
 
     if (r.output.type === 'item') {
-      const consumedQty = r.inputs.reduce((s, i) => s + i.qty, 0);
-      const projectedUsed = getCargoUsed() - consumedQty + (r.output.qty || 1);
-      if (projectedUsed > getMaxCargo()) {
-        return { ok: false, reason: 'Bodega llena' };
+      const needQty = Math.max(1, r.output.qty || 1);
+      const cap = getAvailableItemCapacity(r.output.id, r.inputs);
+      if (cap < needQty) {
+        const gKey = getGridKeyForItem(GameData, r.output.id);
+        const gridLabel =
+          gKey === 'materialsGrid' ? 'Materiales' : gKey === 'buildingsGrid' ? 'Edificios' : 'Inventario';
+        return { ok: false, reason: `Sin espacio en ${gridLabel}` };
+      }
+    } else if (GEAR_SLOT_META[r.output.type]) {
+      const slot = r.output.type;
+      const curEq = state.equipment?.[slot];
+      const slotOccupied = Boolean(curEq && curEq !== 'none');
+      if (slotOccupied) {
+        const [w, h] = getEntrySize(GameData, slot, r.output.id);
+        if (!findFreeSlot(state.bagGrid || [], w, h)) {
+          return { ok: false, reason: 'Sin espacio en Inventario 12×5' };
+        }
       }
     }
+
     return { ok: true };
   }
 
   getMaxCraftable(recipeId) {
     const r = GameData.recipeMap[recipeId];
     if (!r) return 0;
+    if (this.isRecipeOwnedGear(r)) return 0;
     if (r.reqWorkbench && this.getEffectiveWorkbenchLevel() < r.reqWorkbench) return 0;
     if (r.output.type !== 'item') return this.canCraft(recipeId).ok ? 1 : 0;
 
     let maxByMats = 99;
     for (const inp of r.inputs) {
       const have = state.inventory[inp.id] || 0;
-      maxByMats = Math.min(maxByMats, Math.floor(have / inp.qty));
+      maxByMats = Math.min(maxByMats, Math.floor(have / Math.max(1, inp.qty)));
     }
     const goldCost = this.getEffectiveGoldCost(r);
     if (goldCost > 0) {
       maxByMats = Math.min(maxByMats, Math.floor(state.gold / goldCost));
     }
+    if (maxByMats <= 0) return 0;
 
-    const netDelta = (r.output.qty || 1) - r.inputs.reduce((s, i) => s + i.qty, 0);
-    if (netDelta > 0) {
-      const freeSpace = Math.max(0, getMaxCargo() - getCargoUsed());
-      maxByMats = Math.min(maxByMats, Math.floor(freeSpace / netDelta));
-    }
-    return Math.max(0, maxByMats);
+    const perCraftQty = Math.max(1, r.output.qty || 1);
+    const simulatedInputs = r.inputs.map((inp) => ({ id: inp.id, qty: inp.qty * maxByMats }));
+    const cap = getAvailableItemCapacity(r.output.id, simulatedInputs);
+    const maxBySpace = Math.floor(cap / perCraftQty);
+
+    return Math.max(0, Math.min(maxByMats, maxBySpace));
   }
 
-  craft(recipeId) {
+  craft(recipeId, options = {}) {
+    const silent = Boolean(options.silent);
     const check = this.canCraft(recipeId);
     if (!check.ok) {
-      audio.playError();
+      if (!silent) audio.playError();
       return { ok: false, reason: check.reason };
     }
 
     const r = GameData.recipeMap[recipeId];
     const statsBefore = getPlayerStats();
     const goldCost = this.getEffectiveGoldCost(r);
-    state.gold -= goldCost;
+    state.gold = Math.max(0, state.gold - goldCost);
     consumeMaterials(r.inputs);
 
     let message = '';
     let masterwork = false;
+    let outputAdded = 0;
 
     if (r.output.type === 'item') {
-      const baseQty = r.output.qty || 1;
+      const baseQty = Math.max(1, r.output.qty || 1);
       let extra = 0;
       if (r.category === 'consumable') {
         const alchChance = statsBefore.refugeBonuses?.alchemyExtraChance || 0;
@@ -227,56 +385,52 @@ export class CraftingSystem {
         if (bonusChance > 0 && Math.random() < bonusChance) extra += 1;
       }
       const added = addItem(r.output.id, baseQty + extra);
+      outputAdded = added;
       masterwork = added > baseQty;
       const item = GameData.itemMap[r.output.id];
       message = masterwork
         ? (r.category === 'consumable'
-          ? `⚗️ ¡Torre Alquímica! Obtuviste ×${added} ${item.name} (+1 gratis)`
-          : `✨ ¡Obra Maestra! Creaste ×${added} ${item.name}`)
+            ? `⚗️ ¡Torre Alquímica! Obtuviste ×${added} ${item.name} (+1 gratis)`
+            : `✨ ¡Obra Maestra! Creaste ×${added} ${item.name}`)
         : item?.category === 'building'
           ? `Creaste ${item.name} (guardado en Edificios)`
           : `Creaste ×${added} ${item.name}`;
     } else if (r.output.type === 'tool') {
       const toolKey = r.output.id;
-      const targetLv = r.output.level || 1;
+      const targetLv = Math.max(1, r.output.level || 1);
       state.tools[toolKey] = Math.max(state.tools[toolKey] || 0, targetLv);
       syncGridState();
       const tDef = GameData.tools[toolKey];
       const tierObj = tDef?.tiers?.[state.tools[toolKey] - 1];
+      outputAdded = 1;
       message = `¡Fabricaste ${tierObj?.title || r.name}!`;
-    } else if (['weapon', 'armor', 'helmet', 'gauntlets', 'legs', 'boots', 'shield'].includes(r.output.type)) {
+    } else if (GEAR_SLOT_META[r.output.type]) {
       const slot = r.output.type;
       const pieceId = r.output.id;
-      const dict = {
-        weapon: GameData.weapons,
-        armor: GameData.armors,
-        helmet: GameData.helmets,
-        gauntlets: GameData.gauntlets,
-        legs: GameData.legs,
-        boots: GameData.boots,
-        shield: GameData.shields
-      }[slot];
-      const piece = dict?.[pieceId];
-      if (slot === 'weapon' && !state.gearLevels.weapon[pieceId]) state.gearLevels.weapon[pieceId] = 1;
-      if (slot === 'armor' && !state.gearLevels.armor[pieceId]) state.gearLevels.armor[pieceId] = 1;
-
+      const piece = getGearDef(GameData, slot, pieceId);
       const curEq = state.equipment[slot];
+
       if (!curEq || curEq === 'none') {
+        const eqMeta = ensureEquippedGearMeta(state);
         state.equipment[slot] = pieceId;
+        eqMeta[slot] = { refinePlus: 0, gemId: null };
         if (slot === 'weapon') state.equipment.activeHand = 'weapon';
         syncGridState();
         const stats = getPlayerStats();
         state.hp = Math.min(stats.maxHp, state.hp + (piece?.bonusHp || 0));
+        outputAdded = 1;
         message = `¡Forjaste y equipaste ${piece?.name || r.name}!`;
       } else {
-        const added = addGearToBag(slot, pieceId);
-        if (added) {
-          message = `¡Forjaste ${piece?.name || r.name}! Guardado en tu cuadrícula 12×5.`;
+        const placed = addGearToBag(slot, pieceId, null, { refinePlus: 0, gemId: null });
+        if (placed) {
+          outputAdded = 1;
+          message = `¡Forjaste ${piece?.name || r.name}! Guardado en tu Inventario 12×5.`;
         } else {
-          state.equipment[slot] = pieceId;
-          if (slot === 'weapon') state.equipment.activeHand = 'weapon';
-          syncGridState();
-          message = `¡Forjaste y equipaste ${piece?.name || r.name}!`;
+          // Respaldo de seguridad (canCraft ya validó espacio)
+          state.gold += goldCost;
+          for (const inp of r.inputs) addItem(inp.id, inp.qty);
+          if (!silent) audio.playError();
+          return { ok: false, reason: 'Sin espacio en Inventario 12×5' };
         }
       }
     } else if (r.output.type === 'amulet') {
@@ -285,11 +439,11 @@ export class CraftingSystem {
       state.equipment.amulet = r.output.id;
       const am = GameData.amulets[r.output.id];
       const stats = getPlayerStats();
-      state.hp = Math.min(stats.maxHp, state.hp + (am.bonusHp || 0));
-      message = `¡Forjaste y equipaste ${am.name}!`;
+      state.hp = Math.min(stats.maxHp, state.hp + (am?.bonusHp || 0));
+      outputAdded = 1;
+      message = `¡Forjaste y equipaste ${am?.name || r.name}!`;
     }
 
-    // Punto 3: Registrar automáticamente la receta descubierta en el Libro de Recetas
     let newlyDiscovered = false;
     if (!Array.isArray(state.discoveredRecipes)) state.discoveredRecipes = [];
     if (!Array.isArray(state.learnedRecipes)) state.learnedRecipes = [];
@@ -306,17 +460,60 @@ export class CraftingSystem {
     const xpGain = Math.round((r.xp || 15) * (1 + (statsBefore.craftBonusPct || 0) / 100));
     const leveled = addXP(xpGain);
 
-    audio.playCraft();
-    saveGame();
-    bus.emit('state_changed');
-    if (leveled) bus.emit('level_up', { level: state.level });
+    if (!silent) {
+      audio.playCraft();
+      saveGame();
+      bus.emit('state_changed');
+      if (leveled) bus.emit('level_up', { level: state.level });
+    }
 
-    return { ok: true, message, xpGain, recipe: r, masterwork, newlyDiscovered };
+    return { ok: true, message, xpGain, recipe: r, masterwork, newlyDiscovered, leveled, outputAdded };
   }
 
-  // ---------------- FORJA DE LINGOTES NIVEL 3 EN EL HERRERO (PUNTO 2) ----------------
+  craftMany(recipeId, count = 1) {
+    const qty = Math.min(Math.max(1, Math.floor(count)), this.getMaxCraftable(recipeId));
+    if (qty <= 0) {
+      const check = this.canCraft(recipeId);
+      audio.playError();
+      return { ok: false, reason: check.reason || 'No se puede forjar' };
+    }
+
+    let crafted = 0;
+    let totalOutput = 0;
+    let totalXp = 0;
+    let anyLeveled = false;
+    let lastMsg = '';
+
+    for (let i = 0; i < qty; i++) {
+      const res = this.craft(recipeId, { silent: true });
+      if (!res.ok) break;
+      crafted++;
+      totalOutput += res.outputAdded || 1;
+      totalXp += res.xpGain || 0;
+      if (res.leveled) anyLeveled = true;
+      lastMsg = res.message;
+    }
+
+    if (crafted > 0) {
+      audio.playCraft();
+      saveGame();
+      bus.emit('state_changed');
+      if (anyLeveled) bus.emit('level_up', { level: state.level });
+    }
+
+    const r = GameData.recipeMap[recipeId];
+    const item = r?.output?.type === 'item' ? GameData.itemMap[r.output.id] : null;
+    return {
+      ok: crafted > 0,
+      crafted,
+      xpGain: totalXp,
+      message: crafted > 1 && item ? `Forjaste ×${totalOutput} ${item.name}` : lastMsg
+    };
+  }
+
+  // ---------------- FORJA DE LINGOTES NIVEL 3 ----------------
   canForgeBlacksmithIngot(ingotRecipeId) {
-    const rec = BLACKSMITH_INGOT_RECIPES.find((r) => r.id === ingotRecipeId);
+    const rec = INGOT_RECIPE_MAP[ingotRecipeId];
     if (!rec) return { ok: false, reason: 'Receta de lingote inválida', goldCost: 0 };
     const discPct = getPlayerStats().refugeBonuses?.craftGoldDiscountPct || 0;
     const goldCost = Math.max(0, Math.round((rec.goldCost || 0) * (1 - discPct / 100)));
@@ -325,6 +522,10 @@ export class CraftingSystem {
     }
     if (!hasMaterials(rec.inputs)) {
       return { ok: false, reason: 'Faltan metales refinados o carbón', goldCost, recipe: rec };
+    }
+    const needQty = Math.max(1, rec.outputQty || 1);
+    if (getAvailableItemCapacity(rec.outputId, rec.inputs) < needQty) {
+      return { ok: false, reason: 'Sin espacio en Materiales', goldCost, recipe: rec };
     }
     return { ok: true, goldCost, recipe: rec };
   }
@@ -335,14 +536,21 @@ export class CraftingSystem {
       audio.playError();
       return { ok: false, reason: check.reason || 'No se puede forjar el lingote' };
     }
+
     const rec = check.recipe;
-    const added = addItem(rec.outputId, rec.outputQty || 1);
+    const wantQty = Math.max(1, rec.outputQty || 1);
+
+    // Consumir insumos primero para liberar posibles celdas en materialsGrid
+    consumeMaterials(rec.inputs);
+    const added = addItem(rec.outputId, wantQty);
     if (added <= 0) {
+      // Rollback defensivo si falló la inserción
+      for (const inp of rec.inputs) addItem(inp.id, inp.qty);
       audio.playError();
       return { ok: false, reason: 'Sin espacio en Materiales' };
     }
+
     state.gold = Math.max(0, state.gold - check.goldCost);
-    consumeMaterials(rec.inputs);
     state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
     const leveled = addXP(rec.xp || 24);
     audio.playCraft();
@@ -357,25 +565,24 @@ export class CraftingSystem {
     };
   }
 
-  // ---------------- MEJORA DE BAÚL EN MESA DE TRABAJO (BAÚL EN MANO + 4 MADERA) ----------------
+  // ---------------- MEJORA DE BAÚL ----------------
   getWoodStock(preferredWoodId = null) {
-    const woodIds = ['roble', 'pino', 'caoba', 'ebano'];
-    if (preferredWoodId && woodIds.includes(preferredWoodId)) {
+    if (preferredWoodId && WOOD_IDS.includes(preferredWoodId)) {
       return state.inventory[preferredWoodId] || 0;
     }
-    return woodIds.reduce((sum, id) => sum + (state.inventory[id] || 0), 0);
+    return WOOD_IDS.reduce((sum, id) => sum + (state.inventory[id] || 0), 0);
   }
 
   canUpgradeCarriedChest(preferredWoodId = null) {
     const chest = state.carriedChest;
     if (!chest) {
-      return { ok: false, reason: 'Lleva un baúl en la mano', woodHave: 0, woodNeeded: 4 };
+      return { ok: false, reason: 'Lleva un baúl en la mano', woodHave: 0, woodNeeded: 6 };
     }
     const curLevel = Math.max(1, Number(chest.level) || 1);
     const nextLevel = curLevel + 1;
     const curCapacity = 18 + (curLevel - 1) * 6;
     const nextCapacity = 18 + (nextLevel - 1) * 6;
-    const woodNeeded = 4;
+    const woodNeeded = 4 + curLevel * 2;
     const woodHave = this.getWoodStock(preferredWoodId);
     if (woodHave < woodNeeded) {
       return {
@@ -407,11 +614,10 @@ export class CraftingSystem {
       return { ok: false, reason: check.reason };
     }
 
-    const woodOrder = ['roble', 'pino', 'caoba', 'ebano'];
     const ordered =
-      preferredWoodId && woodOrder.includes(preferredWoodId)
-        ? [preferredWoodId, ...woodOrder.filter((id) => id !== preferredWoodId)]
-        : woodOrder;
+      preferredWoodId && WOOD_IDS.includes(preferredWoodId)
+        ? [preferredWoodId, ...WOOD_IDS.filter((id) => id !== preferredWoodId)]
+        : [...WOOD_IDS];
 
     let rem = check.woodNeeded;
     for (const wId of ordered) {
@@ -448,101 +654,250 @@ export class CraftingSystem {
     };
   }
 
-  // Herrero del Safety: mejora progresiva por aleaciones (Ranura Objeto + Ranura Aleación)
-  forgeBlacksmithUpgrade(targetKind, targetId, materialId) {
-    let curLv = 1;
-    let baseName = targetId;
-    if (targetKind === 'tool') {
-      curLv = state.tools?.[targetId] || 0;
-      if (curLv <= 0) return { ok: false, reason: 'No posees esta herramienta' };
-      baseName = TOOL_BASE_NAMES[targetId] || targetId;
-    } else if (targetKind === 'weapon') {
-      if (!(state.unlockedWeapons || []).includes(targetId)) return { ok: false, reason: 'No posees esta arma' };
-      curLv = getGearUpgradeLevel('weapon', targetId);
-      baseName = GameData.weapons[targetId]?.name || targetId;
-    } else if (targetKind === 'armor') {
-      if (!(state.unlockedArmors || []).includes(targetId)) return { ok: false, reason: 'No posees esta armadura' };
-      curLv = getGearUpgradeLevel('armor', targetId);
-      baseName = GameData.armors[targetId]?.name || targetId;
-    } else {
-      return { ok: false, reason: 'Objeto inválido' };
-    }
-
-    const ownedMat = state.inventory[materialId] || 0;
-    const evalRes = evaluateBlacksmithUpgrade(targetKind, targetId, curLv, materialId, ownedMat);
-    if (evalRes.status !== 'ready') {
-      audio.playError();
-      return { ok: false, reason: evalRes.hint };
-    }
-
-    const step = evalRes.step;
+  // ---------------- FORJA: 7 PIEZAS POR INSTANCIA (+0->+9) Y HERRAMIENTAS (Nv.1->6) ----------------
+  forgeBlacksmithUpgrade(targetKind, targetId, materialId = null, targetUid = null) {
     const discPct = getPlayerStats().refugeBonuses?.craftGoldDiscountPct || 0;
-    const fee = Math.max(0, Math.round(step.goldFee * (1 - discPct / 100)));
-    if (state.gold < fee) {
-      audio.playError();
-      return { ok: false, reason: `Falta oro para la mano de obra del Herrero (${fee} oro)` };
-    }
 
-    state.gold -= fee;
-    removeItem(materialId, step.qty);
-
-    if (targetKind === 'tool') {
-      state.tools[targetId] = step.toLevel;
-    } else {
-      if (!state.gearLevels[targetKind]) state.gearLevels[targetKind] = {};
-      state.gearLevels[targetKind][targetId] = step.toLevel;
-      if (targetKind === 'armor') {
-        const stats = getPlayerStats();
-        state.hp = Math.min(stats.maxHp, state.hp + 18);
+    // A) Las 7 piezas del Set (instancia equipada o copia exacta en bagGrid)
+    if (isRefineableGearSlot(targetKind)) {
+      const target = resolveGearInstance(targetKind, targetId, targetUid);
+      if (!target) {
+        audio.playError();
+        return { ok: false, reason: 'No posees esta pieza de equipo' };
       }
+
+      const curPlus = clampRefinePlus(target.plus);
+      const curLv = curPlus + 1;
+      const baseName = target.def?.name || targetId;
+
+      const evalRes = evaluateGearRefine(
+        targetKind,
+        targetId,
+        curLv,
+        state.inventory,
+        state.gold,
+        { goldDiscountPct: discPct }
+      );
+      if (evalRes.status !== 'ready' || !evalRes.step) {
+        audio.playError();
+        return { ok: false, reason: evalRes.hint };
+      }
+
+      const step = evalRes.step;
+      state.gold = Math.max(0, state.gold - evalRes.goldCost);
+      consumeMaterials(step.inputs);
+
+      const applyInstancePlus = (nextPlus) => {
+        const clamped = clampRefinePlus(nextPlus);
+        if (target.source === 'equipped') {
+          setEquippedGearPlus(targetKind, clamped);
+        } else {
+          setBagEntryRefinePlus(target.uid, clamped);
+        }
+        return clamped;
+      };
+
+      const roll = Math.random() * 100;
+      if (roll < step.successRate) {
+        const newPlus = applyInstancePlus(step.plus);
+        if (target.source === 'equipped' && ['armor', 'helmet', 'legs', 'boots'].includes(targetKind)) {
+          const stats = getPlayerStats();
+          state.hp = Math.min(stats.maxHp, state.hp + 12);
+        }
+        const leveled = addXP(40 * newPlus);
+        audio.playUpgrade();
+        saveGame();
+        bus.emit('state_changed');
+        if (leveled) bus.emit('level_up', { level: state.level });
+        return {
+          ok: true,
+          source: target.source,
+          uid: target.uid,
+          newPlus,
+          newLevel: newPlus + 1,
+          tierName: `+${newPlus}`,
+          message: `✨ ¡Refinado exitoso! ${baseName} subió a +${newPlus}`
+        };
+      }
+
+      // Fallo estilo MU Online (solo afecta a esta instancia)
+      audio.playError();
+      let newPlus = curPlus;
+      let broken = false;
+      let failMsg = `✕ Falló el refinado de ${baseName} (+${curPlus}). Conservó su nivel.`;
+
+      if (step.onFail === 'break' && Math.random() * 100 < step.breakChanceOnFail) {
+        newPlus = 0;
+        broken = true;
+        failMsg = `💥 ¡SE ROMPIÓ! ${baseName} perdió su refinado y volvió a +0.`;
+      } else if (step.onFail === 'downgrade' || step.onFail === 'break') {
+        newPlus = Math.max(0, curPlus - 1);
+        failMsg = `⚠ Falló el refinado: ${baseName} bajó a +${newPlus}.`;
+      }
+
+      applyInstancePlus(newPlus);
+      if (target.source === 'equipped') {
+        const stats = getPlayerStats();
+        state.hp = Math.min(stats.maxHp, state.hp);
+      }
+
+      saveGame();
+      bus.emit('state_changed');
+      return {
+        ok: false,
+        failedRoll: true,
+        broken,
+        source: target.source,
+        uid: target.uid,
+        newPlus,
+        newLevel: newPlus + 1,
+        reason: failMsg
+      };
     }
 
-    const leveled = addXP(35 * step.toLevel);
+    // B) Herramientas del cinturón (Nv.1 -> Nv.6)
+    if (targetKind === 'tool') {
+      const curLv = state.tools?.[targetId] || 0;
+      if (curLv <= 0) return { ok: false, reason: 'No posees esta herramienta' };
+      const baseName = TOOL_BASE_NAMES[targetId] || targetId;
+      const ownedMat = state.inventory[materialId] || 0;
+
+      const evalRes = evaluateBlacksmithUpgrade(
+        'tool',
+        targetId,
+        curLv,
+        materialId,
+        ownedMat,
+        state.gold,
+        { goldDiscountPct: discPct, inventory: state.inventory }
+      );
+      if (evalRes.status !== 'ready' || !evalRes.step) {
+        audio.playError();
+        return { ok: false, reason: evalRes.hint };
+      }
+
+      const step = evalRes.step;
+      state.gold = Math.max(0, state.gold - evalRes.goldCost);
+      removeItem(materialId, step.qty);
+      if (step.extraMaterials?.length) {
+        consumeMaterials(step.extraMaterials);
+      }
+
+      const roll = Math.random() * 100;
+      if (roll < step.successRate) {
+        state.tools[targetId] = step.toLevel;
+        syncGridState();
+        const leveled = addXP(45 * step.toLevel);
+        audio.playUpgrade();
+        saveGame();
+        bus.emit('state_changed');
+        if (leveled) bus.emit('level_up', { level: state.level });
+        return {
+          ok: true,
+          newLevel: step.toLevel,
+          tierName: step.tierName,
+          message: `✨ ¡Forja exitosa! ${baseName} evolucionó a ${step.tierName} (Nv.${step.toLevel})`
+        };
+      }
+
+      audio.playError();
+      let newLv = curLv;
+      let broken = false;
+      let failMsg = `✕ Falló la mejora de ${baseName} (Nv.${curLv}). Perdiste los materiales.`;
+
+      if (step.breakChanceOnFail > 0 && Math.random() * 100 < step.breakChanceOnFail) {
+        newLv = 1;
+        broken = true;
+        state.tools[targetId] = 1;
+        syncGridState();
+        failMsg = `💥 ¡SE ROMPIÓ! ${baseName} se fracturó en la forja y volvió a Nv.1.`;
+      }
+
+      saveGame();
+      bus.emit('state_changed');
+      return {
+        ok: false,
+        failedRoll: true,
+        broken,
+        newLevel: newLv,
+        reason: failMsg
+      };
+    }
+
+    return { ok: false, reason: 'Objeto inválido' };
+  }
+
+  // ---------------- ENGARCE DE GEMAS POR INSTANCIA ----------------
+  socketWeaponGem(weaponId, gemId, targetUid = null) {
+    if (!gemId || !WEAPON_GEMS[gemId]) {
+      audio.playError();
+      return { ok: false, reason: 'Gema inválida' };
+    }
+    const target = resolveGearInstance('weapon', weaponId, targetUid);
+    if (!target) {
+      audio.playError();
+      return { ok: false, reason: 'No posees esta arma' };
+    }
+    if ((state.inventory?.[gemId] || 0) <= 0) {
+      audio.playError();
+      return { ok: false, reason: 'No tienes esa gema en tu inventario' };
+    }
+    if (target.gemId === gemId) {
+      audio.playError();
+      return { ok: false, reason: 'Esa gema ya está engarzada en esta arma' };
+    }
+
+    const prevGem = target.gemId;
+    if (!removeItem(gemId, 1)) {
+      audio.playError();
+      return { ok: false, reason: 'No se pudo consumir la gema' };
+    }
+
+    // Devolver la gema previa si existía
+    if (prevGem) {
+      addItem(prevGem, 1);
+    }
+
+    if (target.source === 'equipped') {
+      setEquippedGearGem('weapon', gemId);
+    } else {
+      setBagEntryGem(target.uid, gemId);
+    }
+
     audio.playUpgrade();
     saveGame();
     bus.emit('state_changed');
-    if (leveled) bus.emit('level_up', { level: state.level });
-
-    return {
-      ok: true,
-      newLevel: step.toLevel,
-      tierName: step.tierName,
-      message: `¡Forja exitosa! ${baseName} evolucionó a ${step.tierName} (Nv.${step.toLevel})`
-    };
+    return { ok: true, source: target.source, uid: target.uid, gem: WEAPON_GEMS[gemId], previousGem: prevGem };
   }
 
-  craftMany(recipeId, count = 1) {
-    const qty = Math.min(count, this.getMaxCraftable(recipeId));
-    if (qty <= 0) {
-      const check = this.canCraft(recipeId);
+  unsocketWeaponGem(weaponId, targetUid = null) {
+    const target = resolveGearInstance('weapon', weaponId, targetUid);
+    if (!target || !target.gemId) return false;
+    const prevGem = target.gemId;
+    if (getAvailableItemCapacity(prevGem) < 1) {
       audio.playError();
-      return { ok: false, reason: check.reason || 'No se puede forjar' };
+      return false;
     }
-    let crafted = 0;
-    let totalXp = 0;
-    let lastMsg = '';
-    for (let i = 0; i < qty; i++) {
-      const res = this.craft(recipeId);
-      if (!res.ok) break;
-      crafted++;
-      totalXp += res.xpGain || 0;
-      lastMsg = res.message;
+
+    if (target.source === 'equipped') {
+      setEquippedGearGem('weapon', null);
+    } else {
+      setBagEntryGem(target.uid, null);
     }
-    const r = GameData.recipeMap[recipeId];
-    const item = r?.output?.type === 'item' ? GameData.itemMap[r.output.id] : null;
-    return {
-      ok: crafted > 0,
-      crafted,
-      xpGain: totalXp,
-      message: crafted > 1 && item ? `Forjaste ×${crafted * (r.output.qty || 1)} ${item.name}` : lastMsg
-    };
+    addItem(prevGem, 1);
+    audio.playCraft();
+    saveGame();
+    bus.emit('state_changed');
+    return true;
   }
 
+  // ---------------- EQUIPAMIENTO Y MANO ACTIVA ----------------
   equipWeapon(weaponId) {
     if (weaponId === 'none') {
       const res = unequipSlotToGrid('weapon');
       if (!res.ok) {
         state.equipment.weapon = 'none';
+        ensureEquippedGearMeta(state).weapon = { refinePlus: 0, gemId: null };
         if (state.equipment.activeHand === 'weapon') state.equipment.activeHand = 'none';
         syncGridState();
       }
@@ -574,43 +929,13 @@ export class CraftingSystem {
   }
 
   setActiveHand(handKey) {
-    const allowed = ['weapon', 'axe', 'pickaxe', 'hoe', 'hammer', 'none'];
-    if (!allowed.includes(handKey)) return false;
+    if (!ALLOWED_ACTIVE_HANDS.includes(handKey)) return false;
     if (handKey === 'weapon' && (!state.equipment.weapon || state.equipment.weapon === 'none')) return false;
-    if (handKey !== 'weapon' && handKey !== 'none' && (state.tools[handKey] || 0) <= 0) return false;
+    if (handKey !== 'weapon' && handKey !== 'none' && (state.tools?.[handKey] || 0) <= 0) return false;
     if (handKey === 'none' && state.equipment.weapon && state.equipment.weapon !== 'none') {
       handKey = 'weapon';
     }
     state.equipment.activeHand = handKey;
-    audio.playCraft();
-    saveGame();
-    bus.emit('state_changed');
-    return true;
-  }
-
-  socketWeaponGem(weaponId, gemId) {
-    if (!(state.unlockedWeapons || []).includes(weaponId)) return { ok: false, reason: 'Arma no desbloqueada' };
-    if ((state.inventory[gemId] || 0) <= 0) {
-      audio.playError();
-      return { ok: false, reason: 'No tienes esa gema en tu mochila' };
-    }
-    if (!state.weaponGems) state.weaponGems = {};
-    const prev = state.weaponGems[weaponId];
-    if (prev === gemId) return { ok: false, reason: 'Esa gema ya está engarzada' };
-    if (prev) addItem(prev, 1);
-    removeItem(gemId, 1);
-    state.weaponGems[weaponId] = gemId;
-    audio.playUpgrade();
-    saveGame();
-    bus.emit('state_changed');
-    return { ok: true };
-  }
-
-  unsocketWeaponGem(weaponId) {
-    if (!state.weaponGems || !state.weaponGems[weaponId]) return false;
-    const prev = state.weaponGems[weaponId];
-    delete state.weaponGems[weaponId];
-    addItem(prev, 1);
     audio.playCraft();
     saveGame();
     bus.emit('state_changed');
@@ -654,7 +979,6 @@ export class CraftingSystem {
     return true;
   }
 
-
   upgradeTool(toolKey) {
     const def = GameData.tools[toolKey];
     if (!def) return { ok: false, reason: 'Herramienta inválida' };
@@ -671,6 +995,7 @@ export class CraftingSystem {
     state.gold -= next.cost;
     if (needMat) removeItem(next.reqItem, next.reqQty);
     state.tools[toolKey] = next.level;
+    syncGridState();
 
     const leveled = addXP(24 * next.level);
     audio.playUpgrade();

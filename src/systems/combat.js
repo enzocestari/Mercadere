@@ -12,6 +12,13 @@ import { worldLoot } from './loot.js';
 import { audio } from '../core/audio.js';
 import { bus } from '../core/eventBus.js';
 import { clampPointToIsland } from '../render/textures.js';
+import { getActiveSkillBuffs } from './skills.js';
+
+// Multiplicadores globales de balance de combate
+const ENEMY_HP_MULT = 10;
+const ENEMY_DEF_MULT = 5;
+const BOSS_HP_MULT = 30;
+const BOSS_DEF_MULT = 10;
 
 function rollLoadout(def, isHeroElite = false) {
   if (!def?.humanoid || !def.loadoutPool) return null;
@@ -66,6 +73,8 @@ export class CombatSystem {
     this.projectiles = [];
     this.meleeCd = 0;
     this.whirlwindCd = 0;
+    this.comboStep = 0;
+    this.comboResetTimer = 0;
     this.pendingAttack = null;
     this.activeTarget = null;
     this.targetTimeout = 0;
@@ -90,6 +99,8 @@ export class CombatSystem {
     this.pendingAttack = null;
     this.activeTarget = null;
     this.targetTimeout = 0;
+    this.comboStep = 0;
+    this.comboResetTimer = 0;
 
     if (!island || island.isSafeZone) return;
 
@@ -106,9 +117,12 @@ export class CombatSystem {
       const isBoss = Boolean(scaled.isBoss);
       const loadout = rollLoadout(def, isHeroElite);
 
-      const maxHp = scaled.maxHp;
+      const hpMult = isBoss ? BOSS_HP_MULT : ENEMY_HP_MULT;
+      const defMult = isBoss ? BOSS_DEF_MULT : ENEMY_DEF_MULT;
+
+      const maxHp = Math.round(scaled.maxHp * hpMult);
       const atk = Math.round(scaled.atk + (loadout?.atkBonus || 0));
-      const armorDef = Math.round(scaled.defStat + (loadout?.defBonus || 0));
+      const armorDef = Math.round((scaled.defStat + (loadout?.defBonus || 0)) * defMult);
       const scale = scaled.scale;
 
       this.enemies.push({
@@ -153,6 +167,7 @@ export class CombatSystem {
         attackTimer: 0.4 + Math.random() * 0.45,
         attackCounter: 0,
         healTimer: 1.5 + Math.random() * 1.5,
+        stunTimer: 0,
         windupTimer: 0,
         windupDuration: 0,
         attackAnimTimer: 0,
@@ -182,6 +197,12 @@ export class CombatSystem {
   update(dt, world, paused) {
     if (this.meleeCd > 0) this.meleeCd = Math.max(0, this.meleeCd - dt);
     if (this.whirlwindCd > 0) this.whirlwindCd = Math.max(0, this.whirlwindCd - dt);
+    if (this.comboResetTimer > 0) {
+      this.comboResetTimer = Math.max(0, this.comboResetTimer - dt);
+      if (this.comboResetTimer <= 0) {
+        this.comboStep = 0;
+      }
+    }
     if (this.targetTimeout > 0) {
       this.targetTimeout = Math.max(0, this.targetTimeout - dt);
       if (this.targetTimeout <= 0) this.activeTarget = null;
@@ -204,7 +225,6 @@ export class CombatSystem {
       safeZone.radius > 0 && Math.hypot(p.x - safeZone.x, p.y - safeZone.y) < safeZone.radius;
     const kbFriction = Math.exp(-11 * dt);
 
-    // 1. Actualizar enemigos (roles tácticos, jefes y física de muerte)
     for (let i = 0; i < this.enemies.length; i++) {
       const en = this.enemies[i];
       if (en.hitFlash > 0) en.hitFlash = Math.max(0, en.hitFlash - dt);
@@ -262,6 +282,7 @@ export class CombatSystem {
           en.y = en.homeY;
           en.vx = 0;
           en.vy = 0;
+          en.stunTimer = 0;
           en.windupTimer = 0;
           en.attackAnimTimer = 0;
           en.attackCounter = 0;
@@ -270,7 +291,6 @@ export class CombatSystem {
         continue;
       }
 
-      // Knockback en combate
       if (Math.abs(en.vx) > 4 || Math.abs(en.vy) > 4) {
         const kx = en.x + en.vx * dt;
         const ky = en.y + en.vy * dt;
@@ -285,7 +305,12 @@ export class CombatSystem {
         en.vy = 0;
       }
 
-      // Fase de carga del ataque (Telegraph activo)
+      if (en.stunTimer > 0) {
+        en.stunTimer = Math.max(0, en.stunTimer - dt);
+        en.windupTimer = 0;
+        continue;
+      }
+
       if (en.windupTimer > 0) {
         en.windupTimer -= dt;
         if (en.windupTimer <= 0) {
@@ -300,21 +325,22 @@ export class CombatSystem {
 
       const baseAggro = CONFIG.COMBAT.AGGRO_RANGE;
       const noiseMult = world.isAutoGathering?.() ? 1.55 : 1.0;
-      const aggroR = (
-        en.isBoss
+      const aggroR =
+        (en.isBoss
           ? baseAggro + 75
           : en.role === 'ranged' || en.role === 'support'
             ? baseAggro + 55
-            : baseAggro
-      ) * noiseMult;
-      const leashR = (en.isBoss ? CONFIG.COMBAT.LEASH_RANGE * 1.18 : CONFIG.COMBAT.LEASH_RANGE) * (en.isAmbush ? 1.5 : 1.0);
-      const shouldAggro = !playerInSafeZone && (en.isAmbush || (distToPlayer < aggroR && distFromHome < leashR));
+            : baseAggro) * noiseMult;
+      const leashR =
+        (en.isBoss ? CONFIG.COMBAT.LEASH_RANGE * 1.18 : CONFIG.COMBAT.LEASH_RANGE) *
+        (en.isAmbush ? 1.5 : 1.0);
+      const shouldAggro =
+        !playerInSafeZone && (en.isAmbush || (distToPlayer < aggroR && distFromHome < leashR));
 
       if (shouldAggro) {
         en.angle = Math.atan2(p.y - en.y, p.x - en.x);
         if (Math.cos(en.angle) !== 0) en.facing = Math.cos(en.angle) >= 0 ? 1 : -1;
 
-        // Soporte / Chamán: cura aliados heridos
         if (en.role === 'support' && en.healTimer <= 0) {
           const def = GameData.enemies[en.type];
           const injuredAlly = this.findWoundedAlly(en, def?.healRange || 195);
@@ -324,7 +350,6 @@ export class CombatSystem {
           }
         }
 
-        // Rango / Soporte: conserva distancia y dispara proyectiles
         if (en.role === 'ranged' || en.role === 'support') {
           if (distToPlayer < en.preferredDist * 0.56) {
             const awayAng = en.angle + Math.PI;
@@ -349,14 +374,13 @@ export class CombatSystem {
           continue;
         }
 
-        // Melee / Élite / Monstruo Final
         if (distToPlayer > en.attackRange) {
           this.moveEnemyToward(en, i, en.angle, dt, safeZone, world);
         } else if (en.attackTimer <= 0) {
           this.startEnemyWindup(en, p);
         }
       } else {
-        // Regresar a su zona y regenerarse fuera de combate
+        // Regresar a su zona y regenerar proporcionalmente al HP máximo
         if (distFromHome > 55) {
           const backAng = Math.atan2(en.homeY - en.y, en.homeX - en.x);
           en.angle = backAng;
@@ -364,7 +388,8 @@ export class CombatSystem {
           en.x += Math.cos(backAng) * en.speed * 0.65 * dt;
           en.y += Math.sin(backAng) * en.speed * 0.65 * dt;
           en.walkCycle += dt;
-          en.hp = Math.min(en.maxHp, en.hp + dt * (en.isBoss ? 12 : 6));
+          const regenRate = Math.max(en.isBoss ? 35 : 14, en.maxHp * 0.035);
+          en.hp = Math.min(en.maxHp, en.hp + dt * regenRate);
         } else {
           en.patrolTimer -= dt;
           if (en.patrolTimer <= 0) {
@@ -384,7 +409,6 @@ export class CombatSystem {
       }
     }
 
-    // 2. Atalayas defensivas (si existieran en construcciones)
     if (!world.island.isCave) {
       const constructions = getIslandConstructions(world.island.id);
       for (const c of constructions) {
@@ -414,7 +438,6 @@ export class CombatSystem {
       }
     }
 
-    // 3. Actualizar proyectiles físicos
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.x += pr.vx * dt;
@@ -497,7 +520,8 @@ export class CombatSystem {
   }
 
   castSupportHeal(caster, ally, def, world) {
-    const healAmt = def?.healAmount || 24;
+    const baseHeal = def?.healAmount || 24;
+    const healAmt = Math.max(baseHeal, Math.round(ally.maxHp * 0.12));
     caster.healTimer = def?.healCooldown || 4.5;
     caster.attackAnimTimer = 0.3;
     const actual = Math.min(ally.maxHp - ally.hp, healAmt);
@@ -643,7 +667,6 @@ export class CombatSystem {
     const target = forcedEnemy || this.findNearestEnemy(p.x, p.y, CONFIG.PLAYER.MELEE_RANGE + 18);
     if (target) this.setActiveTarget(target);
 
-    // Desenfundar automáticamente el arma si está equipada en el slot ARMA
     if (state.equipment.weapon && state.equipment.weapon !== 'none' && state.equipment.activeHand !== 'weapon') {
       state.equipment.activeHand = 'weapon';
       bus.emit('state_changed');
@@ -653,17 +676,33 @@ export class CombatSystem {
     p.angle = angle;
     if (Math.cos(angle) !== 0) p.facing = Math.cos(angle) >= 0 ? 1 : -1;
 
+    // Combo de 3 golpes encadenados (1 -> 2 -> 3) con ventana de 1.35s
+    if (this.comboResetTimer > 0) {
+      this.comboStep = (this.comboStep + 1) % 3;
+    } else {
+      this.comboStep = 0;
+    }
+    this.comboResetTimer = 1.35;
+
     const stats = getPlayerStats();
     const speedMult = Math.max(0.75, Math.min(1.4, (stats.attackSpeed || 1.25) / 1.25));
-    const swingDur = CONFIG.PLAYER.MELEE_SWING_DURATION / speedMult;
+    const isFinisher = this.comboStep === 2;
+    const swingDur = (CONFIG.PLAYER.MELEE_SWING_DURATION * (isFinisher ? 1.18 : 1.0)) / speedMult;
+
     p.swingDuration = swingDur;
     p.swingTimer = swingDur;
     p.swingType = stats.weapon?.weaponShape || 'mace';
+    p.swingKind = 'combat';
+    p.comboStep = this.comboStep;
+    p.swingAnim = isFinisher ? 'attack3' : this.comboStep === 1 ? 'attack2' : 'attack1';
     p.swingSeq = (p.swingSeq || 0) + 1;
     this.meleeCd = CONFIG.PLAYER.MELEE_COOLDOWN / speedMult;
 
-    p.vx += Math.cos(angle) * 32;
-    p.vy += Math.sin(angle) * 32;
+    // Paso hacia adelante limpio solo en el remate (sin efecto resorte en golpes 1 y 2)
+    if (isFinisher) {
+      p.vx += Math.cos(angle) * 28;
+      p.vy += Math.sin(angle) * 28;
+    }
 
     const isBareHand = !stats.hasWeaponInSlot;
     if (!isBareHand) audio.playSlash();
@@ -673,7 +712,8 @@ export class CombatSystem {
       timer: CONFIG.PLAYER.MELEE_HIT_DELAY / speedMult,
       angle,
       isBareHand,
-      bladeColor: stats.weapon?.bladeColor || '#f5c85b'
+      comboStep: this.comboStep,
+      bladeColor: isFinisher ? '#facc15' : (stats.weapon?.bladeColor || '#f5c85b')
     };
     return true;
   }
@@ -683,21 +723,28 @@ export class CombatSystem {
     const stats = getPlayerStats();
     const angle = atk.angle;
     const isBareHand = atk.isBareHand || !stats.hasWeaponInSlot;
+    const isFinisher = atk.comboStep === 2;
 
     if (!isBareHand) {
-      world.addSlashEffect(p.x, p.y - 14, angle, CONFIG.PLAYER.MELEE_RANGE - 4, atk.bladeColor, 'arc');
+      const arcRadius = CONFIG.PLAYER.MELEE_RANGE + (isFinisher ? 8 : -4);
+      world.addSlashEffect(p.x, p.y - 14, angle, arcRadius, atk.bladeColor, 'arc');
+      if (isFinisher) {
+        world.addSlashEffect(p.x, p.y, 0, arcRadius * 0.85, '#facc15', 'shockwave');
+      }
     }
 
     let hitAny = false;
     let landedCrit = false;
+    const comboMult = isFinisher ? 1.24 : atk.comboStep === 1 ? 1.08 : 1.0;
+
     for (const en of this.enemies) {
       if (en.dead) continue;
       const d = Math.hypot(en.x - p.x, en.y - p.y);
-      if (d <= CONFIG.PLAYER.MELEE_RANGE + en.radius + 8) {
+      if (d <= CONFIG.PLAYER.MELEE_RANGE + en.radius + (isFinisher ? 14 : 8)) {
         const angToEn = Math.atan2(en.y - p.y, en.x - p.x);
         let diff = Math.abs(angToEn - angle);
         if (diff > Math.PI) diff = Math.PI * 2 - diff;
-        if (diff <= 1.35 || d < 42) {
+        if (diff <= (isFinisher ? 1.55 : 1.35) || d < 42) {
           const def = GameData.enemies[en.type];
           const enemyTier = def?.tier || 1;
           if (isBareHand) {
@@ -709,8 +756,8 @@ export class CombatSystem {
               hitAny = true;
             }
           } else {
-            const isCrit = Math.random() < stats.critChance;
-            const raw = stats.atk * (0.9 + Math.random() * 0.22) * (isCrit ? 1.65 : 1);
+            const isCrit = Math.random() < (stats.critChance + (isFinisher ? 0.08 : 0));
+            const raw = stats.atk * comboMult * (0.9 + Math.random() * 0.22) * (isCrit ? 1.65 : 1);
             this.damageEnemy(en, raw, isCrit, angToEn, world, true, false);
             hitAny = true;
             if (isCrit) landedCrit = true;
@@ -720,8 +767,8 @@ export class CombatSystem {
     }
 
     if (hitAny) {
-      world.renderer.triggerShake(landedCrit ? 6 : isBareHand ? 2.4 : 4.2);
-      world.triggerHitStop(landedCrit ? 0.04 : 0.02);
+      world.renderer.triggerShake(landedCrit ? 6.5 : isFinisher ? 5.2 : isBareHand ? 2.4 : 4.2);
+      world.triggerHitStop(landedCrit ? 0.04 : isFinisher ? 0.03 : 0.02);
     }
   }
 
@@ -745,10 +792,11 @@ export class CombatSystem {
     const p = world.player;
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.WHIRLWIND_ENERGY);
     this.whirlwindCd = CONFIG.PLAYER.WHIRLWIND_COOLDOWN;
-    p.swingTimer = 0.36;
-    p.swingType = 'whirlwind';
+    p.skillAnimName = 'cast';
+    p.skillAnimTimer = 1.15;
+    p.skillAnimSeq = (p.skillAnimSeq || 0) + 1;
 
-    world.addSlashEffect(p.x, p.y - 12, 0, CONFIG.PLAYER.WHIRLWIND_RANGE, '#f5c85b', 'whirlwind');
+    world.addSlashEffect(p.x, p.y - 12, 0, CONFIG.PLAYER.WHIRLWIND_RANGE, '#f5c85b', 'shockwave');
     world.spawnParticles(p.x, p.y - 10, '#f5c85b', 16, 'circle');
     world.renderer.triggerShake(6.5);
     audio.playWhirlwind();
@@ -771,37 +819,67 @@ export class CombatSystem {
     return true;
   }
 
-  damageEnemy(en, rawDamage, isCrit, knockAngle, world, canStagger = true, exactDamage = false) {
+  /**
+   * Fórmula ARPG de mitigación por armadura: 100 / (100 + def).
+   * Compatible con llamadas directas de combate y con skills.js.
+   */
+  damageEnemy(en, rawDamage, isCritOrWorld, knockAngleOrUi, worldOrOpts, canStagger = true, exactDamage = false) {
+    let isCrit = Boolean(isCritOrWorld);
+    let knockAngle = knockAngleOrUi;
+    let world = worldOrOpts;
+    let fromSkill = false;
+
+    if (isCritOrWorld && typeof isCritOrWorld === 'object' && isCritOrWorld.player) {
+      world = isCritOrWorld;
+      const opts = worldOrOpts && typeof worldOrOpts === 'object' ? worldOrOpts : {};
+      isCrit = Boolean(opts.isCrit);
+      fromSkill = Boolean(opts.fromSkill);
+      exactDamage = true;
+      knockAngle = Math.atan2(en.y - world.player.y, en.x - world.player.x);
+    }
+
+    const now = Date.now();
+    const vulnMult =
+      !exactDamage && en.markedUntil && en.markedUntil > now && en.vulnPct > 0
+        ? 1 + en.vulnPct / 100
+        : 1;
+    const defVal = Math.max(0, Number(en.def) || 0);
+    const armorMitigation = 100 / (100 + defVal);
+
     const finalDmg = exactDamage
       ? Math.max(1, Math.round(rawDamage))
-      : Math.max(2, Math.round(rawDamage - en.def * 0.55));
+      : Math.max(2, Math.round(rawDamage * vulnMult * armorMitigation));
     en.hp = Math.max(0, en.hp - finalDmg);
     en.hitFlash = 0.16;
     this.setActiveTarget(en);
 
+    const safeAngle = Number.isFinite(knockAngle) ? knockAngle : 0;
     const kbMult = en.isBoss ? 0.36 : en.isHeroElite ? 0.65 : 1.0;
     const kbPower = (isCrit ? 245 : 160) * kbMult;
-    en.vx = Math.cos(knockAngle) * kbPower;
-    en.vy = Math.sin(knockAngle) * kbPower;
+    en.vx = Math.cos(safeAngle) * kbPower;
+    en.vy = Math.sin(safeAngle) * kbPower;
 
     if (canStagger && isCrit && en.windupTimer > 0 && !en.isBoss) {
       en.windupTimer = Math.min(en.windupDuration, en.windupTimer + 0.14);
     }
 
     audio.playHit(isCrit);
-    const hitColor =
-      en.isBoss || en.type === 'obsidian_golem'
-        ? '#fb923c'
-        : isCrit
-          ? '#f5c85b'
-          : '#ef5347';
-    world.spawnParticles(en.x, en.y - 16, hitColor, isCrit ? 11 : 6, isCrit ? 'shard' : 'circle');
-    world.addFloatingText(
-      en.x + (Math.random() - 0.5) * 14,
-      en.y - 38,
-      isCrit ? `CRIT ${finalDmg}!` : `-${finalDmg}`,
-      isCrit ? '#f5c85b' : '#fff5e0'
-    );
+    if (!fromSkill && world) {
+      const hitColor =
+        en.isBoss || en.type === 'obsidian_golem'
+          ? '#fb923c'
+          : isCrit
+            ? '#f5c85b'
+            : '#ef5347';
+      const textOffsetY = en.isBoss ? 60 : 38;
+      world.spawnParticles(en.x, en.y - 16, hitColor, isCrit ? 11 : 6, isCrit ? 'shard' : 'circle');
+      world.addFloatingText(
+        en.x + (Math.random() - 0.5) * 14,
+        en.y - textOffsetY,
+        isCrit ? `CRIT ${finalDmg}!` : `-${finalDmg}`,
+        isCrit ? '#f5c85b' : '#fff5e0'
+      );
+    }
 
     if (en.hp <= 0) {
       en.dead = true;
@@ -813,12 +891,13 @@ export class CombatSystem {
       en.deathPitch = 0;
 
       const launchSpeed = (isCrit ? 340 : 210) * (en.isBoss ? 0.42 : en.isHeroElite ? 0.72 : 1.0);
-      en.deathVx = Math.cos(knockAngle) * launchSpeed;
-      en.deathVy = Math.sin(knockAngle) * launchSpeed;
+      en.deathVx = Math.cos(safeAngle) * launchSpeed;
+      en.deathVy = Math.sin(safeAngle) * launchSpeed;
       en.deathVz = (isCrit ? 225 : 135) * (en.isBoss ? 0.5 : 1.0);
 
       en.windupTimer = 0;
       en.attackAnimTimer = 0;
+      en.stunTimer = 0;
       en.respawnTimer = en.respawnSeconds || CONFIG.COMBAT.ENEMY_RESPAWN_SEC;
       this.onEnemyDefeated(en, world);
     }
@@ -832,12 +911,19 @@ export class CombatSystem {
       bus.emit('toast', `¡${en.name} derrotado!`);
     }
 
-    world.spawnDeathBurst(en);
+    if (en.markedUntil && en.markedUntil > Date.now() && en.bonusGoldPct > 0) {
+      const baseGold = Math.round(((en.goldMin || 6) + (en.goldMax || 14)) * 0.5);
+      const extraGold = Math.max(2, Math.round(baseGold * (en.bonusGoldPct / 100)));
+      state.gold = (state.gold || 0) + extraGold;
+      world?.addFloatingText?.(en.x, en.y - 68, `+${extraGold} oro ⚖️`, '#facc15');
+    }
+
+    world?.spawnDeathBurst?.(en);
     worldLoot.spawnEnemyLootFountain(en, def, world);
-    world.renderer.triggerShake(en.isBoss ? 10 : en.isHeroElite ? 7.5 : 4.5);
+    world?.renderer?.triggerShake?.(en.isBoss ? 10 : en.isHeroElite ? 7.5 : 4.5);
 
     const xpGain = Math.round(en.xpReward || def?.xpReward || 25);
-    world.addFloatingText(en.x, en.y - 54, `+${xpGain} XP`, '#e7c278');
+    world?.addFloatingText?.(en.x, en.y - 54, `+${xpGain} XP`, '#e7c278');
 
     const leveled = addXP(xpGain);
     saveGame();
@@ -854,7 +940,10 @@ export class CombatSystem {
     const stats = getPlayerStats();
     if (stats.blockPct > 0 && Math.random() * 100 < stats.blockPct) {
       audio.playCraft();
-      world.addFloatingText(p.x, p.y - 48, 'Bloqueado', '#93c5fd');
+      p.blockAnimTimer = 0.55;
+      p.blockAnimSeq = (p.blockAnimSeq || 0) + 1;
+      world.spawnParticles(p.x, p.y - 20, '#60a5fa', 10, 'circle');
+      world.addFloatingText(p.x, p.y - 48, '🛡️ ¡Bloqueado!', '#93c5fd');
       p.invulnTimer = 0.28;
       return;
     }
@@ -873,17 +962,28 @@ export class CombatSystem {
       (stats.resistances?.[damageType] || 0) + (stats.resistances?.wear || 0) * 0.5;
     const resistMult = Math.max(0.25, 1 - resistPct / 100);
 
+    const skillBuffs = getActiveSkillBuffs();
+    const skillReduceMult = Math.max(0.2, 1 - (skillBuffs.dmgReducePct || 0) / 100);
+
     const incomingAtk = overrideRawAtk !== null ? overrideRawAtk : en.atk || 8;
     const dmg = Math.max(
       1,
-      Math.round((incomingAtk * mult * (0.88 + Math.random() * 0.24) - effectiveArmor * 0.72) * resistMult)
+      Math.round(
+        (incomingAtk * mult * (0.88 + Math.random() * 0.24) - effectiveArmor * 0.72) *
+          resistMult *
+          skillReduceMult
+      )
     );
     state.hp = Math.max(0, state.hp - dmg);
     p.hitFlash = 0.22;
     p.invulnTimer = 0.24;
 
+    if (p.swingTimer <= 0 && !world.gatherSession?.active) {
+      p.blockAnimTimer = 0.42;
+      p.blockAnimSeq = (p.blockAnimSeq || 0) + 1;
+    }
+
     if (world.gatherSession?.active) {
-      // Mientras tala o pica permanece firme en el sitio (sin empuje que lo saque de la veta/árbol)
       p.vx = 0;
       p.vy = 0;
     } else {
@@ -920,7 +1020,7 @@ export class CombatSystem {
     bus.emit('state_changed');
   }
 
-  // Emboscada controlada al auto-minar/auto-talar vetas grandes fuera de zona segura (Punto 4)
+  // Emboscada controlada al auto-minar/auto-talar vetas grandes fuera de zona segura
   spawnMiningAmbush(world, node) {
     const isl = world?.island;
     if (!isl || isl.isSafeZone) return false;
@@ -958,9 +1058,9 @@ export class CombatSystem {
     }
 
     const loadout = rollLoadout(def, false);
-    const maxHp = scaled.maxHp;
+    const maxHp = Math.round(scaled.maxHp * ENEMY_HP_MULT);
     const atk = Math.round(scaled.atk + (loadout?.atkBonus || 0));
-    const armorDef = Math.round(scaled.defStat + (loadout?.defBonus || 0));
+    const armorDef = Math.round((scaled.defStat + (loadout?.defBonus || 0)) * ENEMY_DEF_MULT);
 
     const ambushEnemy = {
       uid: `amb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1005,6 +1105,7 @@ export class CombatSystem {
       attackTimer: 0.9,
       attackCounter: 0,
       healTimer: 2.0,
+      stunTimer: 0,
       windupTimer: 0,
       windupDuration: 0,
       attackAnimTimer: 0,

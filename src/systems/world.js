@@ -1,3 +1,6 @@
+// ============================================================================
+// Mercadere — Motor de Mundo, Recolección, Cuevas y Baúl Admin (v4.0)
+// ============================================================================
 import { CONFIG } from '../config/constants.js';
 import {
   GameData,
@@ -5,6 +8,7 @@ import {
   FIXED_DAYLIGHT_TIME,
   getPlayerStats,
   getIslandConstructions,
+  getAdminChestCount,
   addItem,
   removeItem,
   recordGathered,
@@ -13,12 +17,19 @@ import {
   enterIslandCave,
   exitIslandCave
 } from '../core/state.js';
-import { isPlantingAllowedOnIsland, getZoneAtPosition } from '../data/islands.js';
+import {
+  isPlantingAllowedOnIsland,
+  getZoneAtPosition,
+  getIslandAdminChest
+} from '../data/islands.js';
+import { bus } from '../core/eventBus.js';
 import { audio } from '../core/audio.js';
 import { combat } from './combat.js';
 import { building } from './building.js';
 import { refuge } from './refuge.js';
 import { worldLoot } from './loot.js';
+import { getActiveSkillBuffs } from './skills.js';
+import { HERO_ANIM_CONFIG } from '../render/modelLoader.js';
 import { isPointInsideIsland } from '../render/textures.js';
 
 const MAX_PARTICLES = 160;
@@ -26,28 +37,108 @@ const LOCO_DEADZONE = 0.06;
 const LOCO_WALK_THRESHOLD = 0.52;
 const BARE_HAND_ITEMS = new Set(['roble', 'piedra']);
 
-// Cargas por nivel de veta/árbol (Punto 4)
 const NODE_CHARGES_BY_TIER = Object.freeze({
-  1: { charges: 10, scale: 1.0, treeR: 18, rockR: 19 },
-  2: { charges: 15, scale: 1.15, treeR: 20, rockR: 22 },
-  3: { charges: 20, scale: 1.29, treeR: 22, rockR: 25 },
-  4: { charges: 25, scale: 1.42, treeR: 24, rockR: 26 }
+  1: Object.freeze({ charges: 10, scale: 1.0, treeR: 18, rockR: 19 }),
+  2: Object.freeze({ charges: 15, scale: 1.15, treeR: 20, rockR: 22 }),
+  3: Object.freeze({ charges: 20, scale: 1.29, treeR: 22, rockR: 25 }),
+  4: Object.freeze({ charges: 25, scale: 1.42, treeR: 24, rockR: 26 })
+});
+
+const GATHER_DURATION_TABLE = Object.freeze({
+  1: Object.freeze({ 1: 11.5, 2: 21.5 }),
+  2: Object.freeze({ 1: 8.5, 2: 12.0, 3: 21.0 }),
+  3: Object.freeze({ 1: 5.5, 2: 8.0, 3: 11.5, 4: 20.0 }),
+  4: Object.freeze({ 1: 3.5, 2: 5.5, 3: 8.0, 4: 11.5 }),
+  5: Object.freeze({ 1: 3.2, 2: 5.2, 3: 7.5, 4: 10.8 }),
+  6: Object.freeze({ 1: 3.0, 2: 4.8, 3: 7.0, 4: 10.0 })
+});
+
+const NPC_ICON_MAP = Object.freeze({
+  market: 'market_scales',
+  craft: 'craft_anvil',
+  alchemy: 'pocion_ambrosia',
+  quests: 'quest_scroll',
+  refuge: 'refuge_house',
+  safety: 'sail_ship',
+  map: 'sail_ship'
+});
+
+const NPC_LABEL_MAP = Object.freeze({
+  market: 'Mercado',
+  craft: 'Herrero',
+  alchemy: 'Alquimia',
+  quests: 'Gremio',
+  refuge: 'Refugio',
+  safety: 'Safety',
+  map: 'Viajar'
+});
+
+const BUILDING_ICON_MAP = Object.freeze({
+  market: 'market_scales',
+  craft: 'craft_anvil',
+  alchemy: 'pocion_ambrosia',
+  guild: 'quest_scroll',
+  dock: 'sail_ship',
+  admin_chest: 'storage_chest'
+});
+
+const BUILDING_MODAL_MAP = Object.freeze({
+  market: 'market',
+  craft: 'blacksmith',
+  alchemy: 'alchemy',
+  guild: 'quests',
+  dock: 'map',
+  admin_chest: 'admin_chest'
+});
+
+const STATION_SHORT_LABELS = Object.freeze({
+  campfire: 'Hoguera',
+  stone_cottage: 'Casa',
+  refuge_house: 'Refugio',
+  healing_shrine: 'Templo',
+  alchemy_tower: 'Torre',
+  private_shipyard: 'Muelle',
+  treasure_vault: 'Bóveda',
+  hephaestus_anvil: 'Yunque',
+  bronze_brazier: 'Brasero',
+  market_stall: 'Puesto',
+  stone_warehouse: 'Almacén',
+  artisan_forge: 'Forja',
+  watchtower: 'Torre'
+});
+
+const ZONE_COLORS = Object.freeze({
+  boss: '#f87171',
+  elite: '#f5c85b',
+  mining_cave: '#7dd3fc',
+  logging: '#86efac',
+  fishing: '#67e8f9',
+  farming: '#fdba74',
+  planting: '#a3e635',
+  admin_chest: '#f8ca54'
 });
 
 /**
  * Calcula elegibilidad, tiempo continuo por unidad y costo energético
- * según el nivel del nodo y el nivel de herramienta equipada/poseída.
+ * según el nivel del nodo y el nivel de herramienta poseída.
  */
 export function getGatherProfile(node, ownedToolLevel = 0) {
   if (!node) {
-    return { allowed: false, bareHand: false, penalized: false, duration: 0, energyCost: 0, toolLevel: 0, reason: '' };
+    return {
+      allowed: false,
+      bareHand: false,
+      penalized: false,
+      duration: 0,
+      energyCost: 0,
+      toolLevel: 0,
+      reason: ''
+    };
   }
   const isTree = node.kind === 'tree';
   const toolName = isTree ? 'Hacha' : 'Pico';
   const tier = Math.max(1, Math.min(4, Number(node.tier) || 1));
   const toolLv = Math.max(0, Math.floor(Number(ownedToolLevel) || 0));
 
-  // Mano limpia (Punto 1): solo árboles comunes (roble) y piedra básica (piedra), lento (~16s) y mayor gasto de energía
   if (toolLv <= 0) {
     if (!BARE_HAND_ITEMS.has(node.item)) {
       return {
@@ -71,7 +162,6 @@ export function getGatherProfile(node, ownedToolLevel = 0) {
     };
   }
 
-  // Bloquear nodos 2 o más niveles por encima de la herramienta (Punto 4)
   const diff = tier - toolLv;
   if (diff >= 2) {
     return {
@@ -85,16 +175,7 @@ export function getGatherProfile(node, ownedToolLevel = 0) {
     };
   }
 
-  // Matriz de tiempos por unidad (segundos) según herramienta vs tier del nodo
-  const durationTable = {
-    1: { 1: 11.5, 2: 21.5 },
-    2: { 1: 8.5, 2: 12.0, 3: 21.0 },
-    3: { 1: 5.5, 2: 8.0, 3: 11.5, 4: 20.0 },
-    4: { 1: 3.5, 2: 5.5, 3: 8.0, 4: 11.5 },
-    5: { 1: 3.2, 2: 5.2, 3: 7.5, 4: 10.8 },
-    6: { 1: 3.0, 2: 4.8, 3: 7.0, 4: 10.0 }
-  };
-  const row = durationTable[Math.min(6, toolLv)] || durationTable[4];
+  const row = GATHER_DURATION_TABLE[Math.min(6, toolLv)] || GATHER_DURATION_TABLE[4];
   const duration = row[tier] || 12.0;
 
   return {
@@ -109,16 +190,12 @@ export function getGatherProfile(node, ownedToolLevel = 0) {
 }
 
 function emitBus(event, payload) {
-  const b = globalThis.bus;
+  const b = bus || globalThis.bus;
   if (b && typeof b.emit === 'function') {
     b.emit(event, payload);
   }
 }
 
-/**
- * Construye un descriptor de mapa compatible con el renderer y combate
- * para el interior de la cueva de minería de una isla.
- */
 function buildCaveMapDescriptor(surfaceIsland) {
   const cave = surfaceIsland?.cave;
   if (!cave || !cave.interior) return null;
@@ -143,6 +220,7 @@ function buildCaveMapDescriptor(surfaceIsland) {
     spawn: { x: interior.spawn.x, y: interior.spawn.y },
     exit: { ...interior.exit },
     cave: null,
+    adminChest: null,
     zones: [],
     buildings: [],
     ruins: [],
@@ -173,6 +251,13 @@ function buildCaveMapDescriptor(surfaceIsland) {
   };
 }
 
+function getBuildingAnchor(b) {
+  const cx = b.x + b.w * 0.5;
+  if (b.type === 'admin_chest') return { cx, cy: b.y + b.h * 0.5 };
+  if (b.type === 'dock') return { cx, cy: b.y + 52 };
+  return { cx, cy: b.y + b.h };
+}
+
 export class WorldSystem {
   constructor(renderer) {
     this.renderer = renderer;
@@ -191,6 +276,8 @@ export class WorldSystem {
     this.moveTarget = null;
     this.hitStopTimer = 0;
     this.gatherSession = null;
+    this._gatherSeq = 0;
+    this._lastToolWarnAt = 0;
 
     this.player = {
       x: 800,
@@ -210,7 +297,15 @@ export class WorldSystem {
       swingDuration: CONFIG.PLAYER.MELEE_SWING_DURATION,
       swingSeq: 0,
       swingType: 'mace',
+      swingKind: null,
+      swingAnim: null,
       swingIcon: '⚔️',
+      comboStep: 0,
+      skillAnimName: null,
+      skillAnimTimer: 0,
+      skillAnimSeq: 0,
+      blockAnimTimer: 0,
+      blockAnimSeq: 0,
       hitFlash: 0,
       invulnTimer: 0
     };
@@ -232,6 +327,12 @@ export class WorldSystem {
     this.player.locoMode = 'idle';
     this.player.moving = false;
     this.player.swingTimer = 0;
+    this.player.swingKind = null;
+    this.player.swingAnim = null;
+    this.player.comboStep = 0;
+    this.player.skillAnimTimer = 0;
+    this.player.skillAnimName = null;
+    this.player.blockAnimTimer = 0;
     this.player.invulnTimer = 0;
     this.gatherSession = null;
     this.nearestNode = null;
@@ -254,14 +355,12 @@ export class WorldSystem {
       state.visitedIslands.push(isl.id);
     }
 
-    // Si viajamos a otra isla o forzamos superficie, limpiar estado de cueva
     if (options.forceSurface || (state.inCave && state.caveIslandId !== isl.id)) {
       state.inCave = false;
       state.caveIslandId = null;
       state.caveReturnPos = null;
     }
 
-    // Reanudar dentro de la cueva si la partida guardada estaba adentro
     if (!options.forceSurface && state.inCave && state.caveIslandId === isl.id && isl.cave) {
       this.activateCaveMap(isl);
       return;
@@ -434,14 +533,25 @@ export class WorldSystem {
 
       if (isl.spawn && Math.hypot(x - isl.spawn.x, y - isl.spawn.y) < 160) return true;
 
-      // Mantener despejada la boca de la cueva
+      const adminChest = getIslandAdminChest(isl);
+      if (adminChest && Math.hypot(x - adminChest.x, y - adminChest.y) < 115) return true;
+
+      for (const b of isl.buildings || []) {
+        const cx = b.x + b.w * 0.5;
+        const cy = b.y + b.h * 0.5;
+        const clearance = Math.max(b.w, b.h) * 0.65 + 48;
+        if (Math.hypot(x - cx, y - cy) < clearance) return true;
+      }
+
       if (isl.cave?.entrance) {
         if (Math.hypot(x - isl.cave.entrance.x, y - isl.cave.entrance.y) < 125) return true;
       }
 
-      // Mantener despejadas arenas de Jefe y Élite
       for (const z of isl.zones || []) {
-        if ((z.type === 'boss' || z.type === 'elite') && Math.hypot(x - z.x, y - z.y) < Math.min(220, z.radius * 0.72)) {
+        if (
+          (z.type === 'boss' || z.type === 'elite') &&
+          Math.hypot(x - z.x, y - z.y) < Math.min(220, z.radius * 0.72)
+        ) {
           return true;
         }
       }
@@ -482,6 +592,7 @@ export class WorldSystem {
       ripple: 0.85,
       enemyRef: null,
       npcRef: null,
+      buildingRef: null,
       constructionRef: null,
       cavePortal: null,
       lootRef: lootEnt
@@ -520,7 +631,6 @@ export class WorldSystem {
   setMoveTarget(worldX, worldY) {
     if (!this.island) return;
 
-    // Prioridad 1: Botín en el suelo
     const tappedLoot = worldLoot.findNearestLoot(worldX, worldY, 64);
     if (tappedLoot) {
       this.selectedNode = null;
@@ -528,7 +638,6 @@ export class WorldSystem {
       return;
     }
 
-    // Prioridad 2: Enemigo tocado
     const tappedEnemy = combat.findNearestEnemy(worldX, worldY, 48);
     if (tappedEnemy) {
       this.selectedNode = null;
@@ -548,7 +657,6 @@ export class WorldSystem {
       return;
     }
 
-    // Prioridad 3: Portal de entrada/salida de Cueva de Minería
     if (!this.isInCave && this.island.cave?.entrance) {
       const ent = this.island.cave.entrance;
       if (Math.hypot(worldX - ent.x, worldY - ent.y) <= (ent.radius || 80)) {
@@ -575,7 +683,6 @@ export class WorldSystem {
       }
     }
 
-    // Prioridad 4: NPC interactivo
     for (const npc of this.island.npcs || []) {
       if (Math.hypot(worldX - npc.x, worldY - npc.y) <= 44) {
         this.selectedNode = null;
@@ -589,8 +696,29 @@ export class WorldSystem {
       }
     }
 
-    // Prioridad 5: Estación física del mapa (baúl, mesa, horno, etc.)
+    // Toque directo en edificios fijos de la isla (incluido el Baúl Admin)
     if (!this.isInCave) {
+      for (const b of this.island.buildings || []) {
+        const hitPad = b.type === 'admin_chest' ? 18 : 10;
+        const inBox =
+          worldX >= b.x - hitPad &&
+          worldX <= b.x + b.w + hitPad &&
+          worldY >= b.y - hitPad &&
+          worldY <= b.y + b.h + hitPad;
+        if (!inBox) continue;
+
+        this.selectedNode = null;
+        const { cx, cy } = getBuildingAnchor(b);
+        const interactR = b.type === 'admin_chest' ? 96 : CONFIG.PLAYER.INTERACT_BUILDING_RANGE;
+        if (Math.hypot(cx - this.player.x, cy - this.player.y) <= interactR) {
+          this.interactWithBuilding(b);
+          this.clearMoveTarget();
+          return;
+        }
+        this.moveTarget = { x: cx, y: cy, ripple: 1.0, buildingRef: b };
+        return;
+      }
+
       for (const c of getIslandConstructions(this.island.id)) {
         const def = GameData.buildingMap[c.type];
         if (!def || def.isFarmPlot) continue;
@@ -609,7 +737,6 @@ export class WorldSystem {
       }
     }
 
-    // Prioridad 6: Roca/Veta o Árbol tocado -> seleccionar y caminar para recolectar
     const tappedNode = this.findNodeAtPoint(worldX, worldY, 26);
     if (tappedNode) {
       this.selectedNode = tappedNode;
@@ -639,6 +766,7 @@ export class WorldSystem {
       ripple: 1.0,
       enemyRef: null,
       npcRef: null,
+      buildingRef: null,
       constructionRef: null,
       nodeRef: null,
       cavePortal: null,
@@ -648,6 +776,20 @@ export class WorldSystem {
 
   clearMoveTarget() {
     this.moveTarget = null;
+  }
+
+  interactWithBuilding(b) {
+    if (!b) return;
+    audio.playPlant();
+    if (b.action === 'safety') {
+      emitBus('travel_instant', 'isla_verde');
+      return;
+    }
+    if (b.action === 'admin_chest' || b.type === 'admin_chest') {
+      emitBus('open_modal', 'admin_chest');
+      return;
+    }
+    emitBus('open_modal', BUILDING_MODAL_MAP[b.type] || 'market');
   }
 
   interactWithConstruction(c) {
@@ -700,25 +842,22 @@ export class WorldSystem {
       this.currentZoneId = nextId;
       emitBus('zone_changed', { islandId: this.island.id, zone });
       if (zone && zone.type !== 'safe_shore') {
-        const zoneColors = {
-          boss: '#f87171',
-          elite: '#f5c85b',
-          mining_cave: '#7dd3fc',
-          logging: '#86efac',
-          fishing: '#67e8f9',
-          farming: '#fdba74',
-          planting: '#a3e635'
-        };
-        this.addFloatingText(this.player.x, this.player.y - 54, zone.name, zoneColors[zone.type] || '#f8fafc');
+        const label =
+          zone.type === 'admin_chest'
+            ? (() => {
+                const pending = getAdminChestCount();
+                return pending > 0 ? `Baúl Admin (${pending})` : zone.name;
+              })()
+            : zone.name;
+        this.addFloatingText(this.player.x, this.player.y - 54, label, ZONE_COLORS[zone.type] || '#f8fafc');
       }
     }
   }
 
-  update(dt, input, paused = false) {
-    // Luz diurna permanente (sin ciclo día/noche ni cambio automático de días)
+  update(rawDt, input, paused = false) {
+    const dt = Math.min(0.1, Math.max(0, Number(rawDt) || 0));
     state.timeOfDay = FIXED_DAYLIGHT_TIME;
 
-    // Micro-pausa de impacto (Hit-stop) para peso en golpes fuertes
     if (!paused && this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       return;
@@ -732,7 +871,6 @@ export class WorldSystem {
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
     if (!paused && this.island) {
-      // Empuje físico al recibir golpes (bloqueado mientras tala o pica para no desplazar al personaje)
       if (this.gatherSession?.active) {
         p.vx = 0;
         p.vy = 0;
@@ -801,6 +939,11 @@ export class WorldSystem {
             stopDist = 72;
           } else if (this.moveTarget.npcRef) {
             stopDist = 68;
+          } else if (this.moveTarget.buildingRef) {
+            stopDist =
+              this.moveTarget.buildingRef.type === 'admin_chest'
+                ? 76
+                : Math.max(76, CONFIG.PLAYER.INTERACT_BUILDING_RANGE - 18);
           } else if (this.moveTarget.constructionRef) {
             const cDef = GameData.buildingMap[this.moveTarget.constructionRef.type];
             stopDist = Math.max(66, cDef ? Math.max(cDef.w, cDef.h) * 0.55 + 32 : 70);
@@ -823,6 +966,8 @@ export class WorldSystem {
               return;
             } else if (target.npcRef) {
               this.interactWithNpc(target.npcRef);
+            } else if (target.buildingRef) {
+              this.interactWithBuilding(target.buildingRef);
             } else if (target.constructionRef) {
               this.interactWithConstruction(target.constructionRef);
             } else if (target.nodeRef) {
@@ -841,9 +986,10 @@ export class WorldSystem {
         this.moveTarget.ripple = Math.max(0, this.moveTarget.ripple - dt * 1.4);
       }
 
-      // Curva analógica sincronizada con HERO_ANIM_CONFIG (0.06..0.52 caminar, >0.52..1.0 correr)
-      const walkMax = stats.walkSpeed || CONFIG.PLAYER.WALK_SPEED;
-      const runMax = stats.speed || CONFIG.PLAYER.BASE_SPEED;
+      const skillBuffs = getActiveSkillBuffs();
+      const speedBuffMult = 1 + (skillBuffs.moveSpeedPct || 0) / 100;
+      const walkMax = (stats.walkSpeed || CONFIG.PLAYER.WALK_SPEED) * speedBuffMult;
+      const runMax = (stats.speed || CONFIG.PLAYER.BASE_SPEED) * speedBuffMult;
       const minWalkSpeed = 18;
       let targetSpeed = 0;
 
@@ -913,15 +1059,22 @@ export class WorldSystem {
       p.moving = p.moveMagnitude >= LOCO_DEADZONE;
       if (p.moving) {
         p.walkCycle += dt * (actualSpeed / Math.max(1, walkMax));
-        if (actualSpeed > walkMax * 0.72 && Math.random() < dt * 5.0 && this.particles.length < MAX_PARTICLES) {
-          const ndx = (p.x - prevX) / Math.max(0.001, Math.hypot(p.x - prevX, p.y - prevY));
+        const isSpeedBuffed = (skillBuffs.moveSpeedPct || 0) > 0;
+        const dustChance = isSpeedBuffed ? dt * 10.0 : dt * 5.0;
+        if (actualSpeed > walkMax * 0.72 && Math.random() < dustChance && this.particles.length < MAX_PARTICLES) {
+          const stepDist = Math.max(0.001, Math.hypot(p.x - prevX, p.y - prevY));
+          const ndx = (p.x - prevX) / stepDist;
           this.particles.push({
             x: p.x + (Math.random() - 0.5) * 10,
             y: p.y + 4,
             vx: -ndx * 14 + (Math.random() - 0.5) * 12,
             vy: -8 - Math.random() * 12,
-            size: 2.2 + Math.random() * 1.8,
-            color: this.isInCave ? 'rgba(148, 163, 184, 0.55)' : 'rgba(215, 195, 155, 0.65)',
+            size: isSpeedBuffed ? 3.0 + Math.random() * 1.8 : 2.2 + Math.random() * 1.8,
+            color: isSpeedBuffed
+              ? 'rgba(52, 211, 153, 0.75)'
+              : this.isInCave
+                ? 'rgba(148, 163, 184, 0.55)'
+                : 'rgba(215, 195, 155, 0.65)',
             shape: 'circle',
             life: 0.4,
             gravity: 25
@@ -952,7 +1105,6 @@ export class WorldSystem {
     worldLoot.update(dt, this, paused);
     refuge.updateFurnaces(dt);
 
-    // Actualizar nodos de tala y minería
     for (let i = 0; i < this.nodes.length; i++) {
       const n = this.nodes[i];
       if (n.hitFlash > 0) n.hitFlash = Math.max(0, n.hitFlash - dt);
@@ -966,7 +1118,6 @@ export class WorldSystem {
       }
     }
 
-    // Motas atmosféricas
     for (let i = 0; i < this.ambientMotes.length; i++) {
       const m = this.ambientMotes[i];
       m.phase += dt * 1.4;
@@ -974,7 +1125,6 @@ export class WorldSystem {
       m.y += Math.sin(m.phase) * m.speed * 0.55 * dt;
     }
 
-    // Partículas (O(1) swap-and-pop)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.x += pt.vx * dt;
@@ -992,7 +1142,6 @@ export class WorldSystem {
       }
     }
 
-    // Textos flotantes
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.y -= 34 * dt;
@@ -1003,7 +1152,6 @@ export class WorldSystem {
       }
     }
 
-    // Efectos de tajo / ondas expansivas
     for (let i = this.slashEffects.length - 1; i >= 0; i--) {
       const fx = this.slashEffects[i];
       const rate = fx.kind === 'whirlwind' ? 2.6 : fx.kind === 'shockwave' ? 2.8 : 4.6;
@@ -1019,7 +1167,7 @@ export class WorldSystem {
 
   updatePassiveHealing(dt, stats) {
     const p = this.player;
-    let hpRate = 0;
+    let hpRate = stats.masteryBonuses?.hpRegenPerSec || 0;
     let enRate = 0;
 
     if (this.island.isSafeZone) {
@@ -1066,6 +1214,10 @@ export class WorldSystem {
       }
     }
 
+    if (enRate > 0) {
+      enRate *= 1 + (stats.masteryBonuses?.energyRegenPct || 0) / 100;
+    }
+
     if (hpRate > 0 && state.hp < stats.maxHp) {
       state.hp = Math.min(stats.maxHp, state.hp + hpRate * dt);
     }
@@ -1104,6 +1256,10 @@ export class WorldSystem {
 
     for (const b of isl.buildings || []) {
       if (b.type === 'dock') continue;
+      if (b.type === 'admin_chest') {
+        if (x > b.x + 4 && x < b.x + b.w - 4 && y > b.y + 6 && y < b.y + b.h - 4) return true;
+        continue;
+      }
       if (x > b.x - 10 && x < b.x + b.w + 10 && y > b.y + 12 && y < b.y + b.h + 10) return true;
     }
 
@@ -1147,7 +1303,6 @@ export class WorldSystem {
     const p = this.player;
     const candidates = [];
 
-    // 1. Enemigo cercano
     const nearEnemy = combat.findNearestEnemy(p.x, p.y, CONFIG.PLAYER.MELEE_RANGE + 34);
     if (nearEnemy) {
       candidates.push({
@@ -1162,7 +1317,6 @@ export class WorldSystem {
       });
     }
 
-    // 2. Botín en el suelo
     const nearLoot = worldLoot.findNearestLoot(p.x, p.y, 66);
     if (nearLoot && nearLoot.settled) {
       candidates.push({
@@ -1177,7 +1331,6 @@ export class WorldSystem {
       });
     }
 
-    // 3. Entrada / Salida de Cueva de Minería
     if (!this.isInCave && this.island.cave?.entrance) {
       const ent = this.island.cave.entrance;
       const d = Math.hypot(ent.x - p.x, ent.y - p.y);
@@ -1210,25 +1363,6 @@ export class WorldSystem {
       }
     }
 
-    // 4. NPCs interactivos
-    const npcIconMap = {
-      market: 'market_scales',
-      craft: 'craft_anvil',
-      alchemy: 'pocion_ambrosia',
-      quests: 'quest_scroll',
-      refuge: 'refuge_house',
-      safety: 'sail_ship',
-      map: 'sail_ship'
-    };
-    const npcLabelMap = {
-      market: 'Mercado',
-      craft: 'Herrero',
-      alchemy: 'Alquimia',
-      quests: 'Gremio',
-      refuge: 'Refugio',
-      safety: 'Safety',
-      map: 'Viajar'
-    };
     for (const npc of this.island.npcs || []) {
       const d = Math.hypot(npc.x - p.x, npc.y - p.y);
       if (d < 86) {
@@ -1239,68 +1373,50 @@ export class WorldSystem {
           ref: npc,
           x: npc.x,
           y: npc.y,
-          iconKey: npcIconMap[npc.role] || 'hero_shield',
-          label: npcLabelMap[npc.role] || npc.name
+          iconKey: NPC_ICON_MAP[npc.role] || 'hero_shield',
+          label: NPC_LABEL_MAP[npc.role] || npc.name
         });
       }
     }
 
-    // 5. Edificios de ciudad / muelle
-    const bIconMap = {
-      market: 'market_scales',
-      craft: 'craft_anvil',
-      alchemy: 'pocion_ambrosia',
-      guild: 'quest_scroll',
-      dock: 'sail_ship'
-    };
     for (const b of this.island.buildings || []) {
-      const cx = b.x + b.w / 2;
-      const cy = b.type === 'dock' ? b.y + 52 : b.y + b.h;
+      const isAdminChest = b.type === 'admin_chest' || b.action === 'admin_chest';
+      const { cx, cy } = getBuildingAnchor(b);
       const d = Math.hypot(cx - p.x, cy - p.y);
-      if (d < CONFIG.PLAYER.INTERACT_BUILDING_RANGE) {
-        const shortLabel =
-          b.action === 'safety'
-            ? 'Safety'
-            : b.type === 'dock'
-              ? 'Zarpar'
-              : b.type === 'market'
-                ? 'Mercado'
-                : b.type === 'craft'
-                  ? 'Herrero'
-                  : b.type === 'alchemy'
-                    ? 'Alquimia'
-                    : 'Gremio';
+      const range = isAdminChest ? 96 : CONFIG.PLAYER.INTERACT_BUILDING_RANGE;
+      if (d < range) {
+        let shortLabel;
+        if (isAdminChest) {
+          const pending = getAdminChestCount();
+          shortLabel = pending > 0 ? `Baúl Admin (${pending})` : 'Baúl Admin';
+        } else if (b.action === 'safety') {
+          shortLabel = 'Safety';
+        } else if (b.type === 'dock') {
+          shortLabel = 'Zarpar';
+        } else if (b.type === 'market') {
+          shortLabel = 'Mercado';
+        } else if (b.type === 'craft') {
+          shortLabel = 'Herrero';
+        } else if (b.type === 'alchemy') {
+          shortLabel = 'Alquimia';
+        } else {
+          shortLabel = 'Gremio';
+        }
+
         candidates.push({
-          priority: 2,
+          priority: isAdminChest ? 1.6 : 2,
           d,
           kind: 'building',
           ref: b,
           x: cx,
           y: cy,
-          iconKey: bIconMap[b.type] || 'build_temple',
+          iconKey: BUILDING_ICON_MAP[b.type] || 'build_temple',
           label: shortLabel
         });
       }
     }
 
-    // 6. Construcciones de Isla Privada y estaciones de Safety
     if (!this.isInCave) {
-      const stationShortLabels = {
-        campfire: 'Hoguera',
-        stone_cottage: 'Casa',
-        refuge_house: 'Refugio',
-        healing_shrine: 'Templo',
-        alchemy_tower: 'Torre',
-        private_shipyard: 'Muelle',
-        treasure_vault: 'Bóveda',
-        hephaestus_anvil: 'Yunque',
-        bronze_brazier: 'Brasero',
-        market_stall: 'Puesto',
-        stone_warehouse: 'Almacén',
-        artisan_forge: 'Forja',
-        watchtower: 'Torre'
-      };
-
       for (const c of getIslandConstructions(this.island.id)) {
         const def = GameData.buildingMap[c.type];
         if (!def || def.isFarmPlot) continue;
@@ -1377,14 +1493,13 @@ export class WorldSystem {
               x: c.x,
               y: c.y,
               iconKey: def.iconKey,
-              label: stationShortLabels[c.type] || 'Usar'
+              label: STATION_SHORT_LABELS[c.type] || 'Usar'
             });
           }
         }
       }
     }
 
-    // 7. Parcelas de cultivo (únicamente en Isla Privada)
     if (isPlantingAllowedOnIsland(this.island)) {
       const farmState = state.farms[this.island.id] || {};
       for (const plot of this.getAllFarmPlots()) {
@@ -1412,7 +1527,6 @@ export class WorldSystem {
       }
     }
 
-    // 8. Zonas de pesca
     for (const spot of this.island.resources?.fish || []) {
       const d = Math.hypot(spot.x - p.x, spot.y - p.y);
       if (d < CONFIG.PLAYER.INTERACT_FISH_RANGE) {
@@ -1429,7 +1543,6 @@ export class WorldSystem {
       }
     }
 
-    // 9. Árboles (tala) y rocas/vetas (minería) con rango proporcional al tamaño del nodo
     let closestNode = null;
     let closestNodeDist = Infinity;
     for (const n of this.nodes) {
@@ -1512,16 +1625,7 @@ export class WorldSystem {
     }
 
     if (t.kind === 'building') {
-      if (t.ref.action === 'safety') {
-        emitBus('travel_instant', 'isla_verde');
-        return;
-      }
-      if (t.ref.type === 'alchemy') {
-        emitBus('open_modal', 'alchemy');
-        return;
-      }
-      const map = { market: 'market', craft: 'blacksmith', guild: 'quests', dock: 'map' };
-      emitBus('open_modal', map[t.ref.type] || 'market');
+      this.interactWithBuilding(t.ref);
       return;
     }
 
@@ -1570,6 +1674,52 @@ export class WorldSystem {
     return this.startGather(node, auto);
   }
 
+  hitResource(node, { powerMult = 1.5, bonusDropPct = 0 } = {}) {
+    if (!node || node.depleted || (node.charges || 0) <= 0) return false;
+    const isTree = node.kind === 'tree';
+    const stats = getPlayerStats();
+    const masteryDoublePct =
+      (stats.masteryBonuses?.doubleGatherPct || 0) + (stats.masteryBonuses?.doubleDropPct || 0);
+    const extraRoll = Math.random() * 100 < bonusDropPct + masteryDoublePct ? 1 : 0;
+    const qty = Math.min(node.charges, 1 + extraRoll);
+
+    const added = addItem(node.item, qty);
+    if (added <= 0) {
+      audio.playError();
+      this.addFloatingText(this.player.x, this.player.y - 46, '¡Mochila llena!', '#f5c85b');
+      return false;
+    }
+
+    node.charges = Math.max(0, (node.charges || 1) - 1);
+    node.hp = node.charges;
+    node.hitFlash = 0.25;
+
+    recordGathered(node.item, added);
+    const itemObj = GameData.itemMap[node.item];
+    this.renderer.triggerShake(Math.min(5, 2.5 * powerMult));
+    this.addFloatingText(
+      node.x,
+      node.y - 44,
+      `+${added} ${itemObj?.name || node.item}`,
+      extraRoll > 0 ? '#fde047' : '#56c286'
+    );
+
+    const xpGain = Math.max(4, Math.round(5 * (node.tier || 1)));
+    if (addXP(xpGain)) emitBus('level_up', { level: state.level });
+
+    if (node.charges <= 0) {
+      node.depleted = true;
+      node.respawnTimer = this.isInCave ? 28 : 34;
+      this.spawnParticles(node.x, node.y - 16, isTree ? '#b77935' : '#cbd5e1', 12, 'shard');
+      this.addFloatingText(node.x, node.y - 60, isTree ? 'Árbol agotado' : 'Veta agotada', '#e2e8f0');
+      if (this.gatherSession?.node === node) this.cancelGather('depleted');
+    }
+
+    saveGame();
+    emitBus('state_changed');
+    return true;
+  }
+
   startGather(node, auto = false) {
     if (!node || node.depleted || (node.charges || 0) <= 0) return false;
     this.selectedNode = node;
@@ -1582,8 +1732,12 @@ export class WorldSystem {
     if (!profile.allowed) {
       audio.playError();
       const reason = profile.reason || 'Herramienta insuficiente';
-      this.addFloatingText(node.x, node.y - 38, reason, '#ff7b72');
-      emitBus('toast', reason);
+      const now = Date.now();
+      if (now - this._lastToolWarnAt >= 2500) {
+        this._lastToolWarnAt = now;
+        this.addFloatingText(node.x, node.y - 38, reason, '#ff7b72');
+        emitBus('toast', reason);
+      }
       return false;
     }
 
@@ -1606,12 +1760,15 @@ export class WorldSystem {
       return false;
     }
 
-    // Equipar automáticamente la herramienta correspondiente (o manos libres si recolecta a mano)
     if (ownedMatchLevel > 0) {
       state.equipment.activeHand = matchingToolKey;
     } else if (state.equipment.activeHand === 'weapon') {
       state.equipment.activeHand = 'none';
     }
+
+    const stats = getPlayerStats();
+    const gatherSpeedPct = stats.masteryBonuses?.gatherSpeedPct || 0;
+    const effectiveDuration = Math.max(1.8, profile.duration / (1 + gatherSpeedPct / 100));
 
     const computeGatherMana = (isAuto, energyCost, duration) => {
       const mult = isAuto ? CONFIG.PLAYER.AUTO_GATHER_MANA_MULT : 1;
@@ -1622,7 +1779,6 @@ export class WorldSystem {
       };
     };
 
-    // Si ya estamos extrayendo el mismo nodo, activar auto-minar/auto-talar sin reiniciar progreso
     if (this.gatherSession?.active && this.gatherSession.node === node) {
       if (auto && !this.gatherSession.auto) {
         this.gatherSession.auto = true;
@@ -1649,22 +1805,32 @@ export class WorldSystem {
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
 
-    const initialManaCfg = computeGatherMana(Boolean(auto), profile.energyCost, profile.duration);
+    const animKey = isTree ? 'chop' : 'mine';
+    const rawClipDur = this.renderer?.heroRig?.getClipDuration?.(animKey) || (isTree ? 1.5 : 2.8);
+    const animScale = isTree
+      ? HERO_ANIM_CONFIG.CHOP_TIMESCALE || 1.5
+      : HERO_ANIM_CONFIG.MINE_TIMESCALE || 2.15;
+    const cycleSec = Math.max(0.65, rawClipDur / Math.max(0.5, animScale));
+    const impactRatio = isTree ? 0.44 : 0.42;
+
+    const initialManaCfg = computeGatherMana(Boolean(auto), profile.energyCost, effectiveDuration);
 
     this.gatherSession = {
       active: true,
+      sessionId: ++this._gatherSeq,
       node,
       isTree,
       auto: Boolean(auto),
       elapsed: 0,
-      duration: profile.duration,
+      duration: effectiveDuration,
       energyCost: profile.energyCost,
       unitManaCost: initialManaCfg.unitManaCost,
       manaPerSec: initialManaCfg.manaPerSec,
       toolLevel: profile.toolLevel,
       bareHand: profile.bareHand,
       penalized: profile.penalized,
-      swingPulse: 0.08,
+      cycleSec,
+      swingPulse: cycleSec * impactRatio,
       ambushTimer: 12.5 + Math.random() * 5.0,
       attackedAlertTimer: 0,
       lastAttacker: null,
@@ -1777,7 +1943,6 @@ export class WorldSystem {
       return;
     }
 
-    // Consumo continuo de maná (barra azul) mientras auto-tala / auto-mina / recolecta
     const manaDrain = (s.manaPerSec || 0.7) * dt;
     state.energy = Math.max(0, state.energy - manaDrain);
     if (state.energy <= 0.05) {
@@ -1793,25 +1958,28 @@ export class WorldSystem {
       s.attackedAlertTimer = Math.max(0, s.attackedAlertTimer - dt);
     }
 
-    // Mantener al personaje orientado hacia la veta o árbol
     this.player.angle = Math.atan2(node.y - this.player.y, node.x - this.player.x);
     this.player.facing = node.x >= this.player.x ? 1 : -1;
 
-    // Golpes rítmicos visuales y sonoros mientras extrae cada unidad
     s.swingPulse -= dt;
     if (s.swingPulse <= 0) {
-      s.swingPulse = s.bareHand ? 1.45 : Math.max(0.78, Math.min(1.25, s.duration / 4));
+      const cycle = Math.max(0.65, s.cycleSec || 1.0);
+      s.swingPulse += cycle;
+      if (s.swingPulse <= 0) s.swingPulse = cycle;
+
       const swingDur = s.bareHand ? CONFIG.PLAYER.GATHER_SWING_HAND : CONFIG.PLAYER.GATHER_SWING_TOOL;
       this.player.swingDuration = swingDur;
       this.player.swingTimer = swingDur;
       this.player.swingSeq = (this.player.swingSeq || 0) + 1;
       this.player.swingType = s.isTree ? 'axe' : 'pick';
-      node.hitFlash = 0.16;
+      this.player.swingKind = s.isTree ? 'tree' : 'rock';
+      this.player.swingAnim = s.isTree ? 'chop' : 'mine';
+      node.hitFlash = 0.18;
 
       if (s.isTree) audio.playChop();
       else audio.playMine();
 
-      this.renderer.triggerShake(1.6);
+      this.renderer.triggerShake(s.isTree ? 1.5 : 2.1);
       const sparkColor =
         node.item === 'oro_mineral'
           ? '#f5c84c'
@@ -1822,16 +1990,14 @@ export class WorldSystem {
               : s.isTree
                 ? '#c4863b'
                 : '#cbd5e1';
-      this.spawnParticles(node.x, node.y - 16, sparkColor, 4, 'shard');
+      this.spawnParticles(node.x, node.y - 16, sparkColor, s.isTree ? 5 : 6, 'shard');
     }
 
-    // Emboscadas periódicas en vetas medianas/grandes fuera de zona segura durante Auto-minar/Auto-talar
     if (s.auto && !this.island?.isSafeZone && (node.maxCharges || 10) >= 15) {
       s.ambushTimer -= dt;
       if (s.ambushTimer <= 0) {
         s.ambushTimer = 13.0 + Math.random() * 6.0;
-        const chance =
-          node.maxCharges >= 25 ? 0.36 : node.maxCharges >= 20 ? 0.28 : 0.20;
+        const chance = node.maxCharges >= 25 ? 0.36 : node.maxCharges >= 20 ? 0.28 : 0.20;
         if (Math.random() < chance) {
           combat.spawnMiningAmbush(this, node);
         }
@@ -1851,7 +2017,13 @@ export class WorldSystem {
       return;
     }
 
-    const added = addItem(node.item, 1);
+    const stats = getPlayerStats();
+    const doubleChance =
+      (stats.masteryBonuses?.doubleGatherPct || 0) + (stats.masteryBonuses?.doubleDropPct || 0);
+    const isDouble = doubleChance > 0 && Math.random() * 100 < doubleChance;
+    const qty = isDouble ? 2 : 1;
+
+    const added = addItem(node.item, qty);
     if (added <= 0) {
       audio.playError();
       this.addFloatingText(this.player.x, this.player.y - 46, '¡Mochila llena!', '#f5c85b');
@@ -1871,17 +2043,16 @@ export class WorldSystem {
     this.addFloatingText(
       node.x,
       node.y - 44,
-      `+1 ${itemObj?.name || node.item} (${node.charges}/${node.maxCharges})`,
-      '#56c286'
+      `${isDouble ? '✨ ' : ''}+${added} ${itemObj?.name || node.item} (${node.charges}/${node.maxCharges})`,
+      isDouble ? '#fde047' : '#56c286'
     );
 
-    // Hallazgos secundarios raros en cada carga extraída
     if (s.isTree && Math.random() < 0.08 && addItem('resina_ambar', 1) > 0) {
       this.addFloatingText(node.x, node.y - 62, '+1 Ámbar del Olivo', '#f5c85b');
     } else if (!s.isTree && node.tier >= 2 && Math.random() < 0.07) {
       const gem = node.tier >= 3 ? 'rubi' : 'plata';
       if (addItem(gem, 1) > 0) {
-        this.addFloatingText(node.x, node.y - 62, `+1 ${GameData.itemMap[gem].name}`, '#fda4af');
+        this.addFloatingText(node.x, node.y - 62, `+1 ${GameData.itemMap[gem]?.name || gem}`, '#fda4af');
       }
     }
 
@@ -1941,7 +2112,7 @@ export class WorldSystem {
         return;
       }
       const bonus = hoeLv >= 3 ? 1 : 0;
-      const added = addItem(existing.growsInto, existing.yield + bonus);
+      const added = addItem(existing.growsInto, (existing.yield || 1) + bonus);
       if (added <= 0) {
         this.addFloatingText(x, y - 24, '¡Inventario lleno!', '#f5c85b');
         return;
@@ -1951,7 +2122,7 @@ export class WorldSystem {
       audio.playPlant();
       this.spawnParticles(x, y - 8, '#f5c85b', 10, 'circle');
       const out = GameData.itemMap[existing.growsInto];
-      this.addFloatingText(x, y - 30, `+${added} ${out.name}`, '#fae096');
+      this.addFloatingText(x, y - 30, `+${added} ${out?.name || existing.growsInto}`, '#fae096');
       if (Math.random() < 0.35 && addItem('hierba_olimpo', 1) > 0) {
         this.addFloatingText(x, y - 48, '+1 Hierba de Asclepio', '#7ee2aa');
       }
@@ -1977,12 +2148,13 @@ export class WorldSystem {
     removeItem(seed.id, 1);
     state.energy = Math.max(0, state.energy - CONFIG.PLAYER.FARM_ENERGY);
 
-    // Animación de siembra con Pala
     this.player.angle = Math.atan2(y - this.player.y, x - this.player.x);
     this.player.swingDuration = CONFIG.PLAYER.GATHER_SWING_TOOL;
     this.player.swingTimer = CONFIG.PLAYER.GATHER_SWING_TOOL;
     this.player.swingSeq = (this.player.swingSeq || 0) + 1;
     this.player.swingType = 'hoe';
+    this.player.swingKind = 'rock';
+    this.player.swingAnim = 'mine';
 
     const speedFactor = Math.max(0.35, 1 - (hoeLv - 1) * 0.13);
     farmMap[plotKey] = {
@@ -2009,7 +2181,12 @@ export class WorldSystem {
   }
 
   spawnDeathBurst(en) {
-    if (en.isBoss || en.type === 'boss_obsidian_titan' || en.type === 'boss_cyclops' || en.type === 'boss_minotaur') {
+    if (
+      en.isBoss ||
+      en.type === 'boss_obsidian_titan' ||
+      en.type === 'boss_cyclops' ||
+      en.type === 'boss_minotaur'
+    ) {
       this.addSlashEffect(en.x, en.y, 0, 88, '#facc15', 'shockwave');
       this.spawnParticles(en.x, en.y - 26, '#f97316', 18, 'circle');
       this.spawnParticles(en.x, en.y - 22, '#f5c85b', 14, 'shard', en.y + 4);

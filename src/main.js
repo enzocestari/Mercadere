@@ -1,7 +1,7 @@
 // ============================================================================
 // Mercadere — Punto de Entrada Principal (Boot, Loop, Input y Ciclo de Vida)
 // ============================================================================
-
+import { initAdminPanel } from './ui/modalAdmin.js';
 import { state, FIXED_DAYLIGHT_TIME, loadGame, saveGame } from './core/state.js';
 import { bus } from './core/eventBus.js';
 import { audio } from './core/audio.js';
@@ -55,6 +55,14 @@ function boot() {
   const renderer = new GameRenderer(canvas);
   const world = new WorldSystem(renderer);
   const ui = new UIController(world);
+
+  // Panel Admin secreto (5 toques en "Nv. X" o Ctrl+Shift+A + PIN)
+  initAdminPanel();
+
+  bus.on('travel_instant', (islandId) => {
+    world.loadIsland(islandId);
+    ui.refreshHUD();
+  });
 
   let gameStarted = false;
   let isTabHidden = document.hidden;

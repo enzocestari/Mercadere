@@ -1,3 +1,11 @@
+// ============================================================================
+// Mercadere — Motor Gráfico 3D Principal (v4.1 — Reflejos PBR + Optimizado Móvil)
+// ============================================================================
+// - Integra entorno HDR metálico (createMetallicEnvMap) en el mundo 3D.
+// - Calibración por bioma (superficie y cuevas) sin lavar terreno ni rocas.
+// - Geometrías FX compartidas, DPR inteligente móvil y manejo de context loss.
+// ============================================================================
+
 import * as THREE from 'three';
 import { CONFIG } from '../config/constants.js';
 import { GameData, state, getPlayerStats, getIslandConstructions } from '../core/state.js';
@@ -6,7 +14,12 @@ import { building } from '../systems/building.js';
 import { refuge } from '../systems/refuge.js';
 import { worldLoot } from '../systems/loot.js';
 import { bakeIslandTerrain } from './textures.js';
-import { modelLoader, HERO_ANIM_CONFIG, syncHeroVisualEquipment } from './modelLoader.js';
+import {
+  modelLoader,
+  HERO_ANIM_CONFIG,
+  syncHeroVisualEquipment,
+  createMetallicEnvMap
+} from './modelLoader.js';
 import {
   createHeroRig3D,
   createEnemyRig3D,
@@ -23,73 +36,116 @@ import {
 } from './meshes3d.js';
 
 const WOOD_LOOT_ITEMS = new Set(['roble', 'pino', 'caoba', 'ebano', 'tablon_noble']);
+const MAX_VISIBLE_LOOT_LABELS = 6;
 
 const BIOME_LIGHTING = Object.freeze({
-  mediterranean: {
+  mediterranean: Object.freeze({
     sunHex: 0xfff1d0,
     sunIntensity: 2.35,
     rimHex: 0x9ad4ff,
-    rimIntensity: 0.72,
+    rimIntensity: 0.78,
     hemiSky: 0xfff8e8,
     hemiGround: 0x6c7c59,
-    hemiIntensity: 1.05,
+    hemiIntensity: 0.96,
     ambientHex: 0xfff4e0,
-    ambientIntensity: 0.42,
-    fogHex: 0x8cc3dd
-  },
-  aegean: {
+    ambientIntensity: 0.36,
+    fogHex: 0x8cc3dd,
+    envIntensity: 1.0
+  }),
+  aegean: Object.freeze({
     sunHex: 0xfff5d8,
     sunIntensity: 2.45,
     rimHex: 0x7dd3fc,
-    rimIntensity: 0.78,
+    rimIntensity: 0.84,
     hemiSky: 0xe8f9ff,
     hemiGround: 0x5c8056,
-    hemiIntensity: 1.08,
+    hemiIntensity: 0.98,
     ambientHex: 0xf4fbff,
-    ambientIntensity: 0.42,
-    fogHex: 0x74c6db
-  },
-  volcanic: {
+    ambientIntensity: 0.36,
+    fogHex: 0x74c6db,
+    envIntensity: 1.08
+  }),
+  volcanic: Object.freeze({
     sunHex: 0xffd5a6,
     sunIntensity: 2.25,
     rimHex: 0xff8a4c,
-    rimIntensity: 0.85,
+    rimIntensity: 0.9,
     hemiSky: 0xffe4cc,
     hemiGround: 0x57483e,
-    hemiIntensity: 0.96,
+    hemiIntensity: 0.88,
     ambientHex: 0xffdfc4,
-    ambientIntensity: 0.42,
-    fogHex: 0x6e5c52
-  },
-  acropolis: {
+    ambientIntensity: 0.36,
+    fogHex: 0x6e5c52,
+    envIntensity: 0.92
+  }),
+  acropolis: Object.freeze({
     sunHex: 0xfff6dc,
     sunIntensity: 2.4,
     rimHex: 0xcbe8ff,
-    rimIntensity: 0.76,
+    rimIntensity: 0.82,
     hemiSky: 0xffffff,
     hemiGround: 0x7c7b67,
-    hemiIntensity: 1.08,
+    hemiIntensity: 0.98,
     ambientHex: 0xfff8eb,
-    ambientIntensity: 0.44,
-    fogHex: 0xa2c8df
-  },
-  cave: {
+    ambientIntensity: 0.38,
+    fogHex: 0xa2c8df,
+    envIntensity: 1.05
+  }),
+  cave: Object.freeze({
     sunHex: 0x93b5d9,
     sunIntensity: 0.82,
     rimHex: 0x5ec6ff,
-    rimIntensity: 0.65,
+    rimIntensity: 0.7,
     hemiSky: 0x596c85,
     hemiGround: 0x2a2420,
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.72,
     ambientHex: 0x6c7d96,
-    ambientIntensity: 0.48,
-    fogHex: 0x121117
-  }
+    ambientIntensity: 0.42,
+    fogHex: 0x121117,
+    envIntensity: 0.58
+  })
 });
 
-/**
- * Genera una textura procedural nítida para el suelo rocoso de las Cuevas de Minería.
- */
+function markOwnedMat(mat) {
+  if (mat) {
+    if (!mat.userData) mat.userData = {};
+    mat.userData.rendererOwned = true;
+  }
+  return mat;
+}
+
+function formatCompactHp(n) {
+  const v = Math.max(0, Math.round(n || 0));
+  if (v >= 10000) return `${(v / 1000).toFixed(1)}k`;
+  return v.toLocaleString('es-AR');
+}
+
+function getLootLabelPriority(it) {
+  if (it.isRecipeScroll) return 4;
+  if (it.kind === 'gear') return 3;
+  if (it.kind === 'gold') return 2;
+  return 1;
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+}
+
 function bakeCaveFloorCanvas(island) {
   const w = 1024;
   const h = 768;
@@ -102,7 +158,6 @@ function bakeCaveFloorCanvas(island) {
   ctx.fillStyle = pal.grass || '#2b2725';
   ctx.fillRect(0, 0, w, h);
 
-  // Vetas y losas naturales de piedra subterránea
   let seed = island.id.split('').reduce((a, c) => a + c.charCodeAt(0) * 19, 31);
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -120,7 +175,6 @@ function bakeCaveFloorCanvas(island) {
     ctx.fill();
   }
 
-  // Grietas sutiles
   ctx.strokeStyle = 'rgba(10, 9, 10, 0.42)';
   ctx.lineWidth = 2;
   for (let i = 0; i < 42; i++) {
@@ -136,7 +190,6 @@ function bakeCaveFloorCanvas(island) {
     ctx.stroke();
   }
 
-  // Destellos minerales tenues en el suelo
   const crystalHex = pal.crystal || '#38bdf8';
   ctx.fillStyle = crystalHex;
   for (let i = 0; i < 55; i++) {
@@ -147,7 +200,6 @@ function bakeCaveFloorCanvas(island) {
   }
   ctx.globalAlpha = 1;
 
-  // Sombra ambiental de borde contra los muros de la cueva
   const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.24, w / 2, h / 2, Math.max(w, h) * 0.56);
   grad.addColorStop(0, 'rgba(0,0,0,0)');
   grad.addColorStop(1, 'rgba(8,7,10,0.72)');
@@ -157,26 +209,27 @@ function bakeCaveFloorCanvas(island) {
   return canvas;
 }
 
-/**
- * Construye el portal 3D de entrada/salida de Cueva de Minería (arco de piedra,
- * antorchas animadas, cristales y anillo de piso).
- */
 function createCavePortalMesh3D(pos, isExit, crystalHex = '#38bdf8') {
   const group = new THREE.Group();
   group.position.set(pos.x, 0, pos.y);
 
-  const rockMat = new THREE.MeshStandardMaterial({
-    color: isExit ? 0x5c554d : 0x3b3634,
-    roughness: 0.92,
-    metalness: 0.06
-  });
-  const rockDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x24201f,
-    roughness: 0.95,
-    metalness: 0.04
-  });
+  const rockMat = markOwnedMat(
+    new THREE.MeshStandardMaterial({
+      color: isExit ? 0x5c554d : 0x3b3634,
+      roughness: 0.92,
+      metalness: 0.06,
+      envMapIntensity: 0.22
+    })
+  );
+  const rockDarkMat = markOwnedMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x24201f,
+      roughness: 0.95,
+      metalness: 0.04,
+      envMapIntensity: 0.16
+    })
+  );
 
-  // Pilares de roca laterales y dintel curvo
   const pillarGeo = new THREE.DodecahedronGeometry(22, 0);
   const leftPillar = new THREE.Mesh(pillarGeo, rockMat);
   leftPillar.position.set(-34, 22, 0);
@@ -195,55 +248,64 @@ function createCavePortalMesh3D(pos, isExit, crystalHex = '#38bdf8') {
   topArch.scale.set(1.85, 0.72, 1.0);
   topArch.castShadow = true;
 
-  // Boca de la cueva (oscura al entrar, luz diurna cálida al salir)
-  const mouthMat = new THREE.MeshBasicMaterial({
-    color: isExit ? 0xfff0c2 : 0x09080c,
-    transparent: isExit,
-    opacity: isExit ? 0.72 : 1.0,
-    side: THREE.DoubleSide
-  });
+  const mouthMat = markOwnedMat(
+    new THREE.MeshBasicMaterial({
+      color: isExit ? 0xfff0c2 : 0x09080c,
+      transparent: isExit,
+      opacity: isExit ? 0.72 : 1.0,
+      side: THREE.DoubleSide
+    })
+  );
   const mouth = new THREE.Mesh(new THREE.CircleGeometry(28, 18, 0, Math.PI), mouthMat);
   mouth.position.set(0, 2, -6);
 
-  // Anillo indicador en el suelo
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: isExit ? 0xfde047 : new THREE.Color(crystalHex),
-    transparent: true,
-    opacity: 0.65,
-    side: THREE.DoubleSide,
-    depthWrite: false
-  });
+  const ringMat = markOwnedMat(
+    new THREE.MeshBasicMaterial({
+      color: isExit ? 0xfde047 : new THREE.Color(crystalHex),
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
   const floorRing = new THREE.Mesh(new THREE.RingGeometry(28, 36, 28), ringMat);
   floorRing.rotation.x = -Math.PI / 2;
   floorRing.position.y = 1.6;
 
-  // Cristales luminosos a los costados
-  const crysMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(crystalHex),
-    emissive: new THREE.Color(crystalHex),
-    emissiveIntensity: 0.65,
-    roughness: 0.25,
-    metalness: 0.35
-  });
-  const crysL = new THREE.Mesh(new THREE.OctahedronGeometry(7, 0), crysMat);
+  const crysMat = markOwnedMat(
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(crystalHex),
+      emissive: new THREE.Color(crystalHex),
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.4,
+      envMapIntensity: 1.3
+    })
+  );
+  const crysGeo = new THREE.OctahedronGeometry(7, 0);
+  const crysL = new THREE.Mesh(crysGeo, crysMat);
   crysL.position.set(-46, 10, 12);
   crysL.scale.set(0.7, 1.8, 0.7);
   crysL.rotation.z = 0.22;
 
-  const crysR = new THREE.Mesh(new THREE.OctahedronGeometry(6.5, 0), crysMat);
+  const crysR = new THREE.Mesh(crysGeo, crysMat);
   crysR.position.set(46, 9, 12);
-  crysR.scale.set(0.7, 1.65, 0.7);
+  crysR.scale.set(0.65, 1.65, 0.65);
   crysR.rotation.z = -0.2;
 
-  // Antorchas gemelas
   const torchFlames = [];
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x4b3322, roughness: 0.85 });
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa73b });
+  const poleMat = markOwnedMat(
+    new THREE.MeshStandardMaterial({ color: 0x4b3322, roughness: 0.85, envMapIntensity: 0.25 })
+  );
+  const flameMat = markOwnedMat(new THREE.MeshBasicMaterial({ color: 0xffa73b }));
+  const poleGeo = new THREE.CylinderGeometry(2.2, 2.8, 28, 7);
+  const flameGeo = new THREE.ConeGeometry(5, 11, 7);
+
   for (const side of [-1, 1]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 28, 7), poleMat);
+    const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.set(side * 38, 14, 18);
     pole.castShadow = true;
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(5, 11, 7), flameMat);
+    const flame = new THREE.Mesh(flameGeo, flameMat);
     flame.position.set(side * 38, 32, 18);
     group.add(pole, flame);
     torchFlames.push(flame);
@@ -259,26 +321,29 @@ function createCavePortalMesh3D(pos, isExit, crystalHex = '#38bdf8') {
   return group;
 }
 
-/**
- * Construye muros rocosos y cúmulos de cristales alrededor de una Cueva de Minería.
- */
 function buildCavePerimeter3D(island) {
   const group = new THREE.Group();
   const w = island.size.w;
   const h = island.size.h;
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0x262221,
-    roughness: 0.94,
-    metalness: 0.05
-  });
+  const wallMat = markOwnedMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x262221,
+      roughness: 0.94,
+      metalness: 0.05,
+      envMapIntensity: 0.16
+    })
+  );
   const crystalColor = new THREE.Color(island.palette?.crystal || '#38bdf8');
-  const crysMat = new THREE.MeshStandardMaterial({
-    color: crystalColor,
-    emissive: crystalColor,
-    emissiveIntensity: 0.6,
-    roughness: 0.22,
-    metalness: 0.35
-  });
+  const crysMat = markOwnedMat(
+    new THREE.MeshStandardMaterial({
+      color: crystalColor,
+      emissive: crystalColor,
+      emissiveIntensity: 0.6,
+      roughness: 0.2,
+      metalness: 0.4,
+      envMapIntensity: 1.3
+    })
+  );
 
   const boulderGeo = new THREE.DodecahedronGeometry(68, 0);
   const crysGeo = new THREE.OctahedronGeometry(10, 0);
@@ -307,7 +372,6 @@ function buildCavePerimeter3D(island) {
   let idx = 0;
   for (let x = 60; x <= w - 60; x += step) {
     addWallBoulder(x, 55, idx++);
-    // Dejar libre la zona de salida en el borde sur
     if (!island.exit || Math.abs(x - island.exit.x) > 125) {
       addWallBoulder(x, h - 55, idx++);
     }
@@ -331,12 +395,20 @@ export class GameRenderer {
     this.lastTime = 0;
     this.currentBiome = 'mediterranean';
     this.isCaveMode = false;
+    this.contextLost = false;
+    this.envMapRT = null;
 
-    // 1. WebGLRenderer PBR optimizado para GPU móvil
-    const maxDpr = CONFIG.GRAPHICS?.MAX_PIXEL_RATIO || 2;
+    this._activeFarmKeys = new Set();
+    this._activeConstUids = new Set();
+    this._activeLootUids = new Set();
+    this._activeEnemyUids = new Set();
+
+    const isMobile = this.w < 960 || this.h < 540;
+    const maxDpr = Math.min(CONFIG.GRAPHICS?.MAX_PIXEL_RATIO || 2, isMobile ? 1.5 : 2);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: !isMobile,
+      stencil: false,
       powerPreference: 'high-performance'
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
@@ -347,7 +419,6 @@ export class GameRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = CONFIG.GRAPHICS?.TONE_MAPPING_EXPOSURE || 1.14;
 
-    // 2. Escena + Cámara cercana ARPG calibrada para celular
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b3b5b);
     this.scene.fog = new THREE.Fog(
@@ -356,32 +427,44 @@ export class GameRenderer {
       CONFIG.GRAPHICS?.FOG_FAR_SURFACE || 1750
     );
 
+    this._buildEnvironment();
+
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      console.warn('[GameRenderer] Contexto WebGL pausado por memoria GPU.');
+    };
+    this._onContextRestored = () => {
+      this.contextLost = false;
+      this._buildEnvironment();
+      this.applyStaticBiomeLighting();
+    };
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
+
     const fov = CONFIG.CAMERA?.FOV || 40;
     this.cam3d = new THREE.PerspectiveCamera(fov, this.w / Math.max(1, this.h), 24, 3400);
     this.camTarget = new THREE.Vector3(800, 0, 600);
 
-    // Raycaster exacto sobre el plano del suelo (y = 0)
     this.raycaster = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.rayHit = new THREE.Vector3();
     this.projVec = new THREE.Vector3();
 
-    // 3. Iluminación PBR de 3 puntos (Key Sun + Rim Light metálico + Hemisphere + Antorcha de Cueva)
-    this.ambientLight = new THREE.AmbientLight(0xfff4e0, 0.42);
+    this.ambientLight = new THREE.AmbientLight(0xfff4e0, 0.36);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x6c7c59, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x6c7c59, 0.96);
     this.scene.add(this.hemiLight);
 
-    const shadowSize = CONFIG.GRAPHICS?.SHADOW_MAP_SIZE || 1024;
+    const shadowSize = Math.min(1024, CONFIG.GRAPHICS?.SHADOW_MAP_SIZE || 1024);
     this.sunLight = new THREE.DirectionalLight(0xfff1d0, 2.35);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 60;
     this.sunLight.shadow.camera.far = 1450;
-    // Frustum ajustado alrededor del héroe: sombras ~5x más nítidas en celular
-    const d = 380;
+    const d = 360;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -391,16 +474,13 @@ export class GameRenderer {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Luz de contorno (Rim Light) para realzar reflejos metálicos en armaduras, maza y jefes
-    this.rimLight = new THREE.DirectionalLight(0x9ad4ff, 0.72);
+    this.rimLight = new THREE.DirectionalLight(0x9ad4ff, 0.78);
     this.scene.add(this.rimLight);
     this.scene.add(this.rimLight.target);
 
-    // Antorcha del héroe (activa dentro de Cuevas de Minería)
     this.heroTorch = new THREE.PointLight(0xffb45c, 0, 340, 0);
     this.scene.add(this.heroTorch);
 
-    // Luces puntuales de ambiente para cristales/antorchas en cuevas
     this.caveLights = [];
     for (let i = 0; i < 4; i++) {
       const pl = new THREE.PointLight(0xffa94d, 0, 420, 0);
@@ -408,17 +488,16 @@ export class GameRenderer {
       this.caveLights.push(pl);
     }
 
-    // 4. Grupos de escena
     this.islandGroup = new THREE.Group();
     this.dynamicGroup = new THREE.Group();
     this.fxGroup = new THREE.Group();
     this.scene.add(this.islandGroup, this.dynamicGroup, this.fxGroup);
 
-    // Océano gigante para islas 5x (oculto dentro de cuevas)
     this.oceanMat = new THREE.MeshStandardMaterial({
       color: 0x0c5b82,
       roughness: 0.24,
-      metalness: 0.34
+      metalness: 0.34,
+      envMapIntensity: 0.82
     });
     this.oceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(15000, 15000), this.oceanMat);
     this.oceanMesh.rotation.x = -Math.PI / 2;
@@ -426,7 +505,6 @@ export class GameRenderer {
     this.oceanMesh.receiveShadow = true;
     this.scene.add(this.oceanMesh);
 
-    // 5. Rig del Héroe + Mapas de instancias activas
     this.terrainTexCache = new Map();
     this.heroRig = createHeroRig3D();
     this.dynamicGroup.add(this.heroRig.root);
@@ -441,7 +519,6 @@ export class GameRenderer {
 
     this.setupGroundIndicators();
 
-    // 6. Capa 2D Overlay para barras de vida, textos flotantes, etiquetas de botín y partículas
     this.overlayCanvas = document.createElement('canvas');
     this.overlayCanvas.id = 'hudOverlayCanvas';
     this.overlayCanvas.style.cssText =
@@ -449,11 +526,22 @@ export class GameRenderer {
     document.body.insertBefore(this.overlayCanvas, this.canvas.nextSibling);
     this.octx = this.overlayCanvas.getContext('2d');
 
-    modelLoader.onModelReady((key) => this.onMeshyModelReady(key));
+    this._unsubModelReady = modelLoader.onModelReady((key) => this.onMeshyModelReady(key));
     modelLoader.preloadEnabled();
 
+    this._onWindowResize = () => this.resize();
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('resize', this._onWindowResize);
+  }
+
+  _buildEnvironment() {
+    if (!this.renderer || !this.scene) return;
+    if (this.envMapRT) {
+      this.envMapRT.dispose();
+      this.envMapRT = null;
+    }
+    this.envMapRT = createMetallicEnvMap(this.renderer, { intensity: 1.0, blur: 0.032 });
+    this.scene.environment = this.envMapRT ? this.envMapRT.texture : null;
   }
 
   setupGroundIndicators() {
@@ -494,6 +582,21 @@ export class GameRenderer {
     this.buildGhostBox.visible = false;
     this.fxGroup.add(this.buildGhostBox);
 
+    this.heroAuraMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    this.heroAuraRing = new THREE.Mesh(new THREE.RingGeometry(18, 28, 32), this.heroAuraMat);
+    this.heroAuraRing.rotation.x = -Math.PI / 2;
+    this.heroAuraRing.position.y = 2.0;
+    this.heroAuraRing.visible = false;
+    this.fxGroup.add(this.heroAuraRing);
+
+    // Geometrías FX compartidas (Zero-GC en combate y drops)
     this.telegraphPool = [];
     this.slashPool = [];
     this.projPool = [];
@@ -501,12 +604,25 @@ export class GameRenderer {
     this.arcGeo = new THREE.RingGeometry(0.56, 1.0, 20, 1, -Math.PI * 0.45, Math.PI * 0.9);
     this.ringGeo = new THREE.RingGeometry(0.62, 1.0, 28);
     this.auraGeo = new THREE.RingGeometry(0.76, 1.0, 32);
+    this.telegraphCircleGeo = new THREE.CircleGeometry(1, 28);
+    this.projGeo = new THREE.ConeGeometry(2.8, 18, 6);
+    this.lootBeamScrollGeo = new THREE.CylinderGeometry(1.4, 7.5, 78, 10, 1, true);
+    this.lootBeamScrollGeo.userData.shared = true;
+    this.lootBeamGearGeo = new THREE.CylinderGeometry(1.4, 7.5, 54, 10, 1, true);
+    this.lootBeamGearGeo.userData.shared = true;
+    this.fishRippleGeo = new THREE.RingGeometry(12, 17, 24);
+    this.fishRippleGeo.userData.shared = true;
   }
 
   onMeshyModelReady(key) {
     if (key === 'hero') {
       const glbInst = modelLoader.createInstance('hero');
       if (glbInst) {
+        if (this.heroRig?.root) {
+          glbInst.root.position.copy(this.heroRig.root.position);
+          glbInst.root.rotation.copy(this.heroRig.root.rotation);
+        }
+        this.heroRig?.dispose?.();
         this.dynamicGroup.remove(this.heroRig.root);
         this.heroRig = glbInst;
         this.dynamicGroup.add(this.heroRig.root);
@@ -516,6 +632,7 @@ export class GameRenderer {
 
     for (const [uid, rig] of this.enemyRigs.entries()) {
       if ((rig.lookupKey === key || rig.enemyType === key) && !rig.isGLB) {
+        rig.dispose?.();
         this.dynamicGroup.remove(rig.root);
         this.enemyRigs.delete(uid);
       }
@@ -529,6 +646,7 @@ export class GameRenderer {
     if (key === 'prop_madera') {
       for (const [uid, mesh] of this.lootMeshes.entries()) {
         if (WOOD_LOOT_ITEMS.has(mesh.userData?.itemId) && !mesh.userData?.isGLB) {
+          this.disposeLootNode(mesh);
           this.dynamicGroup.remove(mesh);
           this.lootMeshes.delete(uid);
         }
@@ -539,7 +657,8 @@ export class GameRenderer {
   resize() {
     this.w = window.innerWidth;
     this.h = window.innerHeight;
-    const maxDpr = CONFIG.GRAPHICS?.MAX_PIXEL_RATIO || 2;
+    const isMobile = this.w < 960 || this.h < 540;
+    const maxDpr = Math.min(CONFIG.GRAPHICS?.MAX_PIXEL_RATIO || 2, isMobile ? 1.5 : 2);
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.cam3d.aspect = this.w / Math.max(1, this.h);
@@ -566,22 +685,49 @@ export class GameRenderer {
     this.minimapTop = this.w < 780 ? 150 : 104;
   }
 
-  disposeGroupGeometries(group) {
+  disposeGroupResources(group) {
+    const disposedGeos = new Set();
+    const disposedMats = new Set();
     group.traverse((child) => {
-      if (child.isMesh && child.geometry && !child.geometry.userData?.shared) {
+      if (!child.isMesh) return;
+      if (child.geometry && !child.geometry.userData?.shared && !disposedGeos.has(child.geometry)) {
+        disposedGeos.add(child.geometry);
         child.geometry.dispose();
+      }
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (m && m.userData?.rendererOwned && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        }
       }
     });
   }
 
+  disposeLootNode(mesh) {
+    if (!mesh) return;
+    if (mesh.userData?.lootBeam?.material?.userData?.rendererOwned) {
+      mesh.userData.lootBeam.material.dispose();
+    }
+  }
+
   prepareIsland(island) {
-    this.disposeGroupGeometries(this.islandGroup);
+    this.disposeGroupResources(this.islandGroup);
     this.islandGroup.clear();
-    for (const rig of this.enemyRigs.values()) this.dynamicGroup.remove(rig.root);
+    for (const rig of this.enemyRigs.values()) {
+      rig.dispose?.();
+      this.dynamicGroup.remove(rig.root);
+    }
     this.enemyRigs.clear();
-    for (const lm of this.lootMeshes.values()) this.dynamicGroup.remove(lm);
+    for (const lm of this.lootMeshes.values()) {
+      this.disposeLootNode(lm);
+      this.dynamicGroup.remove(lm);
+    }
     this.lootMeshes.clear();
-    this.lootLabelBoxes = [];
+    this.lootLabelBoxes.length = 0;
     this.nodeMeshes.clear();
     this.constructionMeshes.clear();
     this.farmMeshes.clear();
@@ -591,30 +737,31 @@ export class GameRenderer {
     this.isCaveMode = Boolean(island.isCave);
     this.currentBiome = this.isCaveMode ? 'cave' : (island.biome || 'mediterranean');
 
-    // Textura de terreno (cueva procedural o isla horneada con caché)
     let tex = this.terrainTexCache.get(island.id);
     if (!tex) {
       const bakedCanvas = this.isCaveMode ? bakeCaveFloorCanvas(island) : bakeIslandTerrain(island);
       tex = new THREE.CanvasTexture(bakedCanvas);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
+      tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy?.() || 2);
       this.terrainTexCache.set(island.id, tex);
     }
 
     const groundGeo = new THREE.PlaneGeometry(island.size.w, island.size.h);
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      transparent: !this.isCaveMode,
-      roughness: this.isCaveMode ? 0.94 : 0.88,
-      metalness: this.isCaveMode ? 0.06 : 0.03
-    });
+    const groundMat = markOwnedMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: !this.isCaveMode,
+        roughness: this.isCaveMode ? 0.94 : 0.88,
+        metalness: this.isCaveMode ? 0.05 : 0.02,
+        envMapIntensity: this.isCaveMode ? 0.14 : 0.18
+      })
+    );
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.set(island.size.w / 2, 0, island.size.h / 2);
     groundMesh.receiveShadow = true;
     this.islandGroup.add(groundMesh);
 
-    // Configurar fondo, niebla y océano según superficie o cueva
     const profile = BIOME_LIGHTING[this.currentBiome] || BIOME_LIGHTING.mediterranean;
     if (this.isCaveMode) {
       this.oceanMesh.visible = false;
@@ -626,10 +773,8 @@ export class GameRenderer {
         CONFIG.GRAPHICS?.FOG_FAR_CAVE || 920
       );
 
-      // Muros rocosos y cristales perimetrales de la cueva
       this.islandGroup.add(buildCavePerimeter3D(island));
 
-      // Arco de salida de la cueva
       if (island.exit) {
         const exitPortal = createCavePortalMesh3D(
           island.exit,
@@ -640,7 +785,6 @@ export class GameRenderer {
         this.cavePortalMeshes.push(exitPortal);
       }
 
-      // Luces interiores cálidas / cristalinas para atmósfera minera legible
       const crystalHex = new THREE.Color(island.palette?.crystal || '#38bdf8').getHex();
       const lightCoords = [
         [island.size.w * 0.28, island.size.h * 0.34, crystalHex, 1.35],
@@ -673,7 +817,6 @@ export class GameRenderer {
       }
     }
 
-    // Edificios, ruinas y NPCs
     for (const b of island.buildings || []) {
       this.islandGroup.add(createTownBuildingMesh3D(b));
     }
@@ -684,7 +827,6 @@ export class GameRenderer {
       this.islandGroup.add(createNpcMesh3D(npc));
     }
 
-    // Portal de entrada a Cueva de Minería en superficie
     if (!this.isCaveMode && island.cave?.entrance) {
       const crystalHex = island.cave.interior?.palette?.crystal || '#38bdf8';
       const entryPortal = createCavePortalMesh3D(island.cave.entrance, false, crystalHex);
@@ -692,16 +834,17 @@ export class GameRenderer {
       this.cavePortalMeshes.push(entryPortal);
     }
 
-    // Anillos de agua para zonas de pesca
-    const fishMat = new THREE.MeshBasicMaterial({
-      color: 0xbaf0ff,
-      transparent: true,
-      opacity: 0.62,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
     for (const spot of island.resources?.fish || []) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(12, 17, 24), fishMat.clone());
+      const ringMat = markOwnedMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xbaf0ff,
+          transparent: true,
+          opacity: 0.62,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      const ring = new THREE.Mesh(this.fishRippleGeo, ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(spot.x, 1.4, spot.y);
       this.islandGroup.add(ring);
@@ -723,6 +866,7 @@ export class GameRenderer {
     this.hemiLight.intensity = profile.hemiIntensity;
     this.ambientLight.color.setHex(profile.ambientHex);
     this.ambientLight.intensity = profile.ambientIntensity;
+    this.scene.environmentIntensity = profile.envIntensity ?? 1.0;
   }
 
   snapCameraTo(wx, wy) {
@@ -785,11 +929,145 @@ export class GameRenderer {
     this.camera.shake = Math.max(this.camera.shake, amount);
   }
 
+  /**
+   * Máquina de estados de animación del héroe 3D (.glb):
+   * Prioridad: Habilidad Activa (cast/aura/block) > Defensa al recibir golpe >
+   * Recolección sincronizada (talar/picar) > Combo 1-2-3 > Locomoción (idle/walk/run).
+   */
+  updateHeroGLBAnimation(world, dt, timeSec) {
+    const p = world.player;
+
+    if (p.skillAnimTimer > 0) p.skillAnimTimer = Math.max(0, p.skillAnimTimer - dt);
+    if (p.blockAnimTimer > 0) p.blockAnimTimer = Math.max(0, p.blockAnimTimer - dt);
+
+    const targetRot = Math.PI / 2 - (p.angle ?? Math.PI / 2);
+    const turnRate = p.locoMode === 'run' ? 11.0 : 13.5;
+    this.heroRig.root.position.set(p.x, 0, p.y);
+    this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * turnRate);
+
+    let showAuraRing = false;
+    let auraColor = 0xfacc15;
+
+    if (!world.gatherSession?.active) {
+      this.heroRig._lastGatherSessionId = 0;
+    }
+
+    // 1. Habilidades activas (lanzar hechizo, aura tipo Goku, escudo protector)
+    if (p.skillAnimTimer > 0 && p.skillAnimName) {
+      const anim = p.skillAnimName;
+      const isNewSkill = p.skillAnimSeq !== this.heroRig._lastSkillAnimSeq;
+      this.heroRig._lastSkillAnimSeq = p.skillAnimSeq;
+      this.heroRig.setAnimation(anim, isNewSkill, {
+        fadeDuration: 0.07
+      });
+      if (anim === 'aura' || anim === 'block' || anim === 'cast') {
+        showAuraRing = true;
+        auraColor = anim === 'block' ? 0x38bdf8 : anim === 'cast' ? 0xf97316 : 0xfacc15;
+      }
+    }
+    // 2. Defensa con escudo al recibir golpe (si no está atacando ni recolectando)
+    else if (
+      (p.blockAnimTimer > 0 || (p.hitFlash > 0.08 && p.swingTimer <= 0 && !world.gatherSession?.active)) &&
+      this.heroRig.hasAnimation?.('block')
+    ) {
+      const isNewBlock = p.blockAnimSeq !== this.heroRig._lastBlockSeq;
+      this.heroRig._lastBlockSeq = p.blockAnimSeq;
+      this.heroRig.setAnimation('block', isNewBlock, {
+        timeScale: HERO_ANIM_CONFIG.BLOCK_TIMESCALE,
+        fadeDuration: 0.06
+      });
+      showAuraRing = true;
+      auraColor = 0x60a5fa;
+    }
+    // 3. Recolección continua sincronizada con el frame de impacto de world.js
+    else if (world.gatherSession?.active && world.gatherSession.node) {
+      const gatherAnim = world.gatherSession.node.kind === 'tree' ? 'chop' : 'mine';
+      const gatherScale =
+        gatherAnim === 'chop' ? HERO_ANIM_CONFIG.CHOP_TIMESCALE : HERO_ANIM_CONFIG.MINE_TIMESCALE;
+      const isNewGather = world.gatherSession.sessionId !== this.heroRig._lastGatherSessionId;
+      this.heroRig._lastGatherSessionId = world.gatherSession.sessionId;
+      this.heroRig.setAnimation(gatherAnim, isNewGather, {
+        loop: THREE.LoopRepeat,
+        timeScale: gatherScale,
+        fadeDuration: 0.08
+      });
+    }
+    // 4. Ataques, combos de 3 golpes y golpes manuales de recolección
+    else if (p.swingTimer > 0) {
+      const isNewSwing = p.swingSeq !== this.heroRig._lastSwingSeq;
+      this.heroRig._lastSwingSeq = p.swingSeq;
+
+      let swingAnim = p.swingAnim || null;
+      if (!swingAnim) {
+        if (p.swingKind === 'tree' || p.swingKind === 'chop') {
+          swingAnim = 'chop';
+        } else if (p.swingKind === 'rock' || p.swingKind === 'mine') {
+          swingAnim = 'mine';
+        } else {
+          const step = ((p.comboStep || 0) % 3 + 3) % 3;
+          swingAnim = step === 2 ? 'attack3' : step === 1 ? 'attack2' : 'attack1';
+        }
+      }
+
+      this.heroRig.setAnimation(swingAnim, isNewSwing, {
+        fadeDuration: 0.06
+      });
+    }
+    // 5. Locomoción base (Idle respirando / Walk / Run)
+    else {
+      const mag = p.moveMagnitude || 0;
+      if (mag < HERO_ANIM_CONFIG.IDLE_DEADZONE) {
+        p.locoMode = 'idle';
+        this.heroRig.setAnimation('idle', false, { timeScale: 1.0, fadeDuration: 0.18 });
+      } else {
+        if (p.locoMode === 'run') {
+          if (mag < HERO_ANIM_CONFIG.RUN_TO_WALK) p.locoMode = 'walk';
+        } else {
+          p.locoMode = mag > HERO_ANIM_CONFIG.WALK_TO_RUN ? 'run' : 'walk';
+        }
+
+        if (p.locoMode === 'run') {
+          const runT = Math.max(
+            0,
+            Math.min(1, (mag - HERO_ANIM_CONFIG.RUN_TO_WALK) / (1.0 - HERO_ANIM_CONFIG.RUN_TO_WALK))
+          );
+          const runScale =
+            HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN +
+            runT * (HERO_ANIM_CONFIG.RUN_TIMESCALE_MAX - HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN);
+          this.heroRig.setAnimation('run', false, { timeScale: runScale, fadeDuration: 0.16 });
+        } else {
+          const walkT = Math.max(
+            0,
+            Math.min(
+              1,
+              (mag - HERO_ANIM_CONFIG.IDLE_DEADZONE) /
+                (HERO_ANIM_CONFIG.WALK_TO_RUN - HERO_ANIM_CONFIG.IDLE_DEADZONE)
+            )
+          );
+          const walkScale =
+            HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN +
+            walkT * (HERO_ANIM_CONFIG.WALK_TIMESCALE_MAX - HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN);
+          this.heroRig.setAnimation('walk', false, { timeScale: walkScale, fadeDuration: 0.15 });
+        }
+      }
+    }
+
+    if (this.heroAuraRing) {
+      this.heroAuraRing.visible = showAuraRing;
+      if (showAuraRing) {
+        const pulse = 1 + Math.sin(timeSec * 11) * 0.12;
+        this.heroAuraRing.position.set(p.x, 2.0, p.y);
+        this.heroAuraRing.scale.setScalar(pulse);
+        this.heroAuraRing.rotation.z = timeSec * 2.4;
+        this.heroAuraMat.color.setHex(auraColor);
+      }
+    }
+  }
+
   syncWorldEntities(world, timeSec, dt) {
     const isl = world.island;
     const now = Date.now();
 
-    // Nodos de tala y minería
     for (let i = 0; i < world.nodes.length; i++) {
       const n = world.nodes[i];
       let entry = this.nodeMeshes.get(n);
@@ -801,9 +1079,9 @@ export class GameRenderer {
       entry.update(n, timeSec);
     }
 
-    // Parcelas agrícolas (solo Isla Privada)
     const farmState = state.farms[isl.id] || {};
-    const activeFarmKeys = new Set();
+    const activeFarmKeys = this._activeFarmKeys;
+    activeFarmKeys.clear();
     for (const plot of world.getAllFarmPlots()) {
       activeFarmKeys.add(plot.key);
       let entry = this.farmMeshes.get(plot.key);
@@ -821,11 +1099,12 @@ export class GameRenderer {
       }
     }
 
-    // Construcciones (solo superficie)
     if (!this.isCaveMode) {
       const constructions = getIslandConstructions(isl.id);
-      const activeUids = new Set();
-      for (const c of constructions) {
+      const activeUids = this._activeConstUids;
+      activeUids.clear();
+      for (let i = 0; i < constructions.length; i++) {
+        const c = constructions[i];
         const def = GameData.buildingMap[c.type];
         if (!def || def.isFarmPlot) continue;
         activeUids.add(c.uid);
@@ -886,7 +1165,6 @@ export class GameRenderer {
       }
     }
 
-    // Animar portales de cueva (antorchas y anillo pulsante)
     for (let i = 0; i < this.cavePortalMeshes.length; i++) {
       const portal = this.cavePortalMeshes[i];
       const ud = portal.userData;
@@ -905,59 +1183,10 @@ export class GameRenderer {
       }
     }
 
-    // Sincronización del Héroe 3D (.glb + armadura + locomoción mejorada)
     const stats = getPlayerStats();
     if (this.heroRig.isGLB) {
       const p = world.player;
-      const targetRot = Math.PI / 2 - (p.angle ?? Math.PI / 2);
-      const turnRate = p.locoMode === 'run' ? 11.0 : 13.5;
-      this.heroRig.root.position.set(p.x, 0, p.y);
-      this.heroRig.root.rotation.y = lerpAngle(this.heroRig.root.rotation.y, targetRot, dt * turnRate);
-
-      if (p.swingTimer > 0) {
-        const isNewSwing = p.swingSeq !== this.heroRig._lastSwingSeq;
-        this.heroRig._lastSwingSeq = p.swingSeq;
-        this.heroRig.setAnimation('attack', isNewSwing, {
-          timeScale: HERO_ANIM_CONFIG.ATTACK_TIMESCALE,
-          fadeDuration: 0.06
-        });
-      } else {
-        const mag = p.moveMagnitude || 0;
-        if (mag < HERO_ANIM_CONFIG.IDLE_DEADZONE) {
-          p.locoMode = 'idle';
-          this.heroRig.setAnimation('idle', false, { timeScale: 1.0, fadeDuration: 0.18 });
-        } else {
-          if (p.locoMode === 'run') {
-            if (mag < HERO_ANIM_CONFIG.RUN_TO_WALK) p.locoMode = 'walk';
-          } else {
-            p.locoMode = mag > HERO_ANIM_CONFIG.WALK_TO_RUN ? 'run' : 'walk';
-          }
-
-          if (p.locoMode === 'run') {
-            const runT = Math.max(
-              0,
-              Math.min(1, (mag - HERO_ANIM_CONFIG.RUN_TO_WALK) / (1.0 - HERO_ANIM_CONFIG.RUN_TO_WALK))
-            );
-            const runScale =
-              HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN +
-              runT * (HERO_ANIM_CONFIG.RUN_TIMESCALE_MAX - HERO_ANIM_CONFIG.RUN_TIMESCALE_MIN);
-            this.heroRig.setAnimation('run', false, { timeScale: runScale, fadeDuration: 0.16 });
-          } else {
-            const walkT = Math.max(
-              0,
-              Math.min(
-                1,
-                (mag - HERO_ANIM_CONFIG.IDLE_DEADZONE) /
-                  (HERO_ANIM_CONFIG.WALK_TO_RUN - HERO_ANIM_CONFIG.IDLE_DEADZONE)
-              )
-            );
-            const walkScale =
-              HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN +
-              walkT * (HERO_ANIM_CONFIG.WALK_TIMESCALE_MAX - HERO_ANIM_CONFIG.WALK_TIMESCALE_MIN);
-            this.heroRig.setAnimation('walk', false, { timeScale: walkScale, fadeDuration: 0.15 });
-          }
-        }
-      }
+      this.updateHeroGLBAnimation(world, dt, timeSec);
 
       syncHeroVisualEquipment(
         this.heroRig,
@@ -970,24 +1199,30 @@ export class GameRenderer {
 
       if (p.hitFlash > 0) {
         this.heroRig.setTint(0xff4433, 0.78);
+      } else if (p.skillAnimTimer > 0 && p.skillAnimName === 'aura') {
+        this.heroRig.setTint(0xfacc15, 0.45 + Math.sin(timeSec * 16) * 0.18);
       } else {
         this.heroRig.setTint(0x000000, 0);
-        const isMythic =
-          (stats.weapon?.tier || 1) >= 4 ||
-          (stats.weaponUpgradeLv || 1) >= 6 ||
-          (stats.armorUpgradeLv || 1) >= 6;
-        this.heroRig.setRefineGlow(isMythic ? 9 : (stats.weaponUpgradeLv || 1) >= 4 ? 7 : 0, timeSec);
+        const maxPlus =
+          typeof stats.maxGearRefinePlus === 'number'
+            ? stats.maxGearRefinePlus
+            : Math.max(0, (stats.weaponUpgradeLv || 1) - 1, (stats.armorUpgradeLv || 1) - 1);
+        this.heroRig.setRefineGlow(maxPlus, timeSec);
       }
       this.heroRig.update(dt);
     } else {
+      if (this.heroAuraRing) this.heroAuraRing.visible = false;
       this.heroRig.updateStyle(stats);
       this.heroRig.animate(world.player, timeSec, dt);
     }
 
-    // Enemigos, Élites y Monstruos Finales (.glb con fallback automático)
+    const activeEnemyUids = this._activeEnemyUids;
+    activeEnemyUids.clear();
     let auraIdx = 0;
+
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
+      activeEnemyUids.add(en.uid);
       let rig = this.enemyRigs.get(en.uid);
       if (!rig) {
         const def = GameData.enemies[en.type];
@@ -1025,7 +1260,6 @@ export class GameRenderer {
         rig.animate(en, timeSec, dt);
       }
 
-      // Aura de suelo 3D para Monstruos Finales y Élites
       if (!en.dead && (en.isBoss || en.isHeroElite)) {
         let aura = this.bossAuraPool[auraIdx++];
         if (!aura) {
@@ -1051,12 +1285,19 @@ export class GameRenderer {
         aura.material.opacity = en.isBoss ? 0.66 : 0.45;
       }
     }
+    for (const [uid, rig] of this.enemyRigs.entries()) {
+      if (!activeEnemyUids.has(uid)) {
+        rig.dispose?.();
+        this.dynamicGroup.remove(rig.root);
+        this.enemyRigs.delete(uid);
+      }
+    }
     for (let i = auraIdx; i < this.bossAuraPool.length; i++) {
       this.bossAuraPool[i].visible = false;
     }
 
-    // Botín físico en el suelo (con haz vertical dorado para Pergaminos de Recetas y Equipo .glb)
-    const activeLootUids = new Set();
+    const activeLootUids = this._activeLootUids;
+    activeLootUids.clear();
     for (let i = 0; i < worldLoot.items.length; i++) {
       const it = worldLoot.items[i];
       activeLootUids.add(it.uid);
@@ -1077,16 +1318,18 @@ export class GameRenderer {
         if (it.isRecipeScroll || it.kind === 'gear') {
           const beamColor = it.isRecipeScroll ? 0xfde047 : 0x38bdf8;
           const beamH = it.isRecipeScroll ? 78 : 54;
-          const beamMat = new THREE.MeshBasicMaterial({
-            color: beamColor,
-            transparent: true,
-            opacity: it.isRecipeScroll ? 0.34 : 0.24,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending
-          });
+          const beamMat = markOwnedMat(
+            new THREE.MeshBasicMaterial({
+              color: beamColor,
+              transparent: true,
+              opacity: it.isRecipeScroll ? 0.34 : 0.24,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending
+            })
+          );
           const beam = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.4, 7.5, beamH, 10, 1, true),
+            it.isRecipeScroll ? this.lootBeamScrollGeo : this.lootBeamGearGeo,
             beamMat
           );
           beam.position.y = beamH * 0.5;
@@ -1109,12 +1352,12 @@ export class GameRenderer {
     }
     for (const [uid, mesh] of this.lootMeshes.entries()) {
       if (!activeLootUids.has(uid)) {
+        this.disposeLootNode(mesh);
         this.dynamicGroup.remove(mesh);
         this.lootMeshes.delete(uid);
       }
     }
 
-    // Ondas en zonas de pesca
     for (let i = 0; i < this.fishingRipples.length; i++) {
       const fr = this.fishingRipples[i];
       const sc = 0.7 + ((timeSec * 0.9 + fr.phase) % 1) * 1.1;
@@ -1161,7 +1404,6 @@ export class GameRenderer {
       this.buildGhostBox.visible = false;
     }
 
-    // Telegraphs de ataques enemigos / jefes
     let tIdx = 0;
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
@@ -1182,10 +1424,10 @@ export class GameRenderer {
           side: THREE.DoubleSide,
           depthWrite: false
         });
-        const outer = new THREE.Mesh(new THREE.CircleGeometry(1, 28), outerMat);
+        const outer = new THREE.Mesh(this.telegraphCircleGeo, outerMat);
         outer.rotation.x = -Math.PI / 2;
         outer.position.y = 1.4;
-        const inner = new THREE.Mesh(new THREE.CircleGeometry(1, 28), innerMat);
+        const inner = new THREE.Mesh(this.telegraphCircleGeo, innerMat);
         inner.rotation.x = -Math.PI / 2;
         inner.position.y = 1.7;
         this.fxGroup.add(outer, inner);
@@ -1209,7 +1451,6 @@ export class GameRenderer {
       this.telegraphPool[i].inner.visible = false;
     }
 
-    // Tajos y ondas expansivas
     let sIdx = 0;
     for (let i = 0; i < world.slashEffects.length; i++) {
       const fx = world.slashEffects[i];
@@ -1245,14 +1486,13 @@ export class GameRenderer {
       this.slashPool[i].visible = false;
     }
 
-    // Proyectiles
     let pIdx = 0;
     for (let i = 0; i < combat.projectiles.length; i++) {
       const pr = combat.projectiles[i];
       let mesh = this.projPool[pIdx++];
       if (!mesh) {
         mesh = new THREE.Mesh(
-          new THREE.ConeGeometry(2.8, 18, 6),
+          this.projGeo,
           new THREE.MeshBasicMaterial({ color: 0xfef08a })
         );
         mesh.rotation.x = Math.PI / 2;
@@ -1294,7 +1534,6 @@ export class GameRenderer {
     const p = world.player;
     const flicker = 0.94 + Math.sin(timeSec * 9.5) * 0.06;
 
-    // El sol y la luz de contorno siguen suavemente al jugador para sombras de alta precisión
     this.sunLight.position.set(p.x - 240, 460, p.y + 210);
     this.sunLight.target.position.set(p.x, 0, p.y);
     this.rimLight.position.set(p.x + 220, 260, p.y - 240);
@@ -1318,7 +1557,7 @@ export class GameRenderer {
   renderOverlay2D(world) {
     const ctx = this.octx;
     ctx.clearRect(0, 0, this.w, this.h);
-    this.lootLabelBoxes = [];
+    this.lootLabelBoxes.length = 0;
     const isl = world.island;
     if (!isl) return;
 
@@ -1331,8 +1570,7 @@ export class GameRenderer {
     ) => {
       const tw = ctx.measureText(label).width + 14;
       ctx.fillStyle = 'rgba(14, 11, 8, 0.84)';
-      ctx.beginPath();
-      ctx.roundRect(sx - tw / 2, sy - 11, tw, 17, 5);
+      drawRoundedRectPath(ctx, sx - tw / 2, sy - 11, tw, 17, 5);
       ctx.fill();
       ctx.strokeStyle = borderColor;
       ctx.lineWidth = 1;
@@ -1382,7 +1620,9 @@ export class GameRenderer {
     // 2. Placas de construcciones del jugador
     if (!this.isCaveMode) {
       ctx.font = '600 10px Inter, system-ui, sans-serif';
-      for (const c of getIslandConstructions(isl.id)) {
+      const constructions = getIslandConstructions(isl.id);
+      for (let i = 0; i < constructions.length; i++) {
+        const c = constructions[i];
         const def = GameData.buildingMap[c.type];
         if (!def || def.isFarmPlot) continue;
         if (Math.hypot(c.x - px, c.y - py) > 160) continue;
@@ -1406,7 +1646,10 @@ export class GameRenderer {
             drawPlaque(pos.x, pos.y - 19, 'Fundiendo...', 'rgba(249, 115, 22, 0.9)', '#fed7aa');
           }
         } else if (c.storedLoot) {
-          const totalLoot = Object.values(c.storedLoot).reduce((s, v) => s + v, 0);
+          let totalLoot = 0;
+          for (const k in c.storedLoot) {
+            totalLoot += c.storedLoot[k] || 0;
+          }
           if (totalLoot > 0) {
             drawPlaque(pos.x, pos.y - 19, `+${totalLoot} botín`, 'rgba(245, 200, 91, 0.85)', '#fde68a');
           }
@@ -1443,7 +1686,7 @@ export class GameRenderer {
       drawPlaque(pos.x, pos.y, npc.name);
     }
 
-    // 5. Contador de cargas y barra de extracción sobre árboles y vetas
+    // 5. Contador de cargas y barra de extracción (elevada al recolectar para no tapar los brazos)
     const activeGather = world.gatherSession?.active ? world.gatherSession : null;
     const nearNodeRef =
       world.nearestNode ||
@@ -1468,7 +1711,8 @@ export class GameRenderer {
       }
 
       const scaleH = n.visualScale || 1;
-      const pos = this.projectToScreen(n.x, (n.kind === 'tree' ? 62 : 36) * scaleH, n.y);
+      const yAnchor = (n.kind === 'tree' ? 68 : 42) * scaleH + (isGathering ? 28 : 0);
+      const pos = this.projectToScreen(n.x, yAnchor, n.y);
       if (!pos || pos.x < -75 || pos.x > this.w + 75 || pos.y < 14 || pos.y > this.h - 14) continue;
 
       const itemObj = GameData.itemMap[n.item];
@@ -1490,7 +1734,6 @@ export class GameRenderer {
         isGathering || isSelected || isTargeted ? '#fff8dc' : n.isRichVein ? '#bae6fd' : '#f3ece0'
       );
 
-      // Barra de cargas restantes
       const bw = isGathering || isSelected || isTargeted ? 60 : 46;
       const bh = 5;
       const chargeRatio = Math.max(0, Math.min(1, curC / maxC));
@@ -1499,7 +1742,6 @@ export class GameRenderer {
       ctx.fillStyle = n.kind === 'tree' ? '#4ade80' : n.isRichVein ? '#38bdf8' : '#f5c85b';
       ctx.fillRect(pos.x - bw / 2, pos.y + 2, bw * chargeRatio, bh);
 
-      // Barra de progreso continuo de la unidad en extracción
       if (isGathering) {
         const progRatio = Math.max(0, Math.min(1, activeGather.elapsed / Math.max(0.1, activeGather.duration)));
         ctx.fillStyle = 'rgba(10, 12, 16, 0.92)';
@@ -1509,20 +1751,21 @@ export class GameRenderer {
       }
     }
 
-    // 6. Barras de vida de Enemigos, Élites y Monstruos Finales
+    // 6. Barras de vida de Enemigos, Élites y Monstruos Finales (con HP numérico en Jefes/Élites)
     for (let i = 0; i < combat.enemies.length; i++) {
       const en = combat.enemies[i];
       if (en.dead) continue;
       const isSpecial = Boolean(en.isHeroElite || en.isBoss);
       if (en.hp >= en.maxHp && !isSpecial) continue;
 
-      const yOff = en.isBoss ? 96 : en.isHeroElite ? 74 : 56;
+      const yOff = en.isBoss ? 100 : en.isHeroElite ? 76 : 58;
       const pos = this.projectToScreen(en.x, yOff, en.y);
-      if (!pos || pos.x < -90 || pos.x > this.w + 90 || pos.y < 14 || pos.y > this.h - 14) continue;
+      if (!pos || pos.x < -100 || pos.x > this.w + 100 || pos.y < 14 || pos.y > this.h - 14) continue;
 
       if (isSpecial) {
         ctx.font = en.isBoss ? '800 11px Inter, system-ui, sans-serif' : '700 10px Inter, system-ui, sans-serif';
-        const tag = en.isBoss ? `👑 ${en.name}` : `★ ${en.name}`;
+        const hpStr = `${formatCompactHp(en.hp)}/${formatCompactHp(en.maxHp)}`;
+        const tag = en.isBoss ? `👑 ${en.name} · ${hpStr}` : `★ ${en.name} · ${hpStr}`;
         const tw = ctx.measureText(tag).width + 14;
         ctx.fillStyle = 'rgba(10, 9, 8, 0.88)';
         ctx.fillRect(pos.x - tw / 2, pos.y - 19, tw, 15);
@@ -1533,8 +1776,8 @@ export class GameRenderer {
         ctx.fillText(tag, pos.x, pos.y - 8);
       }
 
-      const bw = en.isBoss ? 72 : en.isHeroElite ? 52 : 38;
-      const bh = en.isBoss ? 6 : isSpecial ? 5 : 4;
+      const bw = en.isBoss ? 88 : en.isHeroElite ? 58 : 42;
+      const bh = en.isBoss ? 7 : isSpecial ? 5 : 4;
       const ratio = Math.max(0, Math.min(1, en.hp / Math.max(1, en.maxHp)));
       ctx.fillStyle = 'rgba(10, 8, 7, 0.92)';
       ctx.fillRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
@@ -1545,12 +1788,14 @@ export class GameRenderer {
       ctx.strokeRect(pos.x - bw / 2 - 1, pos.y - 1, bw + 2, bh + 2);
     }
 
-    // 7. Etiquetas de botín en suelo con anti-solapamiento
+    // 7. Etiquetas de botín en suelo (máximo 6 visibles por prioridad + distancia)
     if (worldLoot.items.length > 0) {
       ctx.font = '700 10.5px Inter, system-ui, sans-serif';
       const labelEntries = [];
       for (let i = 0; i < worldLoot.items.length; i++) {
         const it = worldLoot.items[i];
+        const dist = Math.hypot(it.x - px, it.y - py);
+        if (dist > 340 && !it.isRecipeScroll && it.kind !== 'gear') continue;
         const pos = this.projectToScreen(it.x, (it.z || 0) + 18, it.y);
         if (!pos || pos.x < -90 || pos.x > this.w + 90 || pos.y < 16 || pos.y > this.h - 16) continue;
         const text = it.isRecipeScroll ? `📜 ${it.name}` : it.name;
@@ -1558,6 +1803,8 @@ export class GameRenderer {
         const th = 17;
         labelEntries.push({
           loot: it,
+          priority: getLootLabelPriority(it),
+          dist,
           text,
           color: it.rarityInfo?.color || '#f0ede6',
           border: it.isRecipeScroll ? '#fde047' : (it.rarityInfo?.border || '#8c7246'),
@@ -1566,6 +1813,11 @@ export class GameRenderer {
           x: Math.round(pos.x - tw / 2),
           y: Math.round(pos.y - th - 4)
         });
+      }
+
+      if (labelEntries.length > MAX_VISIBLE_LOOT_LABELS) {
+        labelEntries.sort((a, b) => b.priority - a.priority || a.dist - b.dist);
+        labelEntries.length = MAX_VISIBLE_LOOT_LABELS;
       }
 
       labelEntries.sort((a, b) => b.y - a.y);
@@ -1653,22 +1905,19 @@ export class GameRenderer {
 
     ctx.save();
     ctx.fillStyle = 'rgba(15, 12, 9, 0.84)';
-    ctx.beginPath();
-    ctx.roundRect(mx, my, mw, mh, 10);
+    drawRoundedRectPath(ctx, mx, my, mw, mh, 10);
     ctx.fill();
     ctx.strokeStyle = 'rgba(205, 158, 86, 0.72)';
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
     ctx.fillStyle = isl.palette.grass;
-    ctx.beginPath();
-    ctx.roundRect(mx + 8, my + 7, mw - 16, mh - 14, 10);
+    drawRoundedRectPath(ctx, mx + 8, my + 7, mw - 16, mh - 14, 10);
     ctx.fill();
 
     const mapX = (wx) => mx + (wx / isl.size.w) * mw;
     const mapY = (wy) => my + (wy / isl.size.h) * mh;
 
-    // Portal de Cueva (celeste)
     if (!this.isCaveMode && isl.cave?.entrance) {
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
@@ -1716,13 +1965,12 @@ export class GameRenderer {
 
   render(world, timeSec) {
     const isl = world.island;
-    if (!isl) return;
+    if (!isl || this.contextLost) return;
 
     const dt =
       this.lastTime > 0 ? Math.min(0.05, Math.max(0.001, timeSec - this.lastTime)) : 0.016;
     this.lastTime = timeSec;
 
-    // Seguimiento de cámara suave + look-ahead sutil hacia donde corre el jugador
     const lerpRate = CONFIG.CAMERA?.LERP || 0.14;
     const lookAheadFactor = CONFIG.CAMERA?.LOOK_AHEAD_FACTOR || 0.14;
     const desiredLaX = (world.player.moveVx || 0) * lookAheadFactor;
@@ -1751,5 +1999,21 @@ export class GameRenderer {
 
     this.renderer.render(this.scene, this.cam3d);
     this.renderOverlay2D(world);
+  }
+
+  dispose() {
+    window.removeEventListener('resize', this._onWindowResize);
+    this.canvas?.removeEventListener('webglcontextlost', this._onContextLost);
+    this.canvas?.removeEventListener('webglcontextrestored', this._onContextRestored);
+    this._unsubModelReady?.();
+    this.envMapRT?.dispose();
+    this.envMapRT = null;
+    this.disposeGroupResources(this.islandGroup);
+    this.heroRig?.dispose?.();
+    for (const rig of this.enemyRigs.values()) rig.dispose?.();
+    for (const tex of this.terrainTexCache.values()) tex.dispose?.();
+    this.terrainTexCache.clear();
+    this.overlayCanvas?.remove();
+    this.renderer?.dispose?.();
   }
 }

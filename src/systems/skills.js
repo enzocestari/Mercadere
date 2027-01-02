@@ -1,23 +1,15 @@
 // src/systems/skills.js
-// Motor independiente de habilidades activas, enfriamientos, buffs temporales y barra HUD
+// Motor independiente de habilidades activas, enfriamientos, buffs temporales, FX 3D y barra HUD
 
 import { state, getPlayerStats, getSkillRank } from '../core/state.js';
 import { getSkillById } from '../data/masteries.js';
 import { combat } from './combat.js';
 import { audio } from '../core/audio.js';
 
-// Escala entre metros lógicos de habilidad y unidades de coordenada del mapa
 const WORLD_UNITS_PER_METER = 55;
 
-// Enfriamientos internos: { [skillId]: timestampFinMs }
 const cooldowns = Object.create(null);
-
-// Buffs temporales activos: { [skillId]: { skillId, name, icon, startedAt, expiresAt, rank, ... } }
 const activeBuffs = Object.create(null);
-
-// ============================================================================
-// UTILIDADES INTERNAS DEFENSIVAS
-// ============================================================================
 
 function getPos(entity) {
   if (!entity) return { x: 0, y: 0 };
@@ -32,14 +24,17 @@ function getDist(a, b) {
 }
 
 function getAliveEnemies(world) {
-  const list = Array.isArray(world?.enemies) ? world.enemies : [];
+  const list =
+    (Array.isArray(combat?.enemies) && combat.enemies.length > 0 && combat.enemies) ||
+    (Array.isArray(world?.enemies) && world.enemies) ||
+    [];
   return list.filter((e) => e && !e.dead && (typeof e.hp !== 'number' || e.hp > 0));
 }
 
 function getActiveResources(world) {
   const list =
-    (Array.isArray(world?.resources) && world.resources) ||
     (Array.isArray(world?.nodes) && world.nodes) ||
+    (Array.isArray(world?.resources) && world.resources) ||
     (Array.isArray(world?.resourceNodes) && world.resourceNodes) ||
     [];
   return list.filter(
@@ -51,23 +46,46 @@ function getActiveResources(world) {
   );
 }
 
+function faceTarget(world, targetPos) {
+  const p = world?.player;
+  if (!p || !targetPos) return;
+  const dx = targetPos.x - p.x;
+  const dy = targetPos.y - p.y;
+  if (Math.hypot(dx, dy) > 1) {
+    p.angle = Math.atan2(dy, dx);
+  }
+}
+
+function triggerSkillAnimation(world, animName, durationSec = 0.75) {
+  const p = world?.player;
+  if (!p) return;
+  p.skillAnimName = animName;
+  p.skillAnimTimer = Math.max(durationSec, 0.35);
+  p.skillAnimSeq = (p.skillAnimSeq || 0) + 1;
+}
+
+function spawnSlash3D(world, { kind = 'shockwave', x, y, radius = 95, angle = 0, color = '#f5c85b', life = 0.48 }) {
+  if (!world || !Array.isArray(world.slashEffects)) return;
+  world.slashEffects.push({ kind, x, y, radius, angle, color, life });
+}
+
 function playSkillSfx(kind) {
   if (!audio) return;
   try {
-    if (kind === 'buff' && typeof audio.levelUp === 'function') {
-      audio.levelUp();
-    } else if (kind === 'gather' && typeof audio.mine === 'function') {
-      audio.mine();
-    } else if (kind === 'shield' && typeof audio.hit === 'function') {
-      audio.hit();
-    } else if (kind === 'gold' && typeof audio.coin === 'function') {
-      audio.coin();
-    } else if (typeof audio.swing === 'function') {
-      audio.swing();
-    } else if (typeof audio.attack === 'function') {
-      audio.attack();
-    } else if (typeof audio.play === 'function') {
-      audio.play(kind);
+    if (kind === 'error') {
+      audio.playError?.();
+    } else if (kind === 'buff') {
+      (audio.playUpgrade || audio.levelUp)?.call(audio);
+    } else if (kind === 'gather') {
+      (audio.playMine || audio.mine || audio.playHit || audio.playUpgrade)?.call(audio);
+    } else if (kind === 'shield') {
+      (audio.playHit || audio.hit || audio.playUpgrade)?.call(audio);
+    } else if (kind === 'gold') {
+      (audio.playCoin || audio.coin)?.call(audio);
+    } else if (kind === 'whirlwind') {
+      (audio.playWhirlwind || audio.playSlash || audio.playUpgrade)?.call(audio);
+    } else {
+      (audio.playSlash || audio.playSwing || audio.swing || audio.attack || audio.playUpgrade)?.call(audio);
     }
   } catch {
     // Ignorar si el contexto de audio aún no fue activado
@@ -130,42 +148,30 @@ function applyDamageToEnemy(enemy, rawDamage, world, ui, { isCrit = false, label
   const now = Date.now();
   const vulnPct = enemy.markedUntil && enemy.markedUntil > now ? (enemy.vulnPct || 0) : 0;
   const enemyDef = Math.max(0, Number(enemy.def) || 0);
-  const dmgAfterDef = Math.max(2, Math.round((rawDamage - enemyDef * 0.45) * (1 + vulnPct / 100)));
+  // Misma fórmula ARPG que combat.js (escalable con DEF x5 en enemigos y x10 en jefes)
+  const armorMitigation = 100 / (100 + enemyDef);
+  const dmgAfterDef = Math.max(2, Math.round(rawDamage * armorMitigation * (1 + vulnPct / 100)));
 
   const ePos = getPos(enemy);
 
-  // Delegar a combat si expone un método compatible
   if (combat && typeof combat.damageEnemy === 'function') {
     combat.damageEnemy(enemy, dmgAfterDef, world, ui, { isCrit, fromSkill: true });
   } else if (combat && typeof combat.hitEnemy === 'function') {
     combat.hitEnemy(enemy, dmgAfterDef, world, ui, { isCrit, fromSkill: true });
-  } else if (combat && typeof combat.applyDamageToEnemy === 'function') {
-    combat.applyDamageToEnemy(enemy, dmgAfterDef, world, ui, { isCrit, fromSkill: true });
   } else {
     enemy.hp = Math.max(0, (enemy.hp || 0) - dmgAfterDef);
     enemy.hitFlash = 0.22;
     enemy.aggro = true;
     enemy.lastHitAt = now;
-
-    if (world) {
-      if (typeof world.setTargetEnemy === 'function') world.setTargetEnemy(enemy);
-      else world.targetEnemy = enemy;
-    }
-
     if (enemy.hp <= 0) {
       enemy.dead = true;
-      if (combat && typeof combat.handleEnemyDeath === 'function') {
-        combat.handleEnemyDeath(enemy, world, ui);
-      } else if (combat && typeof combat.onEnemyKilled === 'function') {
-        combat.onEnemyKilled(enemy, world, ui);
-      } else if (combat && typeof combat.killEnemy === 'function') {
-        combat.killEnemy(enemy, world, ui);
-      }
+      combat?.onEnemyDefeated?.(enemy, world);
     }
   }
 
   const dmgText = `${labelPrefix}${isCrit ? '¡' : ''}-${dmgAfterDef}${isCrit ? '!' : ''}`;
-  spawnFloat(world, ePos.x, ePos.y - 14, dmgText, isCrit ? '#ffe169' : '#ff8c69');
+  const textYOffset = enemy.isBoss ? 56 : 16;
+  spawnFloat(world, ePos.x, ePos.y - textYOffset, dmgText, isCrit ? '#ffe169' : '#ff8c69');
   spawnBurst(world, ePos.x, ePos.y, isCrit ? '#ffe169' : '#e05a47', isCrit ? 12 : 8);
   return dmgAfterDef;
 }
@@ -182,19 +188,12 @@ function hitResourceNode(node, gatherMult, bonusDropPct, world, ui) {
     }
   } else if (world && typeof world.gatherResource === 'function') {
     world.gatherResource(node, { powerMult: gatherMult, bonusDropPct, fromSkill: true });
-  } else if (combat && typeof combat.hitResource === 'function') {
-    combat.hitResource(node, world, ui, { powerMult: gatherMult, bonusDropPct, fromSkill: true });
   } else {
-    if (typeof node.hp === 'number') {
-      const dmg = Math.max(15, Math.round(28 * gatherMult));
-      node.hp = Math.max(0, node.hp - dmg);
-      if (node.hp <= 0) node.depleted = true;
-    }
     if (typeof node.charges === 'number') {
       node.charges = Math.max(0, node.charges - strikes);
       if (node.charges <= 0) node.depleted = true;
     }
-    node.shakeTimer = 0.25;
+    node.hitFlash = 0.25;
   }
 
   spawnBurst(world, nPos.x, nPos.y, '#f5c85b', 10);
@@ -214,11 +213,6 @@ function scaleSkillDamage(baseDmgMult, rank, stats) {
 // API PÚBLICA: ENFRIAMIENTOS Y BUFFS TEMPORALES
 // ============================================================================
 
-/**
- * Devuelve los segundos restantes de enfriamiento de una habilidad (0 si está lista).
- * @param {string} skillId
- * @returns {number}
- */
 export function getSkillCooldownRemaining(skillId) {
   const endAt = cooldowns[skillId] || 0;
   if (!endAt) return 0;
@@ -230,11 +224,6 @@ export function getSkillCooldownRemaining(skillId) {
   return remainingMs / 1000;
 }
 
-/**
- * Devuelve los buffs temporales activos de habilidades y sus totales vigentes.
- * Limpia automáticamente los buffs vencidos.
- * @returns {{ dmgReducePct: number, moveSpeedPct: number, enemyVulnPct: number, bonusGoldPct: number, buffs: object }}
- */
 export function getActiveSkillBuffs() {
   const now = Date.now();
   let dmgReducePct = 0;
@@ -266,7 +255,7 @@ export function getActiveSkillBuffs() {
 }
 
 // ============================================================================
-// EJECUCIÓN DE LAS 8 HABILIDADES ACTIVAS
+// EJECUCIÓN DE LAS 8 HABILIDADES ACTIVAS + ANIMACIONES 3D
 // ============================================================================
 
 function executeActiveSkillEffect(skill, rank, stats, world, ui) {
@@ -277,7 +266,6 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
   const now = Date.now();
 
   switch (skill.id) {
-    // 1) HOPLITA T1 — Ataque frontal rápido con alcance aumentado
     case 'estocada_falange': {
       const rangeUnits = (2.4 + (fx.rangeBonus || 0.5) * rank) * WORLD_UNITS_PER_METER;
       const inRange = enemies
@@ -285,7 +273,19 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
         .filter((item) => item.dist <= rangeUnits)
         .sort((a, b) => a.dist - b.dist);
 
+      if (inRange.length > 0) faceTarget(world, getPos(inRange[0].enemy));
+      triggerSkillAnimation(world, rank >= 3 ? 'attack3' : 'attack1', 0.65);
+
       playSkillSfx('attack');
+      spawnSlash3D(world, {
+        kind: 'arc',
+        x: pPos.x,
+        y: pPos.y,
+        radius: 68,
+        angle: world?.player?.angle || 0,
+        color: '#f97316',
+        life: 0.4
+      });
       spawnBurst(world, pPos.x, pPos.y, '#e86a4a', 10);
 
       if (inRange.length === 0) {
@@ -296,14 +296,25 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
       const target = inRange[0].enemy;
       const { raw, isCrit } = scaleSkillDamage(fx.dmgMult || 1.45, rank, stats);
       const dealt = applyDamageToEnemy(target, raw, world, ui, { isCrit, labelPrefix: '🗡️ ' });
+      world?.renderer?.triggerShake?.(isCrit ? 6 : 4.2);
       return { hits: 1, dealt };
     }
 
-    // 2) HOPLITA T3 — Giro de 360° que golpea a todos los enemigos en radio
     case 'torbellino_bronce': {
       const radiusUnits = ((fx.radius || 3.2) + (rank - 1) * 0.5) * WORLD_UNITS_PER_METER;
-      playSkillSfx('attack');
-      spawnBurst(world, pPos.x, pPos.y, '#f59e0b', 22);
+      triggerSkillAnimation(world, 'cast', 1.15);
+
+      playSkillSfx('whirlwind');
+      world?.renderer?.triggerShake?.(6.5);
+      spawnSlash3D(world, {
+        kind: 'shockwave',
+        x: pPos.x,
+        y: pPos.y,
+        radius: Math.min(185, radiusUnits * 0.8),
+        color: '#f59e0b',
+        life: 0.65
+      });
+      spawnBurst(world, pPos.x, pPos.y, '#f59e0b', 24);
       spawnFloat(world, pPos.x, pPos.y - 26, '🌪️ Torbellino', '#fcd36a');
 
       let hits = 0;
@@ -318,7 +329,6 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
       return { hits, totalDealt };
     }
 
-    // 3) BALUARTE T1 — Embiste con escudo, daño y aturdimiento
     case 'golpe_escudo': {
       const rangeUnits = 2.6 * WORLD_UNITS_PER_METER;
       const stunSec = (fx.stunSec || 1.2) + (rank - 1) * 0.4;
@@ -327,7 +337,19 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
         .filter((item) => item.dist <= rangeUnits)
         .sort((a, b) => a.dist - b.dist);
 
+      if (inRange.length > 0) faceTarget(world, getPos(inRange[0].enemy));
+      triggerSkillAnimation(world, 'attackShield', 0.72);
+
       playSkillSfx('shield');
+      spawnSlash3D(world, {
+        kind: 'arc',
+        x: pPos.x,
+        y: pPos.y,
+        radius: 62,
+        angle: world?.player?.angle || 0,
+        color: '#60a5fa',
+        life: 0.4
+      });
       spawnBurst(world, pPos.x, pPos.y, '#5ba4d6', 12);
 
       if (inRange.length === 0) {
@@ -340,13 +362,13 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
       const dealt = applyDamageToEnemy(target, raw, world, ui, { isCrit, labelPrefix: '🛡️ ' });
       target.stunTimer = Math.max(target.stunTimer || 0, stunSec);
       target.stunnedUntil = now + stunSec * 1000;
+      world?.renderer?.triggerShake?.(5.2);
 
       const tPos = getPos(target);
-      spawnFloat(world, tPos.x, tPos.y - 32, `Aturdido ${stunSec.toFixed(1)}s`, '#9dd4f7');
+      spawnFloat(world, tPos.x, tPos.y - (target.isBoss ? 72 : 34), `Aturdido ${stunSec.toFixed(1)}s`, '#9dd4f7');
       return { hits: 1, dealt, stunSec };
     }
 
-    // 4) BALUARTE T3 — Postura defensiva que reduce drásticamente el daño recibido
     case 'muro_hoplita': {
       const dmgReducePct = Math.min(75, (fx.dmgReducePct || 22) * rank);
       const durationSec = (fx.durationSec || 5) + (rank - 1) * 1;
@@ -360,14 +382,22 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
         expiresAt: now + durationSec * 1000
       };
 
+      triggerSkillAnimation(world, 'block', 0.85);
       playSkillSfx('buff');
-      spawnBurst(world, pPos.x, pPos.y, '#60a5fa', 16);
+      spawnSlash3D(world, {
+        kind: 'shockwave',
+        x: pPos.x,
+        y: pPos.y,
+        radius: 82,
+        color: '#60a5fa',
+        life: 0.55
+      });
+      spawnBurst(world, pPos.x, pPos.y, '#60a5fa', 18);
       spawnFloat(world, pPos.x, pPos.y - 26, `🏛️ -${dmgReducePct}% Daño (${durationSec}s)`, '#9dd4f7');
       showToast(ui, `Muro Hoplita activo: -${dmgReducePct}% daño por ${durationSec}s`, 'success');
       return { dmgReducePct, durationSec };
     }
 
-    // 5) FORJADOR T1 — Impacto preciso sobre el mineral o árbol más cercano
     case 'golpe_veta': {
       const gatherMult = 1 + ((fx.gatherDmgMult || 1.6) - 1) * rank;
       const bonusDropPct = (fx.bonusDropPct || 15) * rank;
@@ -377,24 +407,37 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
         .filter((item) => item.dist <= rangeUnits)
         .sort((a, b) => a.dist - b.dist);
 
+      const targetNode = nearNodes[0]?.node || null;
+      if (targetNode) faceTarget(world, getPos(targetNode));
+      triggerSkillAnimation(world, targetNode?.kind === 'tree' ? 'chop' : 'mine', 0.78);
+
       playSkillSfx('gather');
-      if (nearNodes.length === 0) {
+      if (!targetNode) {
         spawnBurst(world, pPos.x, pPos.y, '#d98a2b', 8);
         spawnFloat(world, pPos.x, pPos.y - 22, 'Sin vetas cerca', '#d7a85c');
         return { nodesHit: 0 };
       }
 
-      hitResourceNode(nearNodes[0].node, gatherMult, bonusDropPct, world, ui);
+      hitResourceNode(targetNode, gatherMult, bonusDropPct, world, ui);
       return { nodesHit: 1, gatherMult, bonusDropPct };
     }
 
-    // 6) FORJADOR T3 — Pulso de área que recolecta todos los nodos cercanos
     case 'pulso_fragua': {
       const gatherMult = 1 + ((fx.gatherDmgMult || 2.0) - 1) * rank;
       const radiusUnits = ((fx.radius || 4.0) + (rank - 1) * 0.5) * WORLD_UNITS_PER_METER;
+      triggerSkillAnimation(world, 'aura', 1.15);
 
       playSkillSfx('gather');
-      spawnBurst(world, pPos.x, pPos.y, '#f59e0b', 22);
+      world?.renderer?.triggerShake?.(5.8);
+      spawnSlash3D(world, {
+        kind: 'shockwave',
+        x: pPos.x,
+        y: pPos.y,
+        radius: Math.min(200, radiusUnits * 0.78),
+        color: '#f59e0b',
+        life: 0.65
+      });
+      spawnBurst(world, pPos.x, pPos.y, '#f59e0b', 24);
       spawnFloat(world, pPos.x, pPos.y - 26, '⚒️ Pulso de Fragua', '#fcd36a');
 
       let nodesHit = 0;
@@ -411,7 +454,6 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
       return { nodesHit, gatherMult };
     }
 
-    // 7) MERCADER T1 — Impulso veloz temporal de movimiento
     case 'paso_hermes': {
       const moveSpeedPct = (fx.moveSpeedPct || 18) * rank;
       const durationSec = (fx.durationSec || 4) + (rank - 1) * 1;
@@ -425,14 +467,22 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
         expiresAt: now + durationSec * 1000
       };
 
+      triggerSkillAnimation(world, 'aura', 1.15);
       playSkillSfx('buff');
-      spawnBurst(world, pPos.x, pPos.y, '#34d399', 16);
+      spawnSlash3D(world, {
+        kind: 'shockwave',
+        x: pPos.x,
+        y: pPos.y,
+        radius: 85,
+        color: '#34d399',
+        life: 0.55
+      });
+      spawnBurst(world, pPos.x, pPos.y, '#34d399', 18);
       spawnFloat(world, pPos.x, pPos.y - 26, `🪽 +${moveSpeedPct}% Vel. (${durationSec}s)`, '#8bf0bf');
       showToast(ui, `Paso de Hermes: +${moveSpeedPct}% velocidad por ${durationSec}s`, 'success');
       return { moveSpeedPct, durationSec };
     }
 
-    // 8) MERCADER T3 — Marca enemigos cercanos (+daño recibido y +dracmas al morir)
     case 'marca_botin': {
       const enemyVulnPct = (fx.enemyVulnPct || 15) * rank;
       const bonusGoldPct = (fx.bonusGoldPct || 25) * rank;
@@ -451,6 +501,16 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
         expiresAt
       };
 
+      triggerSkillAnimation(world, 'cast', 1.05);
+      spawnSlash3D(world, {
+        kind: 'shockwave',
+        x: pPos.x,
+        y: pPos.y,
+        radius: 145,
+        color: '#facc15',
+        life: 0.6
+      });
+
       let marked = 0;
       for (const enemy of enemies) {
         if (getDist(pPos, getPos(enemy)) <= radiusUnits) {
@@ -458,7 +518,7 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
           enemy.vulnPct = enemyVulnPct;
           enemy.bonusGoldPct = bonusGoldPct;
           const ePos = getPos(enemy);
-          spawnFloat(world, ePos.x, ePos.y - 24, `⚖️ +${bonusGoldPct}% Oro`, '#facc15');
+          spawnFloat(world, ePos.x, ePos.y - (enemy.isBoss ? 68 : 26), `⚖️ +${bonusGoldPct}% Oro`, '#facc15');
           spawnBurst(world, ePos.x, ePos.y, '#facc15', 8);
           marked++;
         }
@@ -478,6 +538,7 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
     }
 
     default:
+      triggerSkillAnimation(world, 'cast', 0.9);
       playSkillSfx('attack');
       spawnFloat(world, pPos.x, pPos.y - 22, `${skill.icon} ${skill.name}`, '#f5c85b');
       return { ok: true };
@@ -488,13 +549,6 @@ function executeActiveSkillEffect(skill, rank, stats, world, ui) {
 // LANZAMIENTO DESDE RANURA DEL HUD (0..3)
 // ============================================================================
 
-/**
- * Ejecuta la habilidad equipada en la ranura indicada (0 a 3).
- * @param {number} slotIndex
- * @param {object} world
- * @param {object} ui
- * @returns {{ ok: boolean, reason?: string, skill?: object, rank?: number, result?: object }}
- */
 export function castSkillSlot(slotIndex, world, ui) {
   if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex > 3) {
     return { ok: false, reason: 'invalid_slot' };
@@ -517,26 +571,22 @@ export function castSkillSlot(slotIndex, world, ui) {
 
   const cdRem = getSkillCooldownRemaining(skillId);
   if (cdRem > 0) {
+    playSkillSfx('error');
     showToast(ui, `${skill.name} en enfriamiento (${Math.ceil(cdRem)}s)`, 'info');
     return { ok: false, reason: 'cooldown', remainingSec: cdRem };
   }
 
   const cost = Math.max(0, Number(skill.energyCost) || 0);
   if ((state.energy || 0) < cost) {
+    playSkillSfx('error');
     showToast(ui, `Energía insuficiente (${cost} requerida)`, 'warning');
     return { ok: false, reason: 'no_energy' };
   }
 
-  // Consumir energía y arrancar enfriamiento
   state.energy = Math.max(0, (state.energy || 0) - cost);
   const cdSec = Math.max(0, Number(skill.cooldownSec) || 0);
   if (cdSec > 0) {
     cooldowns[skillId] = Date.now() + cdSec * 1000;
-  }
-
-  // Animación de ataque del personaje en el mundo 3D
-  if (world?.player) {
-    world.player.swingTimer = 0.32;
   }
 
   const stats = getPlayerStats();
@@ -544,7 +594,8 @@ export function castSkillSlot(slotIndex, world, ui) {
 
   renderHudSkillsBar();
   if (ui) {
-    if (typeof ui.updateHUD === 'function') ui.updateHUD();
+    if (typeof ui.refreshHUD === 'function') ui.refreshHUD();
+    else if (typeof ui.updateHUD === 'function') ui.updateHUD();
     else if (typeof ui.renderHUD === 'function') ui.renderHUD();
   }
 

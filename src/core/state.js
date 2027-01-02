@@ -1,3 +1,6 @@
+// ============================================================================
+// Mercadere — Estado Global, Instancias de Equipo (+0..+9) y Baúl Admin (v4.0)
+// ============================================================================
 import { CONFIG } from '../config/constants.js';
 import { ITEMS_DATA, BELT_TOOL_KEYS, isRecipeScroll } from '../data/items.js';
 import {
@@ -25,6 +28,10 @@ import { MASTERIES_DATA, getSkillById } from '../data/masteries.js';
 import {
   GRID_COLS,
   GRID_ROWS,
+  GEAR_SLOT_META,
+  clampRefinePlus,
+  ensureEquippedGearMeta,
+  nextGridUid,
   hydrateGridFromLegacy,
   syncLegacyStateFromGrid,
   addItemToGrid,
@@ -43,6 +50,12 @@ import {
  */
 export const FIXED_DAYLIGHT_TIME = 0.35;
 
+/**
+ * Capacidad fija del Baúl Admin (4 filas × 6 columnas = 24 casilleros).
+ */
+export const ADMIN_CHEST_SLOTS = 24;
+export const DEFAULT_ACCOUNT_ID = 'acc_main';
+
 const GEAR_SLOT_KINDS = new Set([
   'weapon',
   'armor',
@@ -52,6 +65,8 @@ const GEAR_SLOT_KINDS = new Set([
   'boots',
   'shield'
 ]);
+
+const FUTURE_COSMETIC_KINDS = new Set(['wings', 'pet']);
 
 export const GameData = {
   items: ITEMS_DATA.items,
@@ -87,6 +102,85 @@ export const WEAPON_GEMS = {
   mitril: { id: 'mitril', name: 'Cristal de Mitril', color: '#38bdf8', hex: 0x38bdf8, atk: 14, def: 5, crit: 0.1, bonusLabel: '+14 ATK · +5 DEF · +10% Crít' }
 };
 
+function safeNonNegInt(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : fallback;
+}
+
+function getGearSlotDict(slot) {
+  const meta = GEAR_SLOT_META[slot];
+  return meta ? GameData[meta.dictKey] || null : null;
+}
+
+function createEmptyGearLevels() {
+  return {
+    weapon: {},
+    shield: {},
+    helmet: {},
+    armor: {},
+    gauntlets: {},
+    legs: {},
+    boots: {}
+  };
+}
+
+function createEmptyEquippedGearMeta() {
+  return {
+    weapon: { refinePlus: 0, gemId: null },
+    shield: { refinePlus: 0, gemId: null },
+    helmet: { refinePlus: 0, gemId: null },
+    armor: { refinePlus: 0, gemId: null },
+    gauntlets: { refinePlus: 0, gemId: null },
+    legs: { refinePlus: 0, gemId: null },
+    boots: { refinePlus: 0, gemId: null }
+  };
+}
+
+function createEmptyAdminSlots() {
+  return Array.from({ length: ADMIN_CHEST_SLOTS }, () => null);
+}
+
+function sanitizeGearLevels(raw) {
+  const clean = createEmptyGearLevels();
+  if (!raw || typeof raw !== 'object') return clean;
+  for (const slot of GEAR_SLOT_KINDS) {
+    const src = raw[slot];
+    if (!src || typeof src !== 'object') continue;
+    for (const [id, lv] of Object.entries(src)) {
+      const n = Math.max(1, Math.min(10, Math.floor(Number(lv) || 1)));
+      if (n > 1) clean[slot][id] = n;
+    }
+  }
+  return clean;
+}
+
+function sanitizeEquippedGearMeta(rawMeta, equipment, legacyGearLevels, legacyWeaponGems) {
+  const clean = createEmptyEquippedGearMeta();
+  for (const slot of GEAR_SLOT_KINDS) {
+    const eqId = equipment?.[slot];
+    if (!eqId || eqId === 'none') continue;
+    const src = rawMeta?.[slot];
+    if (src && typeof src === 'object') {
+      const gemId = slot === 'weapon' && src.gemId && WEAPON_GEMS[src.gemId] ? src.gemId : null;
+      clean[slot] = {
+        refinePlus: clampRefinePlus(src.refinePlus),
+        gemId
+      };
+    } else {
+      const legacyLv = Number(legacyGearLevels?.[slot]?.[eqId]) || 1;
+      const legacyGem =
+        slot === 'weapon' && legacyWeaponGems?.[eqId] && WEAPON_GEMS[legacyWeaponGems[eqId]]
+          ? legacyWeaponGems[eqId]
+          : null;
+      clean[slot] = {
+        refinePlus: clampRefinePlus(legacyLv - 1),
+        gemId: legacyGem
+      };
+    }
+  }
+  return clean;
+}
+
 function isEntryValidGearOrItem(entry) {
   if (!entry || typeof entry !== 'object') return false;
   if (GEAR_SLOT_KINDS.has(entry.kind)) {
@@ -99,25 +193,125 @@ function sanitizeGearList(list) {
   if (!Array.isArray(list)) return [];
   return list
     .filter((g) => g && GEAR_SLOT_KINDS.has(g.kind) && isValidGlbGearId(g.id) && g.id !== 'none')
-    .map((g) => ({ ...g }));
+    .map((g) => ({
+      ...g,
+      refinePlus: clampRefinePlus(g.refinePlus),
+      gemId: g.kind === 'weapon' && g.gemId && WEAPON_GEMS[g.gemId] ? g.gemId : null
+    }));
 }
 
 function sanitizeChestSlotArray(slots) {
   if (!Array.isArray(slots)) return null;
   return slots.map((slot) => {
     if (!slot || typeof slot !== 'object') return null;
-    if (GEAR_SLOT_KINDS.has(slot.kind) && (!isValidGlbGearId(slot.id) || slot.id === 'none')) {
-      return null;
+    if (GEAR_SLOT_KINDS.has(slot.kind)) {
+      if (!isValidGlbGearId(slot.id) || slot.id === 'none') return null;
+      return {
+        ...slot,
+        refinePlus: clampRefinePlus(slot.refinePlus),
+        gemId: slot.kind === 'weapon' && slot.gemId && WEAPON_GEMS[slot.gemId] ? slot.gemId : null
+      };
     }
     return { ...slot };
   });
 }
 
-/**
- * Normaliza contenedores de construcciones y baúles sin regalar edificios ni armaduras.
- * Punto 1: En partida nueva la Isla Privada arranca 100% virgen; en partidas guardadas
- * se respetan intactas las construcciones y baúles previos del jugador.
- */
+function sanitizeAdminChestEntry(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.kind || !raw.id) return null;
+
+  if (GEAR_SLOT_KINDS.has(raw.kind)) {
+    const dict = getGearSlotDict(raw.kind);
+    if (!dict?.[raw.id] || !isValidGlbGearId(raw.id) || raw.id === 'none') return null;
+    return {
+      uid: raw.uid || nextGridUid(),
+      kind: raw.kind,
+      id: raw.id,
+      qty: 1,
+      refinePlus: clampRefinePlus(raw.refinePlus),
+      gemId: raw.kind === 'weapon' && raw.gemId && WEAPON_GEMS[raw.gemId] ? raw.gemId : null,
+      sentAt: safeNonNegInt(raw.sentAt, Date.now()),
+      note: typeof raw.note === 'string' ? raw.note.slice(0, 80) : ''
+    };
+  }
+
+  if (raw.kind === 'item') {
+    if (!GameData.itemMap?.[raw.id]) return null;
+    const qty = Math.max(1, safeNonNegInt(raw.qty, 1));
+    return {
+      uid: raw.uid || nextGridUid(),
+      kind: 'item',
+      id: raw.id,
+      qty,
+      sentAt: safeNonNegInt(raw.sentAt, Date.now()),
+      note: typeof raw.note === 'string' ? raw.note.slice(0, 80) : ''
+    };
+  }
+
+  if (raw.kind === 'tool') {
+    if (!GameData.tools?.[raw.id]) return null;
+    return {
+      uid: raw.uid || nextGridUid(),
+      kind: 'tool',
+      id: raw.id,
+      level: Math.max(1, Math.min(6, safeNonNegInt(raw.level, 1))),
+      qty: 1,
+      sentAt: safeNonNegInt(raw.sentAt, Date.now()),
+      note: typeof raw.note === 'string' ? raw.note.slice(0, 80) : ''
+    };
+  }
+
+  if (FUTURE_COSMETIC_KINDS.has(raw.kind)) {
+    return {
+      uid: raw.uid || nextGridUid(),
+      kind: raw.kind,
+      id: String(raw.id),
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : String(raw.id),
+      iconKey: typeof raw.iconKey === 'string' ? raw.iconKey : 'gold_coin',
+      rarity: typeof raw.rarity === 'string' ? raw.rarity : 'epic',
+      refinePlus: clampRefinePlus(raw.refinePlus),
+      qty: 1,
+      sentAt: safeNonNegInt(raw.sentAt, Date.now()),
+      note: typeof raw.note === 'string' ? raw.note.slice(0, 80) : ''
+    };
+  }
+
+  return null;
+}
+
+function sanitizeAdminMailboxSlots(rawSlots) {
+  const clean = createEmptyAdminSlots();
+  if (!Array.isArray(rawSlots)) return clean;
+  for (let i = 0; i < ADMIN_CHEST_SLOTS; i++) {
+    clean[i] = sanitizeAdminChestEntry(rawSlots[i]);
+  }
+  return clean;
+}
+
+function sanitizeKnownAccounts(rawAccounts, activeAccount) {
+  const byId = new Map();
+  const mainAcc = {
+    id: activeAccount?.id || DEFAULT_ACCOUNT_ID,
+    name: activeAccount?.name || 'Mi Cuenta (Local)',
+    tag: activeAccount?.tag || 'PROPIETARIO'
+  };
+  byId.set(mainAcc.id, mainAcc);
+
+  if (Array.isArray(rawAccounts)) {
+    for (const acc of rawAccounts) {
+      if (!acc || typeof acc !== 'object') continue;
+      const id = String(acc.id || '').trim();
+      const name = String(acc.name || '').trim();
+      if (!id || !name) continue;
+      byId.set(id, {
+        id,
+        name: name.slice(0, 36),
+        tag: typeof acc.tag === 'string' ? acc.tag.slice(0, 16) : 'JUGADOR'
+      });
+    }
+  }
+  return Array.from(byId.values());
+}
+
 function ensureBaseContainers(targetState) {
   if (!targetState.constructions || typeof targetState.constructions !== 'object') {
     targetState.constructions = {};
@@ -134,10 +328,46 @@ function ensureBaseContainers(targetState) {
   if (!targetState.chestSlots || typeof targetState.chestSlots !== 'object') {
     targetState.chestSlots = {};
   }
+  if (!targetState.gearLevels || typeof targetState.gearLevels !== 'object') {
+    targetState.gearLevels = createEmptyGearLevels();
+  }
+  if (!targetState.account || typeof targetState.account !== 'object') {
+    targetState.account = { id: DEFAULT_ACCOUNT_ID, name: 'Mi Cuenta (Local)', tag: 'PROPIETARIO' };
+  }
+  if (!Array.isArray(targetState.knownAccounts) || targetState.knownAccounts.length === 0) {
+    targetState.knownAccounts = [{ ...targetState.account }];
+  }
+  if (!targetState.adminMailboxes || typeof targetState.adminMailboxes !== 'object') {
+    targetState.adminMailboxes = {};
+  }
+  if (!Array.isArray(targetState.adminMailboxes[targetState.account.id])) {
+    targetState.adminMailboxes[targetState.account.id] = createEmptyAdminSlots();
+  }
+  if (!targetState.ownedCosmetics || typeof targetState.ownedCosmetics !== 'object') {
+    targetState.ownedCosmetics = { wings: [], pet: [] };
+  }
+  if (!Array.isArray(targetState.ownedCosmetics.wings)) targetState.ownedCosmetics.wings = [];
+  if (!Array.isArray(targetState.ownedCosmetics.pet)) targetState.ownedCosmetics.pet = [];
+  ensureEquippedGearMeta(targetState);
 }
 
 export function createInitialState() {
+  const defaultAccount = {
+    id: DEFAULT_ACCOUNT_ID,
+    name: 'Mi Cuenta (Local)',
+    tag: 'PROPIETARIO'
+  };
+
   const initial = {
+    account: { ...defaultAccount },
+    knownAccounts: [{ ...defaultAccount }],
+    adminMailboxes: {
+      [DEFAULT_ACCOUNT_ID]: createEmptyAdminSlots()
+    },
+    ownedCosmetics: {
+      wings: [],
+      pet: []
+    },
     gold: 0,
     day: 1,
     timeOfDay: FIXED_DAYLIGHT_TIME,
@@ -166,6 +396,7 @@ export function createInitialState() {
       amulet: 'none',
       activeHand: 'none'
     },
+    equippedGearMeta: createEmptyEquippedGearMeta(),
     weaponGems: {},
     unlockedWeapons: [],
     unlockedArmors: [],
@@ -193,10 +424,7 @@ export function createInitialState() {
       hoe: 0,
       hammer: 0
     },
-    gearLevels: {
-      weapon: {},
-      armor: {}
-    },
+    gearLevels: createEmptyGearLevels(),
     discoveredRecipes: [],
     learnedRecipes: [],
     ship: {
@@ -238,18 +466,19 @@ export let state = createInitialState();
 
 function hydrateState(parsed) {
   const base = createInitialState();
-  const parsedTools = parsed.tools || {};
+  const safeParsed = parsed && typeof parsed === 'object' ? parsed : {};
+  const parsedTools = safeParsed.tools || {};
 
   const parsedChestGear = {};
-  if (parsed.chestGear && typeof parsed.chestGear === 'object') {
-    for (const [uid, arr] of Object.entries(parsed.chestGear)) {
+  if (safeParsed.chestGear && typeof safeParsed.chestGear === 'object') {
+    for (const [uid, arr] of Object.entries(safeParsed.chestGear)) {
       if (Array.isArray(arr)) parsedChestGear[uid] = sanitizeGearList(arr);
     }
   }
 
   const parsedChestSlots = {};
-  if (parsed.chestSlots && typeof parsed.chestSlots === 'object') {
-    for (const [uid, arr] of Object.entries(parsed.chestSlots)) {
+  if (safeParsed.chestSlots && typeof safeParsed.chestSlots === 'object') {
+    for (const [uid, arr] of Object.entries(safeParsed.chestSlots)) {
       if (Array.isArray(arr)) {
         parsedChestSlots[uid] = sanitizeChestSlotArray(arr);
       }
@@ -257,19 +486,19 @@ function hydrateState(parsed) {
   }
 
   const parsedCarried =
-    parsed.carriedChest && typeof parsed.carriedChest === 'object'
+    safeParsed.carriedChest && typeof safeParsed.carriedChest === 'object'
       ? {
-          uid: parsed.carriedChest.uid || `chest_${Date.now().toString(36)}`,
-          level: Math.max(1, Number(parsed.carriedChest.level) || 1),
-          items: { ...(parsed.carriedChest.items || {}) },
-          gear: sanitizeGearList(parsed.carriedChest.gear),
-          slots: sanitizeChestSlotArray(parsed.carriedChest.slots)
+          uid: safeParsed.carriedChest.uid || `chest_${Date.now().toString(36)}`,
+          level: Math.max(1, Number(safeParsed.carriedChest.level) || 1),
+          items: { ...(safeParsed.carriedChest.items || {}) },
+          gear: sanitizeGearList(safeParsed.carriedChest.gear),
+          slots: sanitizeChestSlotArray(safeParsed.carriedChest.slots)
         }
       : null;
 
   const parsedSkills = {};
-  if (parsed.skills && typeof parsed.skills === 'object') {
-    for (const [skillId, rawRank] of Object.entries(parsed.skills)) {
+  if (safeParsed.skills && typeof safeParsed.skills === 'object') {
+    for (const [skillId, rawRank] of Object.entries(safeParsed.skills)) {
       const skillDef = getSkillById(skillId);
       const rank = Math.floor(Number(rawRank) || 0);
       if (skillDef && rank > 0) {
@@ -278,11 +507,8 @@ function hydrateState(parsed) {
     }
   }
 
-  let parsedChosenMastery = parsed.chosenMastery || null;
-  if (
-    parsedChosenMastery &&
-    !MASTERIES_DATA.some((m) => m.id === parsedChosenMastery)
-  ) {
+  let parsedChosenMastery = safeParsed.chosenMastery || null;
+  if (parsedChosenMastery && !MASTERIES_DATA.some((m) => m.id === parsedChosenMastery)) {
     parsedChosenMastery = null;
   }
   if (!parsedChosenMastery) {
@@ -298,10 +524,10 @@ function hydrateState(parsed) {
   }
 
   const parsedEquippedSkills = [null, null, null, null];
-  if (Array.isArray(parsed.equippedSkills)) {
+  if (Array.isArray(safeParsed.equippedSkills)) {
     const seenEquipped = new Set();
     for (let i = 0; i < 4; i++) {
-      const skillId = parsed.equippedSkills[i];
+      const skillId = safeParsed.equippedSkills[i];
       const skillDef = skillId ? getSkillById(skillId) : null;
       if (
         skillDef &&
@@ -315,93 +541,167 @@ function hydrateState(parsed) {
     }
   }
 
+  const parsedLevel = Math.max(1, safeNonNegInt(safeParsed.level, 1));
   const parsedSkillPoints =
-    typeof parsed.skillPoints === 'number' && Number.isFinite(parsed.skillPoints)
-      ? Math.max(0, Math.floor(parsed.skillPoints))
-      : Math.max(1, Math.floor(Number(parsed.level) || 1));
+    typeof safeParsed.skillPoints === 'number' && Number.isFinite(safeParsed.skillPoints)
+      ? Math.max(0, Math.floor(safeParsed.skillPoints))
+      : Math.max(1, parsedLevel);
 
   const sanitizeUnlocked = (arr) =>
     Array.isArray(arr) ? arr.filter((id) => isValidGlbGearId(id) && id !== 'none') : [];
 
+  const activeAccount = {
+    id:
+      typeof safeParsed.account?.id === 'string' && safeParsed.account.id.trim()
+        ? safeParsed.account.id.trim()
+        : DEFAULT_ACCOUNT_ID,
+    name:
+      typeof safeParsed.account?.name === 'string' && safeParsed.account.name.trim()
+        ? safeParsed.account.name.trim().slice(0, 36)
+        : 'Mi Cuenta (Local)',
+    tag:
+      typeof safeParsed.account?.tag === 'string' && safeParsed.account.tag.trim()
+        ? safeParsed.account.tag.trim().slice(0, 16)
+        : 'PROPIETARIO'
+  };
+  const knownAccounts = sanitizeKnownAccounts(safeParsed.knownAccounts, activeAccount);
+
+  const parsedMailboxes = {};
+  if (safeParsed.adminMailboxes && typeof safeParsed.adminMailboxes === 'object') {
+    for (const [accId, rawSlots] of Object.entries(safeParsed.adminMailboxes)) {
+      if (!accId) continue;
+      parsedMailboxes[accId] = sanitizeAdminMailboxSlots(rawSlots);
+    }
+  }
+  if (!parsedMailboxes[activeAccount.id]) {
+    parsedMailboxes[activeAccount.id] = createEmptyAdminSlots();
+  }
+
+  const parsedEquipment = { ...base.equipment, ...(safeParsed.equipment || {}) };
+  const parsedGearLevels = sanitizeGearLevels(safeParsed.gearLevels);
+  const parsedWeaponGems = { ...(safeParsed.weaponGems || {}) };
+
+  const slotDictChecks = [
+    ['weapon', GameData.weapons],
+    ['armor', GameData.armors],
+    ['helmet', GameData.helmets],
+    ['gauntlets', GameData.gauntlets],
+    ['legs', GameData.legs],
+    ['boots', GameData.boots],
+    ['shield', GameData.shields]
+  ];
+  for (const [slotKey, dict] of slotDictChecks) {
+    if (!dict?.[parsedEquipment[slotKey]] || !isValidGlbGearId(parsedEquipment[slotKey])) {
+      parsedEquipment[slotKey] = 'none';
+    }
+  }
+  if (!GameData.amulets[parsedEquipment.amulet]) {
+    parsedEquipment.amulet = 'none';
+  }
+
+  const parsedEquippedGearMeta = sanitizeEquippedGearMeta(
+    safeParsed.equippedGearMeta,
+    parsedEquipment,
+    parsedGearLevels,
+    parsedWeaponGems
+  );
+
   const merged = {
     ...base,
-    ...parsed,
-    // Siempre luz diurna fija, sin ciclo día/noche
+    ...safeParsed,
+    account: activeAccount,
+    knownAccounts,
+    adminMailboxes: parsedMailboxes,
+    ownedCosmetics: {
+      wings: Array.isArray(safeParsed.ownedCosmetics?.wings) ? [...safeParsed.ownedCosmetics.wings] : [],
+      pet: Array.isArray(safeParsed.ownedCosmetics?.pet) ? [...safeParsed.ownedCosmetics.pet] : []
+    },
+    gold: safeNonNegInt(safeParsed.gold, 0),
+    xp: safeNonNegInt(safeParsed.xp, 0),
+    level: parsedLevel,
+    attrPoints: safeNonNegInt(safeParsed.attrPoints, 0),
     day: 1,
     timeOfDay: FIXED_DAYLIGHT_TIME,
     chosenMastery: parsedChosenMastery,
     skillPoints: parsedSkillPoints,
     skills: parsedSkills,
     equippedSkills: parsedEquippedSkills,
-    attributes: { ...base.attributes, ...(parsed.attributes || {}) },
-    equipment: { ...base.equipment, ...(parsed.equipment || {}) },
-    weaponGems: { ...(parsed.weaponGems || {}) },
-    unlockedWeapons: sanitizeUnlocked(parsed.unlockedWeapons),
-    unlockedArmors: sanitizeUnlocked(parsed.unlockedArmors),
-    unlockedHelmets: sanitizeUnlocked(parsed.unlockedHelmets),
-    unlockedGauntlets: sanitizeUnlocked(parsed.unlockedGauntlets),
-    unlockedLegs: sanitizeUnlocked(parsed.unlockedLegs),
-    unlockedBoots: sanitizeUnlocked(parsed.unlockedBoots),
-    unlockedShields: sanitizeUnlocked(parsed.unlockedShields),
+    attributes: {
+      str: Math.max(1, safeNonNegInt(safeParsed.attributes?.str, 1)),
+      vit: Math.max(1, safeNonNegInt(safeParsed.attributes?.vit, 1)),
+      trade: Math.max(1, safeNonNegInt(safeParsed.attributes?.trade, 1))
+    },
+    equipment: parsedEquipment,
+    equippedGearMeta: parsedEquippedGearMeta,
+    weaponGems: parsedWeaponGems,
+    unlockedWeapons: sanitizeUnlocked(safeParsed.unlockedWeapons),
+    unlockedArmors: sanitizeUnlocked(safeParsed.unlockedArmors),
+    unlockedHelmets: sanitizeUnlocked(safeParsed.unlockedHelmets),
+    unlockedGauntlets: sanitizeUnlocked(safeParsed.unlockedGauntlets),
+    unlockedLegs: sanitizeUnlocked(safeParsed.unlockedLegs),
+    unlockedBoots: sanitizeUnlocked(safeParsed.unlockedBoots),
+    unlockedShields: sanitizeUnlocked(safeParsed.unlockedShields),
     unlockedAmulets:
-      Array.isArray(parsed.unlockedAmulets) && parsed.unlockedAmulets.length > 0
-        ? parsed.unlockedAmulets.filter((id) => Boolean(GameData.amulets[id]))
+      Array.isArray(safeParsed.unlockedAmulets) && safeParsed.unlockedAmulets.length > 0
+        ? safeParsed.unlockedAmulets.filter((id) => Boolean(GameData.amulets[id]))
         : base.unlockedAmulets,
     tools: {
-      axe: Math.max(0, Math.min(6, Number(parsedTools.axe) || 0)),
-      pickaxe: Math.max(0, Math.min(6, Number(parsedTools.pickaxe) || 0)),
-      rod: Math.max(0, Math.min(6, Number(parsedTools.rod) || 0)),
-      hoe: Math.max(0, Math.min(6, Number(parsedTools.hoe) || 0)),
-      hammer: Math.max(0, Math.min(6, Number(parsedTools.hammer) || 0))
+      axe: Math.max(0, Math.min(6, safeNonNegInt(parsedTools.axe, 0))),
+      pickaxe: Math.max(0, Math.min(6, safeNonNegInt(parsedTools.pickaxe, 0))),
+      rod: Math.max(0, Math.min(6, safeNonNegInt(parsedTools.rod, 0))),
+      hoe: Math.max(0, Math.min(6, safeNonNegInt(parsedTools.hoe, 0))),
+      hammer: Math.max(0, Math.min(6, safeNonNegInt(parsedTools.hammer, 0)))
     },
-    gearLevels: {
-      weapon: { ...base.gearLevels.weapon, ...(parsed.gearLevels?.weapon || {}) },
-      armor: { ...base.gearLevels.armor, ...(parsed.gearLevels?.armor || {}) }
+    gearLevels: parsedGearLevels,
+    discoveredRecipes: Array.isArray(safeParsed.discoveredRecipes)
+      ? [...new Set(safeParsed.discoveredRecipes)]
+      : [],
+    learnedRecipes: Array.isArray(safeParsed.learnedRecipes)
+      ? [...new Set(safeParsed.learnedRecipes.filter((id) => Boolean(GameData.recipeMap[id])))]
+      : [],
+    ship: {
+      hull: Math.max(1, safeNonNegInt(safeParsed.ship?.hull, 1)),
+      sails: Math.max(1, safeNonNegInt(safeParsed.ship?.sails, 1))
     },
-    discoveredRecipes: Array.isArray(parsed.discoveredRecipes)
-      ? [...new Set(parsed.discoveredRecipes)]
+    inventory: { ...(safeParsed.inventory || base.inventory) },
+    bagGrid: Array.isArray(safeParsed.bagGrid)
+      ? safeParsed.bagGrid.filter(isEntryValidGearOrItem).map((e) => ({ ...e }))
       : [],
-    learnedRecipes: Array.isArray(parsed.learnedRecipes)
-      ? [...new Set(parsed.learnedRecipes.filter((id) => Boolean(GameData.recipeMap[id])))]
+    materialsGrid: Array.isArray(safeParsed.materialsGrid)
+      ? safeParsed.materialsGrid.map((e) => ({ ...e }))
       : [],
-    ship: { ...base.ship, ...(parsed.ship || {}) },
-    inventory: { ...(parsed.inventory || base.inventory) },
-    bagGrid: Array.isArray(parsed.bagGrid)
-      ? parsed.bagGrid.filter(isEntryValidGearOrItem).map((e) => ({ ...e }))
+    buildingsGrid: Array.isArray(safeParsed.buildingsGrid)
+      ? safeParsed.buildingsGrid.map((e) => ({ ...e }))
       : [],
-    materialsGrid: Array.isArray(parsed.materialsGrid)
-      ? parsed.materialsGrid.map((e) => ({ ...e }))
+    buyback: Array.isArray(safeParsed.buyback)
+      ? safeParsed.buyback.filter(isEntryValidGearOrItem).slice(0, 12).map((b) => ({ ...b }))
       : [],
-    buildingsGrid: Array.isArray(parsed.buildingsGrid)
-      ? parsed.buildingsGrid.map((e) => ({ ...e }))
-      : [],
-    buyback: Array.isArray(parsed.buyback)
-      ? parsed.buyback.filter(isEntryValidGearOrItem).slice(0, 12).map((b) => ({ ...b }))
-      : [],
-    farms: { ...(parsed.farms || {}) },
-    constructions: { ...(parsed.constructions || {}) },
-    chests: { ...(parsed.chests || {}) },
+    farms: { ...(safeParsed.farms || {}) },
+    constructions: { ...(safeParsed.constructions || {}) },
+    chests: { ...(safeParsed.chests || {}) },
     chestGear: parsedChestGear,
     chestSlots: parsedChestSlots,
     carriedChest: parsedCarried,
-    starterStationsSeeded: Boolean(parsed.starterStationsSeeded),
-    starterArmorSeeded: Boolean(parsed.starterArmorSeeded),
-    furnaces: { ...(parsed.furnaces || {}) },
-    questsClaimed: Array.isArray(parsed.questsClaimed) ? parsed.questsClaimed : [],
-    visitedIslands: Array.isArray(parsed.visitedIslands) ? parsed.visitedIslands : base.visitedIslands,
-    inCave: Boolean(parsed.inCave),
-    caveIslandId: parsed.caveIslandId || null,
+    starterStationsSeeded: Boolean(safeParsed.starterStationsSeeded),
+    starterArmorSeeded: Boolean(safeParsed.starterArmorSeeded),
+    furnaces: { ...(safeParsed.furnaces || {}) },
+    questsClaimed: Array.isArray(safeParsed.questsClaimed) ? safeParsed.questsClaimed : [],
+    visitedIslands: Array.isArray(safeParsed.visitedIslands)
+      ? safeParsed.visitedIslands
+      : base.visitedIslands,
+    inCave: Boolean(safeParsed.inCave),
+    caveIslandId: safeParsed.caveIslandId || null,
     caveReturnPos:
-      parsed.caveReturnPos &&
-      typeof parsed.caveReturnPos.x === 'number' &&
-      typeof parsed.caveReturnPos.y === 'number'
-        ? { x: parsed.caveReturnPos.x, y: parsed.caveReturnPos.y }
+      safeParsed.caveReturnPos &&
+      typeof safeParsed.caveReturnPos.x === 'number' &&
+      typeof safeParsed.caveReturnPos.y === 'number'
+        ? { x: safeParsed.caveReturnPos.x, y: safeParsed.caveReturnPos.y }
         : null,
     stats: {
       ...base.stats,
-      ...(parsed.stats || {}),
-      gatheredByCat: { ...base.stats.gatheredByCat, ...(parsed.stats?.gatheredByCat || {}) },
-      gatheredByItem: { ...(parsed.stats?.gatheredByItem || {}) }
+      ...(safeParsed.stats || {}),
+      gatheredByCat: { ...base.stats.gatheredByCat, ...(safeParsed.stats?.gatheredByCat || {}) },
+      gatheredByItem: { ...(safeParsed.stats?.gatheredByItem || {}) }
     }
   };
 
@@ -409,7 +709,6 @@ function hydrateState(parsed) {
   delete merged.armoryVaultSeededIds;
   ensureBaseContainers(merged);
 
-  // Normalizar upgradeProgress en construcciones existentes
   for (const list of Object.values(merged.constructions)) {
     if (!Array.isArray(list)) continue;
     for (const c of list) {
@@ -417,46 +716,16 @@ function hydrateState(parsed) {
     }
   }
 
-  // Validar que todo equipamiento activo sea válido (incluye Lanza Primitiva y piezas .glb)
-  if (!GameData.weapons[merged.equipment.weapon] || !isValidGlbGearId(merged.equipment.weapon)) {
-    merged.equipment.weapon = 'none';
-  }
-  if (!GameData.armors[merged.equipment.armor] || !isValidGlbGearId(merged.equipment.armor)) {
-    merged.equipment.armor = 'none';
-  }
-  if (!GameData.helmets[merged.equipment.helmet] || !isValidGlbGearId(merged.equipment.helmet)) {
-    merged.equipment.helmet = 'none';
-  }
-  if (!GameData.gauntlets[merged.equipment.gauntlets] || !isValidGlbGearId(merged.equipment.gauntlets)) {
-    merged.equipment.gauntlets = 'none';
-  }
-  if (!GameData.legs[merged.equipment.legs] || !isValidGlbGearId(merged.equipment.legs)) {
-    merged.equipment.legs = 'none';
-  }
-  if (!GameData.boots[merged.equipment.boots] || !isValidGlbGearId(merged.equipment.boots)) {
-    merged.equipment.boots = 'none';
-  }
-  if (!GameData.shields[merged.equipment.shield] || !isValidGlbGearId(merged.equipment.shield)) {
-    merged.equipment.shield = 'none';
-  }
-  if (!GameData.amulets[merged.equipment.amulet]) {
-    merged.equipment.amulet = 'none';
-  }
-
-  // Normalizar mano activa (si hay arma equipada y no hay herramienta activa -> 'weapon')
   if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
     merged.equipment.activeHand = 'none';
   }
   const activeHand = merged.equipment.activeHand || 'none';
   const hasActiveTool =
-    activeHand !== 'none' &&
-    activeHand !== 'weapon' &&
-    (merged.tools?.[activeHand] || 0) > 0;
+    activeHand !== 'none' && activeHand !== 'weapon' && (merged.tools?.[activeHand] || 0) > 0;
   if (merged.equipment.weapon !== 'none' && !hasActiveTool) {
     merged.equipment.activeHand = 'weapon';
   }
 
-  // Validar isla actual y coherencia del estado de cueva
   if (!GameData.islandMap[merged.currentIslandId]) {
     merged.currentIslandId = 'isla_refugio';
   }
@@ -468,6 +737,323 @@ function hydrateState(parsed) {
 
   hydrateGridFromLegacy(merged, GameData);
   return merged;
+}
+
+// ============================================================================
+// REFINADO Y GEMAS POR INSTANCIA ÚNICA (SIN REPLICACIÓN ENTRE COPIAS)
+// ============================================================================
+
+export function getEquippedGearPlus(slot) {
+  if (!GEAR_SLOT_KINDS.has(slot)) return 0;
+  const eqId = state.equipment?.[slot];
+  if (!eqId || eqId === 'none') return 0;
+  const meta = ensureEquippedGearMeta(state);
+  return clampRefinePlus(meta[slot]?.refinePlus);
+}
+
+export function setEquippedGearPlus(slot, plus) {
+  if (!GEAR_SLOT_KINDS.has(slot)) return false;
+  const eqId = state.equipment?.[slot];
+  if (!eqId || eqId === 'none') return false;
+  const p = clampRefinePlus(plus);
+  const meta = ensureEquippedGearMeta(state);
+  meta[slot].refinePlus = p;
+  if (!state.gearLevels) state.gearLevels = createEmptyGearLevels();
+  if (!state.gearLevels[slot]) state.gearLevels[slot] = {};
+  state.gearLevels[slot][eqId] = p + 1;
+  return true;
+}
+
+export function getEquippedGearGem(slot = 'weapon') {
+  if (slot !== 'weapon') return null;
+  const eqId = state.equipment?.weapon;
+  if (!eqId || eqId === 'none') return null;
+  const meta = ensureEquippedGearMeta(state);
+  const gemId = meta.weapon?.gemId || null;
+  return gemId && WEAPON_GEMS[gemId] ? gemId : null;
+}
+
+export function setEquippedGearGem(slot, gemId) {
+  if (slot !== 'weapon') return false;
+  const eqId = state.equipment?.weapon;
+  if (!eqId || eqId === 'none') return false;
+  const validGem = gemId && WEAPON_GEMS[gemId] ? gemId : null;
+  const meta = ensureEquippedGearMeta(state);
+  meta.weapon.gemId = validGem;
+  if (!state.weaponGems) state.weaponGems = {};
+  if (validGem) state.weaponGems[eqId] = validGem;
+  else delete state.weaponGems[eqId];
+  return true;
+}
+
+export function getBagEntryRefinePlus(uid) {
+  const entry = (state.bagGrid || []).find((e) => e.uid === uid);
+  return entry && GEAR_SLOT_KINDS.has(entry.kind) ? clampRefinePlus(entry.refinePlus) : 0;
+}
+
+export function setBagEntryRefinePlus(uid, plus) {
+  const entry = (state.bagGrid || []).find((e) => e.uid === uid);
+  if (!entry || !GEAR_SLOT_KINDS.has(entry.kind)) return false;
+  entry.refinePlus = clampRefinePlus(plus);
+  return true;
+}
+
+export function setBagEntryGem(uid, gemId) {
+  const entry = (state.bagGrid || []).find((e) => e.uid === uid);
+  if (!entry || entry.kind !== 'weapon') return false;
+  entry.gemId = gemId && WEAPON_GEMS[gemId] ? gemId : null;
+  return true;
+}
+
+/**
+ * Compatibilidad con sistemas existentes (devuelve nivel interno 1..10):
+ * Si la pieza coincide con la equipada en esa ranura, lee su instancia equipada.
+ */
+export function getGearUpgradeLevel(kind, id) {
+  if (!kind || !id || id === 'none' || !GEAR_SLOT_KINDS.has(kind)) return 1;
+  if (state.equipment?.[kind] === id) {
+    return getEquippedGearPlus(kind) + 1;
+  }
+  const bagHit = (state.bagGrid || []).find((e) => e.kind === kind && e.id === id);
+  if (bagHit) return clampRefinePlus(bagHit.refinePlus) + 1;
+  return Math.max(1, Math.min(10, Number(state.gearLevels?.[kind]?.[id]) || 1));
+}
+
+// ============================================================================
+// SISTEMA DE CUENTAS Y BAÚL ADMIN (ENTREGA DIRECTA A ISLA PRIVADA)
+// ============================================================================
+
+export function getCurrentAccount() {
+  ensureBaseContainers(state);
+  return state.account;
+}
+
+export function getKnownAccounts() {
+  ensureBaseContainers(state);
+  return state.knownAccounts;
+}
+
+export function registerAccount(accountId, accountName, tag = 'JUGADOR') {
+  ensureBaseContainers(state);
+  const cleanId = String(accountId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_');
+  const cleanName = String(accountName || '').trim().slice(0, 36);
+  if (!cleanId || !cleanName) {
+    return { ok: false, reason: 'ID o nombre de cuenta inválido' };
+  }
+  const existing = state.knownAccounts.find((a) => a.id === cleanId);
+  if (existing) {
+    existing.name = cleanName;
+  } else {
+    state.knownAccounts.push({ id: cleanId, name: cleanName, tag });
+  }
+  if (!Array.isArray(state.adminMailboxes[cleanId])) {
+    state.adminMailboxes[cleanId] = createEmptyAdminSlots();
+  }
+  saveGame();
+  return { ok: true, account: state.knownAccounts.find((a) => a.id === cleanId) };
+}
+
+export function setCurrentAccount(accountId) {
+  ensureBaseContainers(state);
+  const found = state.knownAccounts.find((a) => a.id === accountId);
+  if (!found) return false;
+  state.account = { ...found };
+  if (!Array.isArray(state.adminMailboxes[found.id])) {
+    state.adminMailboxes[found.id] = createEmptyAdminSlots();
+  }
+  saveGame();
+  return true;
+}
+
+export function getAdminChestSlots(accountId = null) {
+  ensureBaseContainers(state);
+  const accId = accountId || state.account.id || DEFAULT_ACCOUNT_ID;
+  if (!Array.isArray(state.adminMailboxes[accId])) {
+    state.adminMailboxes[accId] = createEmptyAdminSlots();
+  } else if (state.adminMailboxes[accId].length < ADMIN_CHEST_SLOTS) {
+    while (state.adminMailboxes[accId].length < ADMIN_CHEST_SLOTS) {
+      state.adminMailboxes[accId].push(null);
+    }
+  }
+  return state.adminMailboxes[accId];
+}
+
+export function getAdminChestCount(accountId = null) {
+  const slots = getAdminChestSlots(accountId);
+  let count = 0;
+  for (let i = 0; i < slots.length; i++) {
+    if (slots[i]) count++;
+  }
+  return count;
+}
+
+/**
+ * Envía una pieza de equipo (+0..+9 y gema), ítem, herramienta o futuro cosmético
+ * al Baúl Admin de la cuenta destino.
+ */
+export function sendToAdminChest(accountId, payload, preferredSlotIndex = null) {
+  const accId = accountId || state.account?.id || DEFAULT_ACCOUNT_ID;
+  const slots = getAdminChestSlots(accId);
+  const entry = sanitizeAdminChestEntry({
+    ...payload,
+    uid: nextGridUid(),
+    sentAt: Date.now()
+  });
+  if (!entry) {
+    return { ok: false, reason: 'Objeto inválido para el Baúl Admin' };
+  }
+
+  // Si es ítem apilable y no se pidió un casillero exacto, intentar apilar
+  if (entry.kind === 'item' && preferredSlotIndex === null) {
+    const sameIdx = slots.findIndex((s) => s && s.kind === 'item' && s.id === entry.id);
+    if (sameIdx !== -1) {
+      slots[sameIdx].qty = (slots[sameIdx].qty || 1) + entry.qty;
+      slots[sameIdx].sentAt = entry.sentAt;
+      saveGame();
+      return { ok: true, slotIndex: sameIdx, entry: slots[sameIdx], stacked: true };
+    }
+  }
+
+  let targetIdx = -1;
+  if (
+    typeof preferredSlotIndex === 'number' &&
+    preferredSlotIndex >= 0 &&
+    preferredSlotIndex < ADMIN_CHEST_SLOTS &&
+    !slots[preferredSlotIndex]
+  ) {
+    targetIdx = preferredSlotIndex;
+  } else {
+    targetIdx = slots.findIndex((s) => !s);
+  }
+
+  if (targetIdx === -1) {
+    return { ok: false, reason: `El Baúl Admin está lleno (${ADMIN_CHEST_SLOTS}/${ADMIN_CHEST_SLOTS})` };
+  }
+
+  slots[targetIdx] = entry;
+  saveGame();
+  return { ok: true, slotIndex: targetIdx, entry, stacked: false };
+}
+
+/**
+ * Permite al Admin mover o intercambiar casilleros dentro del Baúl Admin para acomodarlo.
+ */
+export function moveAdminChestSlot(accountId, fromIndex, toIndex) {
+  const slots = getAdminChestSlots(accountId);
+  if (
+    fromIndex < 0 ||
+    fromIndex >= ADMIN_CHEST_SLOTS ||
+    toIndex < 0 ||
+    toIndex >= ADMIN_CHEST_SLOTS ||
+    fromIndex === toIndex
+  ) {
+    return { ok: false, reason: 'Posición inválida' };
+  }
+  const src = slots[fromIndex];
+  if (!src) return { ok: false, reason: 'Casillero origen vacío' };
+
+  const dst = slots[toIndex];
+  if (dst && src.kind === 'item' && dst.kind === 'item' && src.id === dst.id) {
+    dst.qty = (dst.qty || 1) + (src.qty || 1);
+    slots[fromIndex] = null;
+  } else {
+    slots[toIndex] = src;
+    slots[fromIndex] = dst || null;
+  }
+  saveGame();
+  return { ok: true };
+}
+
+export function removeAdminChestSlot(accountId, slotIndex) {
+  const slots = getAdminChestSlots(accountId);
+  if (slotIndex < 0 || slotIndex >= ADMIN_CHEST_SLOTS || !slots[slotIndex]) {
+    return { ok: false, reason: 'Casillero vacío' };
+  }
+  const removed = slots[slotIndex];
+  slots[slotIndex] = null;
+  saveGame();
+  return { ok: true, removed };
+}
+
+/**
+ * El jugador retira un envío del Baúl Admin hacia su inventario conservando +nivel y gema.
+ */
+export function claimAdminChestSlot(slotIndex, accountId = null) {
+  const accId = accountId || state.account?.id || DEFAULT_ACCOUNT_ID;
+  const slots = getAdminChestSlots(accId);
+  if (slotIndex < 0 || slotIndex >= ADMIN_CHEST_SLOTS) {
+    return { ok: false, reason: 'Casillero inválido' };
+  }
+  const entry = slots[slotIndex];
+  if (!entry) return { ok: false, reason: 'Casillero vacío' };
+
+  if (GEAR_SLOT_KINDS.has(entry.kind)) {
+    const placed = addGearToGrid(state, GameData, entry.kind, entry.id, null, {
+      refinePlus: entry.refinePlus || 0,
+      gemId: entry.gemId || null
+    });
+    if (!placed) {
+      return { ok: false, reason: 'Tu Inventario 12×5 está lleno' };
+    }
+    slots[slotIndex] = null;
+    saveGame();
+    return { ok: true, claimed: entry, placed };
+  }
+
+  if (entry.kind === 'item') {
+    const wanted = Math.max(1, entry.qty || 1);
+    const added = addItemToGrid(state, GameData, entry.id, wanted);
+    if (added <= 0) {
+      return { ok: false, reason: 'Sin espacio en tu Inventario/Materiales' };
+    }
+    if (added >= wanted) {
+      slots[slotIndex] = null;
+    } else {
+      entry.qty = wanted - added;
+    }
+    saveGame();
+    return { ok: true, claimed: { ...entry, qty: added }, partial: added < wanted };
+  }
+
+  if (entry.kind === 'tool') {
+    const lv = Math.max(1, Math.min(6, entry.level || 1));
+    state.tools[entry.id] = Math.max(state.tools?.[entry.id] || 0, lv);
+    syncLegacyStateFromGrid(state, GameData);
+    slots[slotIndex] = null;
+    saveGame();
+    return { ok: true, claimed: entry };
+  }
+
+  if (FUTURE_COSMETIC_KINDS.has(entry.kind)) {
+    ensureBaseContainers(state);
+    state.ownedCosmetics[entry.kind].push({ ...entry, claimedAt: Date.now() });
+    slots[slotIndex] = null;
+    saveGame();
+    return { ok: true, claimed: entry };
+  }
+
+  return { ok: false, reason: 'Tipo de envío no soportado' };
+}
+
+export function claimAllAdminChest(accountId = null) {
+  const accId = accountId || state.account?.id || DEFAULT_ACCOUNT_ID;
+  const slots = getAdminChestSlots(accId);
+  let claimedCount = 0;
+  let remainingCount = 0;
+
+  for (let i = 0; i < slots.length; i++) {
+    if (!slots[i]) continue;
+    const res = claimAdminChestSlot(i, accId);
+    if (res.ok && !res.partial) claimedCount++;
+    else {
+      if (res.ok && res.partial) claimedCount++;
+      remainingCount++;
+    }
+  }
+  return { ok: claimedCount > 0, claimedCount, remainingCount };
 }
 
 // ============================================================================
@@ -524,14 +1110,12 @@ export function getRefugeBonuses() {
 }
 
 // ============================================================================
-// ESTADÍSTICAS DEL HÉROE (ESTABLES Y SIN BUG DE ATK = 1)
+// ESTADÍSTICAS DEL HÉROE (POR INSTANCIA EQUIPADA, SIN REPLICACIÓN)
 // ============================================================================
 
-export function getGearUpgradeLevel(kind, id) {
-  return state.gearLevels?.[kind]?.[id] || 1;
-}
-
 export function getPlayerStats() {
+  const eqMeta = ensureEquippedGearMeta(state);
+
   const weapon = GameData.weapons[state.equipment.weapon] || GameData.weapons.none;
   const armor = GameData.armors[state.equipment.armor] || GameData.armors.none;
   const helmet = GameData.helmets[state.equipment.helmet] || GameData.helmets.none;
@@ -544,36 +1128,83 @@ export function getPlayerStats() {
   const hasWeaponInSlot = Boolean(weapon && weapon.id !== 'none');
   const activeHand = state.equipment.activeHand || 'none';
   const isHoldingTool =
-    activeHand !== 'none' &&
-    activeHand !== 'weapon' &&
-    (state.tools?.[activeHand] || 0) > 0;
+    activeHand !== 'none' && activeHand !== 'weapon' && (state.tools?.[activeHand] || 0) > 0;
 
   if (hasWeaponInSlot && !isHoldingTool && state.equipment.activeHand !== 'weapon') {
     state.equipment.activeHand = 'weapon';
   }
   const hasWeaponEquipped = hasWeaponInSlot && state.equipment.activeHand === 'weapon';
 
-  const weaponUpgradeLv = weapon.id === 'none' ? 1 : getGearUpgradeLevel('weapon', weapon.id);
-  const armorUpgradeLv = armor.id === 'none' ? 1 : getGearUpgradeLevel('armor', armor.id);
-  const weaponRefinePlus = weapon.id === 'none' ? 0 : Math.max(0, weaponUpgradeLv - 1);
-  const weaponGemId = weapon.id === 'none' ? null : (state.weaponGems?.[weapon.id] || null);
+  // Niveles reales de la instancia equipada (1 = +0 .. 10 = +9)
+  const plusOf = (slotKey, pieceObj) =>
+    pieceObj && pieceObj.id !== 'none' ? clampRefinePlus(eqMeta[slotKey]?.refinePlus) : 0;
+
+  const weaponRefinePlus = plusOf('weapon', weapon);
+  const shieldRefinePlus = plusOf('shield', shield);
+  const helmetRefinePlus = plusOf('helmet', helmet);
+  const armorRefinePlus = plusOf('armor', armor);
+  const gauntletsRefinePlus = plusOf('gauntlets', gauntlets);
+  const legsRefinePlus = plusOf('legs', legs);
+  const bootsRefinePlus = plusOf('boots', boots);
+
+  const gearRefineLevels = {
+    weapon: weaponRefinePlus + 1,
+    shield: shieldRefinePlus + 1,
+    helmet: helmetRefinePlus + 1,
+    armor: armorRefinePlus + 1,
+    gauntlets: gauntletsRefinePlus + 1,
+    legs: legsRefinePlus + 1,
+    boots: bootsRefinePlus + 1
+  };
+
+  const weaponUpgradeLv = gearRefineLevels.weapon;
+  const armorUpgradeLv = gearRefineLevels.armor;
+
+  const setRefineBonusAtk = gauntletsRefinePlus * 2;
+  const setRefineBonusDef =
+    armorRefinePlus * 3 +
+    shieldRefinePlus * 3 +
+    helmetRefinePlus * 2 +
+    gauntletsRefinePlus * 2 +
+    legsRefinePlus * 2 +
+    bootsRefinePlus * 2;
+  const setRefineBonusHp =
+    armorRefinePlus * 18 +
+    legsRefinePlus * 12 +
+    helmetRefinePlus * 10 +
+    bootsRefinePlus * 8;
+  const setRefineBonusBlockPct = shieldRefinePlus * 2;
+
+  const maxGearRefinePlus = Math.max(
+    weaponRefinePlus,
+    shieldRefinePlus,
+    helmetRefinePlus,
+    armorRefinePlus,
+    gauntletsRefinePlus,
+    legsRefinePlus,
+    bootsRefinePlus
+  );
+
+  const weaponGemId = hasWeaponInSlot ? eqMeta.weapon?.gemId || null : null;
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
 
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
   const masteryBonuses = getMasteryPassiveBonuses();
 
-  // Bonos de set deterministas (parcial 3/6 y completo 6/6)
   const setEval = evaluateArmorSetBonuses(state.equipment);
   const activeSets = setEval.activeSets;
   const setBonusDef = setEval.totalBonusDef;
   const wearResistPct = setEval.totalWearResistPct;
 
-  // Armadura localizada por zona
-  const headArmor = helmet.def || 0;
-  const torsoArmor = (armor.def || 0) + (armor.id !== 'none' ? (armorUpgradeLv - 1) * 3 : 0);
-  const armsArmor = (gauntlets.def || 0) + Math.floor((shield.def || 0) * 0.5);
-  const legsArmor = (legs.def || 0) + (boots.def || 0);
+  const headArmor = (helmet.def || 0) + helmetRefinePlus * 2;
+  const torsoArmor = (armor.def || 0) + armorRefinePlus * 3;
+  const armsArmor =
+    (gauntlets.def || 0) +
+    gauntletsRefinePlus * 2 +
+    Math.floor(((shield.def || 0) + shieldRefinePlus * 3) * 0.5);
+  const legsArmor =
+    (legs.def || 0) + legsRefinePlus * 2 + (boots.def || 0) + bootsRefinePlus * 2;
   const armorZones = {
     head: headArmor,
     torso: torsoArmor,
@@ -581,7 +1212,6 @@ export function getPlayerStats() {
     legs: legsArmor
   };
 
-  // Resistencias agregadas
   const armorPieces = [helmet, armor, gauntlets, legs, boots, shield];
   const resistances = {
     fire: 0,
@@ -622,7 +1252,7 @@ export function getPlayerStats() {
     (vit - 1) * 18 +
     (armor.bonusHp || 0) +
     extraArmorHp +
-    (armor.id !== 'none' ? (armorUpgradeLv - 1) * 18 : 0) +
+    setRefineBonusHp +
     (amulet.bonusHp || 0) +
     (weaponGem?.hp || 0) +
     refugeBonuses.bonusHp +
@@ -635,13 +1265,13 @@ export function getPlayerStats() {
     refugeBonuses.bonusEnergy +
     (masteryBonuses.maxEnergyBonus || 0);
 
-  // Daño y crítico reflejan siempre el arma equipada en el slot ARMA (no cae a 1 al usar herramienta)
   const atk = hasWeaponInSlot
     ? CONFIG.PLAYER.BASE_ATK +
       (state.level - 1) * 2 +
       (str - 1) * 4 +
       (weapon.atk || 0) +
       weaponRefinePlus * 5 +
+      setRefineBonusAtk +
       (weaponGem?.atk || 0) +
       (amulet.atk || 0) +
       (masteryBonuses.atkBonus || 0)
@@ -649,6 +1279,7 @@ export function getPlayerStats() {
         2,
         CONFIG.PLAYER.BASE_ATK +
           (str - 1) * 2 +
+          setRefineBonusAtk +
           (amulet.atk || 0) +
           (masteryBonuses.atkBonus || 0)
       );
@@ -662,11 +1293,7 @@ export function getPlayerStats() {
     (amulet.def || 0) +
     (masteryBonuses.defBonus || 0);
 
-  const def =
-    baseDef +
-    (armor.def || 0) +
-    extraArmorDef +
-    (armor.id !== 'none' ? (armorUpgradeLv - 1) * 3 : 0);
+  const def = baseDef + (armor.def || 0) + extraArmorDef + setRefineBonusDef;
 
   const critChance = hasWeaponInSlot
     ? Math.min(
@@ -677,10 +1304,7 @@ export function getPlayerStats() {
           (str - 1) * 0.015 +
           (masteryBonuses.critPct || 0) / 100
       )
-    : Math.min(
-        0.35,
-        0.03 + (str - 1) * 0.01 + (masteryBonuses.critPct || 0) / 100
-      );
+    : Math.min(0.35, 0.03 + (str - 1) * 0.01 + (masteryBonuses.critPct || 0) / 100);
 
   const attackSpeed = Number(
     (
@@ -702,7 +1326,10 @@ export function getPlayerStats() {
   const speed = (CONFIG.PLAYER.BASE_SPEED + Math.min(12, (state.level - 1) * 1.2)) * moveSpeedMult;
   const walkSpeed = (CONFIG.PLAYER.WALK_SPEED + Math.min(6, (state.level - 1) * 0.6)) * moveSpeedMult;
 
-  const blockPct = Math.min(75, (shield.blockPct || 0) + (masteryBonuses.blockPct || 0));
+  const blockPct = Math.min(
+    75,
+    (shield.blockPct || 0) + setRefineBonusBlockPct + (masteryBonuses.blockPct || 0)
+  );
 
   let craftBonusPct = 0;
   for (const c of getAllConstructions()) {
@@ -738,6 +1365,9 @@ export function getPlayerStats() {
     boots,
     shield,
     amulet,
+    equippedGearMeta: eqMeta,
+    gearRefineLevels,
+    maxGearRefinePlus,
     weaponUpgradeLv,
     weaponRefinePlus,
     weaponGem,
@@ -773,18 +1403,10 @@ export function getToolBeltState() {
   });
 }
 
-/**
- * Equipa o guarda una herramienta del cinturón (`axe`, `pickaxe`, `hoe`, `rod`).
- * Al guardarla, restaura automáticamente el arma equipada si el slot ARMA no está vacío.
- */
 export function useBeltTool(toolKey) {
-  if (!BELT_TOOL_KEYS.includes(toolKey)) {
-    return { ok: false, reason: 'invalid_tool' };
-  }
+  if (!BELT_TOOL_KEYS.includes(toolKey)) return { ok: false, reason: 'invalid_tool' };
   const level = Number(state.tools?.[toolKey]) || 0;
-  if (level <= 0) {
-    return { ok: false, reason: 'not_owned' };
-  }
+  if (level <= 0) return { ok: false, reason: 'not_owned' };
 
   const wasActive = state.equipment.activeHand === toolKey;
   if (wasActive) {
@@ -804,9 +1426,6 @@ export function useBeltTool(toolKey) {
   };
 }
 
-/**
- * Sube de nivel una herramienta del cinturón en el Herrero consumiendo aleación + oro.
- */
 export function upgradeToolWithBlacksmith(toolKey, forcedMaterialId = null) {
   const currentLevel = Number(state.tools?.[toolKey]) || 0;
   const { craftGoldDiscountPct } = getRefugeBonuses();
@@ -825,16 +1444,11 @@ export function upgradeToolWithBlacksmith(toolKey, forcedMaterialId = null) {
     materialId,
     ownedQty,
     state.gold,
-    { goldDiscountPct: craftGoldDiscountPct }
+    { goldDiscountPct: craftGoldDiscountPct, inventory: state.inventory }
   );
 
   if (!evaluation.canUpgrade || evaluation.status !== UPGRADE_STATUS.READY || !evaluation.step) {
-    return {
-      ok: false,
-      status: evaluation.status,
-      hint: evaluation.hint,
-      evaluation
-    };
+    return { ok: false, status: evaluation.status, hint: evaluation.hint, evaluation };
   }
 
   const step = evaluation.step;
@@ -847,10 +1461,14 @@ export function upgradeToolWithBlacksmith(toolKey, forcedMaterialId = null) {
       hint: 'No se pudieron consumir los materiales requeridos.'
     };
   }
+  if (step.extraMaterials?.length) {
+    consumeMaterials(step.extraMaterials);
+  }
 
   state.gold = Math.max(0, state.gold - goldCost);
   state.tools[toolKey] = step.toLevel;
   state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
+  syncLegacyStateFromGrid(state, GameData);
   saveGame();
 
   return {
@@ -867,7 +1485,7 @@ export function upgradeToolWithBlacksmith(toolKey, forcedMaterialId = null) {
 }
 
 // ============================================================================
-// PERGAMINOS DE RECETAS (APRENDIZAJE DESDE INVENTARIO — PUNTO 3)
+// PERGAMINOS DE RECETAS
 // ============================================================================
 
 export function hasKnownRecipe(recipeId) {
@@ -880,39 +1498,20 @@ export function hasLearnedRecipe(recipeId) {
 
 export function learnRecipeScroll(itemId) {
   const scrollItem = GameData.itemMap[itemId];
-  if (!isRecipeScroll(scrollItem)) {
-    return { ok: false, reason: 'not_a_scroll' };
-  }
+  if (!isRecipeScroll(scrollItem)) return { ok: false, reason: 'not_a_scroll' };
 
-  const recipe =
-    getRecipeById(scrollItem.teachesRecipeId) || getRecipeByScrollId(scrollItem.id);
-  if (!recipe) {
-    return { ok: false, reason: 'recipe_not_found' };
-  }
-
-  if (hasKnownRecipe(recipe.id)) {
-    return { ok: false, reason: 'already_learned', recipe, scrollItem };
-  }
-
-  if (!removeItem(itemId, 1)) {
-    return { ok: false, reason: 'not_in_inventory', recipe, scrollItem };
-  }
+  const recipe = getRecipeById(scrollItem.teachesRecipeId) || getRecipeByScrollId(scrollItem.id);
+  if (!recipe) return { ok: false, reason: 'recipe_not_found' };
+  if (hasKnownRecipe(recipe.id)) return { ok: false, reason: 'already_learned', recipe, scrollItem };
+  if (!removeItem(itemId, 1)) return { ok: false, reason: 'not_in_inventory', recipe, scrollItem };
 
   if (!Array.isArray(state.learnedRecipes)) state.learnedRecipes = [];
-  if (!state.learnedRecipes.includes(recipe.id)) {
-    state.learnedRecipes.push(recipe.id);
-  }
+  if (!state.learnedRecipes.includes(recipe.id)) state.learnedRecipes.push(recipe.id);
   if (!Array.isArray(state.discoveredRecipes)) state.discoveredRecipes = [];
-  if (!state.discoveredRecipes.includes(recipe.id)) {
-    state.discoveredRecipes.push(recipe.id);
-  }
+  if (!state.discoveredRecipes.includes(recipe.id)) state.discoveredRecipes.push(recipe.id);
 
   saveGame();
-  return {
-    ok: true,
-    recipe,
-    scrollItem
-  };
+  return { ok: true, recipe, scrollItem };
 }
 
 // ============================================================================
@@ -980,9 +1579,7 @@ export function hasMaterials(reqs = []) {
 
 export function consumeMaterials(reqs = []) {
   if (!hasMaterials(reqs)) return false;
-  for (const r of reqs) {
-    removeItem(r.id, r.qty);
-  }
+  for (const r of reqs) removeItem(r.id, r.qty);
   return true;
 }
 
@@ -994,11 +1591,11 @@ export function removeItem(itemId, qty = 1) {
   return removeItemFromGrid(state, GameData, itemId, qty);
 }
 
-export function addGearToBag(slot, gearId, preferredPos = null) {
+export function addGearToBag(slot, gearId, preferredPos = null, opts = {}) {
   if (!isValidGlbGearId(gearId) || gearId === 'none') {
-    return { ok: false, reason: 'invalid_gear' };
+    return null;
   }
-  return addGearToGrid(state, GameData, slot, gearId, preferredPos);
+  return addGearToGrid(state, GameData, slot, gearId, preferredPos, opts);
 }
 
 export function removeGridEntry(uid) {
@@ -1012,9 +1609,7 @@ export function moveGridEntry(uid, x, y, gridKey = 'bagGrid') {
 export function equipGridEntry(uid, forcedSlot = null) {
   const res = equipFromGrid(state, GameData, uid, forcedSlot);
   if (res.ok) {
-    if (res.slot === 'weapon') {
-      state.equipment.activeHand = 'weapon';
-    }
+    if (res.slot === 'weapon') state.equipment.activeHand = 'weapon';
     const stats = getPlayerStats();
     state.hp = Math.min(stats.maxHp, state.hp);
   }
@@ -1043,10 +1638,7 @@ export function syncGridState() {
 
 export function pushBuyback(entry) {
   if (!Array.isArray(state.buyback)) state.buyback = [];
-  state.buyback.unshift({
-    ...entry,
-    soldAt: Date.now()
-  });
+  state.buyback.unshift({ ...entry, soldAt: Date.now() });
   if (state.buyback.length > 12) state.buyback.length = 12;
 }
 
@@ -1068,7 +1660,9 @@ export function recordGathered(itemId, qty) {
 // ============================================================================
 
 export function addXP(amount) {
-  state.xp += Math.round(amount);
+  const gain = safeNonNegInt(amount, 0);
+  if (gain <= 0) return false;
+  state.xp += gain;
   let needed = state.level * 120;
   let leveledUp = false;
   while (state.xp >= needed) {
@@ -1101,7 +1695,6 @@ export function useConsumable(itemId) {
   const item = GameData.itemMap[itemId];
   if (!item) return null;
 
-  // Permitir aprender pergaminos de recetas directamente si se invoca como consumible
   if (isRecipeScroll(item)) {
     const learned = learnRecipeScroll(itemId);
     return learned.ok ? { item, learnedRecipe: learned.recipe, hpGained: 0, enGained: 0 } : null;
@@ -1140,35 +1733,20 @@ export function getSkillRank(skillId) {
 
 export function canLearnSkill(skillId) {
   const skill = getSkillById(skillId);
-  if (!skill) {
-    return { ok: false, reason: 'Habilidad inexistente.' };
-  }
-
+  if (!skill) return { ok: false, reason: 'Habilidad inexistente.' };
   if (state.chosenMastery && skill.masteryId !== state.chosenMastery) {
     return { ok: false, reason: 'Bloqueada: ya elegiste otra Maestría.' };
   }
-
   const rank = getSkillRank(skillId);
-  if (rank >= skill.maxRank) {
-    return { ok: false, reason: 'Rango máximo alcanzado.' };
-  }
-
-  if (state.level < skill.reqLevel) {
-    return { ok: false, reason: `Requiere nivel ${skill.reqLevel}.` };
-  }
-
+  if (rank >= skill.maxRank) return { ok: false, reason: 'Rango máximo alcanzado.' };
+  if (state.level < skill.reqLevel) return { ok: false, reason: `Requiere nivel ${skill.reqLevel}.` };
   if (skill.reqSkillId && getSkillRank(skill.reqSkillId) < 1) {
     const reqSkill = getSkillById(skill.reqSkillId);
-    return {
-      ok: false,
-      reason: `Requiere aprender ${reqSkill ? reqSkill.name : skill.reqSkillId}.`
-    };
+    return { ok: false, reason: `Requiere aprender ${reqSkill ? reqSkill.name : skill.reqSkillId}.` };
   }
-
   if ((state.skillPoints || 0) < 1) {
     return { ok: false, reason: 'No tenés puntos de habilidad disponibles.' };
   }
-
   return { ok: true, reason: '' };
 }
 
@@ -1179,13 +1757,8 @@ export function learnSkill(skillId) {
     return { ok: false, reason: check.reason, rank: getSkillRank(skillId), skill };
   }
 
-  if (!state.skills || typeof state.skills !== 'object') {
-    state.skills = {};
-  }
-
-  if (!state.chosenMastery) {
-    state.chosenMastery = skill.masteryId;
-  }
+  if (!state.skills || typeof state.skills !== 'object') state.skills = {};
+  if (!state.chosenMastery) state.chosenMastery = skill.masteryId;
 
   state.skillPoints = Math.max(0, (state.skillPoints || 0) - 1);
   const newRank = getSkillRank(skillId) + 1;
@@ -1195,19 +1768,14 @@ export function learnSkill(skillId) {
     const prev = Array.isArray(state.equippedSkills) ? state.equippedSkills : [];
     state.equippedSkills = [prev[0] || null, prev[1] || null, prev[2] || null, prev[3] || null];
   }
-
   if (skill.type === 'active' && !state.equippedSkills.includes(skillId)) {
     const emptySlotIdx = state.equippedSkills.indexOf(null);
-    if (emptySlotIdx !== -1) {
-      state.equippedSkills[emptySlotIdx] = skillId;
-    }
+    if (emptySlotIdx !== -1) state.equippedSkills[emptySlotIdx] = skillId;
   }
 
   if (skill.type === 'passive' && skill.effects) {
     const stats = getPlayerStats();
-    if (skill.effects.maxHpBonus) {
-      state.hp = Math.min(stats.maxHp, state.hp + skill.effects.maxHpBonus);
-    }
+    if (skill.effects.maxHpBonus) state.hp = Math.min(stats.maxHp, state.hp + skill.effects.maxHpBonus);
     if (skill.effects.maxEnergyBonus) {
       state.energy = Math.min(stats.maxEnergy, state.energy + skill.effects.maxEnergyBonus);
     }
@@ -1238,9 +1806,7 @@ export function getMasteryPassiveBonuses() {
     moveSpeedPct: 0
   };
 
-  if (!state.skills || typeof state.skills !== 'object') {
-    return totals;
-  }
+  if (!state.skills || typeof state.skills !== 'object') return totals;
 
   for (const [skillId, rawRank] of Object.entries(state.skills)) {
     const rank = Math.max(0, Math.floor(Number(rawRank) || 0));
@@ -1253,7 +1819,6 @@ export function getMasteryPassiveBonuses() {
       totals[key] = (totals[key] || 0) + value * rank;
     }
   }
-
   return totals;
 }
 
@@ -1261,7 +1826,13 @@ export function saveGame() {
   try {
     localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(state));
   } catch (e) {
-    console.warn('No se pudo guardar:', e);
+    // Reintento recortando historial de recompra si localStorage alcanzó su cuota
+    try {
+      const compact = { ...state, buyback: (state.buyback || []).slice(0, 4) };
+      localStorage.setItem(CONFIG.SAVE_KEY, JSON.stringify(compact));
+    } catch {
+      console.warn('No se pudo guardar:', e);
+    }
   }
 }
 
@@ -1271,8 +1842,8 @@ export function loadGame() {
     if (!raw) return false;
     state = hydrateState(JSON.parse(raw));
     const stats = getPlayerStats();
-    state.hp = Math.min(stats.maxHp, Math.max(1, state.hp || stats.maxHp));
-    state.energy = Math.min(stats.maxEnergy, Math.max(0, state.energy ?? stats.maxEnergy));
+    state.hp = Math.min(stats.maxHp, Math.max(1, Number(state.hp) || stats.maxHp));
+    state.energy = Math.min(stats.maxEnergy, Math.max(0, Number(state.energy) ?? stats.maxEnergy));
     return true;
   } catch {
     return false;
@@ -1290,7 +1861,9 @@ export function exportSaveJSON() {
 
 export function importSaveJSON(jsonStr) {
   const parsed = JSON.parse(jsonStr);
-  if (typeof parsed.gold !== 'number') throw new Error('Archivo de guardado inválido');
+  if (!parsed || typeof parsed.gold !== 'number') {
+    throw new Error('Archivo de guardado inválido');
+  }
   state = hydrateState(parsed);
   saveGame();
 }
