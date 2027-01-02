@@ -16,6 +16,7 @@ import {
   getMaxStack,
   canPlaceAt,
   findFreeSlot,
+  getUnlockedGridCells,
   nextGridUid
 } from './inventoryGrid.js';
 import { audio } from '../core/audio.js';
@@ -603,9 +604,14 @@ class RefugeSystem {
     if (!Array.isArray(grid)) return { ok: false, reason: 'Inventario inválido' };
     const [w, h] = getEntrySize(GameData, src.kind, src.id);
     const toolLevel = src.kind === 'tool' ? Math.max(1, Number(src.level) || 1) : 0;
+    const unlockedCells = getUnlockedGridCells(state);
 
     if (targetX !== null && targetY !== null) {
-      const chk = canPlaceAt(grid, targetX, targetY, w, h);
+      const chk = canPlaceAt(grid, targetX, targetY, w, h, null, unlockedCells);
+      if (chk.locked) {
+        audio.playError();
+        return { ok: false, reason: 'Celda bloqueada (subí Recolector)' };
+      }
       if (chk.fits) {
         const nextEntry = {
           uid: nextGridUid(),
@@ -651,7 +657,7 @@ class RefugeSystem {
         src.qty = (src.qty || 1) - added;
         if (src.qty <= 0) slots[slotIdx] = null;
       } else {
-        const spot = findFreeSlot(grid, w, h);
+        const spot = findFreeSlot(grid, w, h, null, unlockedCells);
         if (!spot) {
           audio.playError();
           return { ok: false, reason: 'Sin espacio en el inventario' };

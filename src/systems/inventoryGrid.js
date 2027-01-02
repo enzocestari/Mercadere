@@ -10,7 +10,23 @@
 // ============================================================================
 
 export const GRID_COLS = 12;
-export const GRID_ROWS = 5;
+export const GRID_BASE_ROWS = 5;
+export const GRID_LOCKED_ROWS = 2;
+export const GRID_ROWS = GRID_BASE_ROWS + GRID_LOCKED_ROWS;
+export const GRID_BASE_CELLS = GRID_COLS * GRID_BASE_ROWS;
+export const GRID_LOCKED_CELLS = GRID_COLS * GRID_LOCKED_ROWS;
+export const GRID_MAX_CELLS = GRID_COLS * GRID_ROWS;
+
+export function getUnlockedGridCells(targetState) {
+  const gatherVal = Math.max(1, Math.floor(Number(targetState?.attributes?.gather) || 1));
+  const extra = Math.min(GRID_LOCKED_CELLS, Math.max(0, gatherVal - 1));
+  return GRID_BASE_CELLS + extra;
+}
+
+export function isCellUnlocked(x, y, unlockedCells = GRID_BASE_CELLS) {
+  if (x < 0 || y < 0 || x >= GRID_COLS || y >= GRID_ROWS) return false;
+  return y * GRID_COLS + x < unlockedCells;
+}
 
 const MATERIAL_CATEGORIES = new Set([
   'wood',
@@ -247,9 +263,16 @@ export function buildOccupancyMatrix(gridEntries, ignoreUid = null) {
   return matrix;
 }
 
-export function canPlaceAt(gridEntries, x, y, w, h, ignoreUid = null) {
+export function canPlaceAt(gridEntries, x, y, w, h, ignoreUid = null, unlockedCells = GRID_BASE_CELLS) {
   if (x < 0 || y < 0 || x + w > GRID_COLS || y + h > GRID_ROWS) {
-    return { inBounds: false, fits: false, overlappingUids: [] };
+    return { inBounds: false, locked: false, fits: false, overlappingUids: [] };
+  }
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      if (!isCellUnlocked(x + dx, y + dy, unlockedCells)) {
+        return { inBounds: true, locked: true, fits: false, overlappingUids: [] };
+      }
+    }
   }
   const matrix = buildOccupancyMatrix(gridEntries, ignoreUid);
   const overlaps = new Set();
@@ -260,27 +283,42 @@ export function canPlaceAt(gridEntries, x, y, w, h, ignoreUid = null) {
     }
   }
   const overlappingUids = Array.from(overlaps);
-  return { inBounds: true, fits: overlappingUids.length === 0, overlappingUids };
+  return { inBounds: true, locked: false, fits: overlappingUids.length === 0, overlappingUids };
 }
 
-export function canMergeStackAt(gridEntries, GameData, movingEntry, targetX, targetY) {
+export function canMergeStackAt(
+  gridEntries,
+  GameData,
+  movingEntry,
+  targetX,
+  targetY,
+  unlockedCells = GRID_BASE_CELLS
+) {
   if (!movingEntry || movingEntry.kind !== 'item') return false;
-  const chk = canPlaceAt(gridEntries, targetX, targetY, movingEntry.w, movingEntry.h, movingEntry.uid);
-  if (!chk.inBounds || chk.fits || chk.overlappingUids.length !== 1) return false;
+  const chk = canPlaceAt(
+    gridEntries,
+    targetX,
+    targetY,
+    movingEntry.w,
+    movingEntry.h,
+    movingEntry.uid,
+    unlockedCells
+  );
+  if (!chk.inBounds || chk.locked || chk.fits || chk.overlappingUids.length !== 1) return false;
   const other = (gridEntries || []).find((e) => e.uid === chk.overlappingUids[0]);
   if (!other || other.kind !== 'item' || other.id !== movingEntry.id) return false;
   const maxStack = getMaxStack(GameData, 'item', movingEntry.id);
   return (other.qty || 1) < maxStack;
 }
 
-export function findFreeSlot(gridEntries, w, h, ignoreUid = null) {
+export function findFreeSlot(gridEntries, w, h, ignoreUid = null, unlockedCells = GRID_BASE_CELLS) {
   const matrix = buildOccupancyMatrix(gridEntries, ignoreUid);
-  for (let x = 0; x <= GRID_COLS - w; x++) {
-    for (let y = 0; y <= GRID_ROWS - h; y++) {
+  for (let y = 0; y <= GRID_ROWS - h; y++) {
+    for (let x = 0; x <= GRID_COLS - w; x++) {
       let ok = true;
       for (let dy = 0; dy < h && ok; dy++) {
         for (let dx = 0; dx < w; dx++) {
-          if (matrix[y + dy][x + dx]) {
+          if (!isCellUnlocked(x + dx, y + dy, unlockedCells) || matrix[y + dy][x + dx]) {
             ok = false;
             break;
           }
@@ -303,6 +341,7 @@ export function getGridCellsUsed(gridEntries) {
 function syncToolsInBagGrid(targetState, GameData) {
   const bag = ensureGridArray(targetState, 'bagGrid');
   const tools = targetState.tools || {};
+  const unlockedCells = getUnlockedGridCells(targetState);
 
   targetState.bagGrid = bag.filter((e) => {
     if (e.kind !== 'tool') return true;
@@ -316,7 +355,7 @@ function syncToolsInBagGrid(targetState, GameData) {
       existing.level = lv;
     } else {
       const [w, h] = getEntrySize(GameData, 'tool', toolKey);
-      const spot = findFreeSlot(targetState.bagGrid, w, h);
+      const spot = findFreeSlot(targetState.bagGrid, w, h, null, unlockedCells);
       if (spot) {
         targetState.bagGrid.push({
           uid: nextGridUid(),
@@ -375,7 +414,13 @@ export function syncLegacyStateFromGrid(targetState, GameData) {
   }
 }
 
-function normalizeGridEntries(rawList, GameData, expectedGridKey, overflowByGrid) {
+function normalizeGridEntries(
+  rawList,
+  GameData,
+  expectedGridKey,
+  overflowByGrid,
+  unlockedCells = GRID_BASE_CELLS
+) {
   const validEntries = [];
   const tempGrid = [];
 
@@ -421,12 +466,12 @@ function normalizeGridEntries(rawList, GameData, expectedGridKey, overflowByGrid
       entry.gemId = raw.gemId || null;
     }
 
-    const check = canPlaceAt(tempGrid, entry.x, entry.y, w, h);
+    const check = canPlaceAt(tempGrid, entry.x, entry.y, w, h, null, unlockedCells);
     if (check.fits) {
       tempGrid.push(entry);
       validEntries.push(entry);
     } else {
-      const spot = findFreeSlot(tempGrid, w, h);
+      const spot = findFreeSlot(tempGrid, w, h, null, unlockedCells);
       if (spot) {
         entry.x = spot.x;
         entry.y = spot.y;
@@ -445,6 +490,7 @@ export function hydrateGridFromLegacy(targetState, GameData) {
   ensureGridArray(targetState, 'buildingsGrid');
   ensureEquippedGearMeta(targetState);
 
+  const unlockedCells = getUnlockedGridCells(targetState);
   const hadAnyGridEntry =
     targetState.bagGrid.length > 0 ||
     targetState.materialsGrid.length > 0 ||
@@ -452,9 +498,27 @@ export function hydrateGridFromLegacy(targetState, GameData) {
 
   const overflow = { bagGrid: [], materialsGrid: [], buildingsGrid: [] };
 
-  const cleanBag = normalizeGridEntries(targetState.bagGrid, GameData, 'bagGrid', overflow);
-  const cleanMats = normalizeGridEntries(targetState.materialsGrid, GameData, 'materialsGrid', overflow);
-  const cleanBlds = normalizeGridEntries(targetState.buildingsGrid, GameData, 'buildingsGrid', overflow);
+  const cleanBag = normalizeGridEntries(
+    targetState.bagGrid,
+    GameData,
+    'bagGrid',
+    overflow,
+    unlockedCells
+  );
+  const cleanMats = normalizeGridEntries(
+    targetState.materialsGrid,
+    GameData,
+    'materialsGrid',
+    overflow,
+    unlockedCells
+  );
+  const cleanBlds = normalizeGridEntries(
+    targetState.buildingsGrid,
+    GameData,
+    'buildingsGrid',
+    overflow,
+    unlockedCells
+  );
 
   targetState.bagGrid = cleanBag;
   targetState.materialsGrid = cleanMats;
@@ -494,6 +558,7 @@ export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
   if (!GameData.itemMap?.[itemId] || qty <= 0) return 0;
   const gridKey = getGridKeyForItem(GameData, itemId);
   const grid = ensureGridArray(targetState, gridKey);
+  const unlockedCells = getUnlockedGridCells(targetState);
 
   const maxStack = getMaxStack(GameData, 'item', itemId);
   let remaining = qty | 0;
@@ -510,7 +575,7 @@ export function addItemToGrid(targetState, GameData, itemId, qty = 1) {
   }
 
   while (remaining > 0) {
-    const spot = findFreeSlot(grid, 1, 1);
+    const spot = findFreeSlot(grid, 1, 1, null, unlockedCells);
     if (!spot) break;
     const chunk = Math.min(remaining, maxStack);
     grid.push({
@@ -563,14 +628,15 @@ export function addGearToGrid(targetState, GameData, slot, gearId, preferredPos 
   if (!meta || !gearId || gearId === 'none') return null;
   if (!getGearDef(GameData, slot, gearId)) return null;
   const grid = ensureGridArray(targetState, 'bagGrid');
+  const unlockedCells = getUnlockedGridCells(targetState);
 
   const [w, h] = getEntrySize(GameData, slot, gearId);
   let pos = null;
   if (preferredPos) {
-    const chk = canPlaceAt(grid, preferredPos.x, preferredPos.y, w, h);
+    const chk = canPlaceAt(grid, preferredPos.x, preferredPos.y, w, h, null, unlockedCells);
     if (chk.fits) pos = preferredPos;
   }
-  if (!pos) pos = findFreeSlot(grid, w, h);
+  if (!pos) pos = findFreeSlot(grid, w, h, null, unlockedCells);
   if (!pos) return null;
 
   const entry = {
@@ -609,8 +675,10 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, g
   const entry = grid.find((e) => e.uid === uid);
   if (!entry) return { ok: false, reason: 'Ítem no encontrado' };
 
-  const check = canPlaceAt(grid, targetX, targetY, entry.w, entry.h, entry.uid);
+  const unlockedCells = getUnlockedGridCells(targetState);
+  const check = canPlaceAt(grid, targetX, targetY, entry.w, entry.h, entry.uid, unlockedCells);
   if (!check.inBounds) return { ok: false, reason: 'Fuera de la cuadrícula' };
+  if (check.locked) return { ok: false, reason: 'Celda bloqueada (subí Recolector)' };
 
   if (check.fits) {
     entry.x = targetX;
@@ -648,6 +716,7 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, g
 export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
   const bag = ensureGridArray(targetState, 'bagGrid');
   const eqMeta = ensureEquippedGearMeta(targetState);
+  const unlockedCells = getUnlockedGridCells(targetState);
   const entry = bag.find((e) => e.uid === uid);
   if (!entry) return { ok: false, reason: 'Objeto no encontrado' };
   const itemKind = entry.kind;
@@ -681,10 +750,10 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
   if (hasPrev) {
     const [pw, ph] = getEntrySize(GameData, prevKind, prevId);
     let dest;
-    if (canPlaceAt(withoutNew, oldPos.x, oldPos.y, pw, ph).fits) {
+    if (canPlaceAt(withoutNew, oldPos.x, oldPos.y, pw, ph, null, unlockedCells).fits) {
       dest = oldPos;
     } else {
-      dest = findFreeSlot(withoutNew, pw, ph);
+      dest = findFreeSlot(withoutNew, pw, ph, null, unlockedCells);
     }
     if (!dest) {
       return { ok: false, reason: 'Sin espacio en el inventario' };
@@ -773,18 +842,22 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
   const bag = ensureGridArray(targetState, 'bagGrid');
   const eqMeta = ensureEquippedGearMeta(targetState);
   const curMeta = eqMeta[slot] || { refinePlus: 0, gemId: null };
+  const unlockedCells = getUnlockedGridCells(targetState);
 
   const [w, h] = getEntrySize(GameData, actualKind, curId);
   let pos;
 
   if (targetX !== null && targetY !== null) {
-    const chk = canPlaceAt(bag, targetX, targetY, w, h);
+    const chk = canPlaceAt(bag, targetX, targetY, w, h, null, unlockedCells);
+    if (chk.locked) {
+      return { ok: false, reason: 'Celda bloqueada (subí Recolector)' };
+    }
     if (!chk.fits) {
       return { ok: false, reason: 'Espacio ocupado' };
     }
     pos = { x: targetX, y: targetY };
   } else {
-    pos = findFreeSlot(bag, w, h);
+    pos = findFreeSlot(bag, w, h, null, unlockedCells);
   }
 
   if (!pos) return { ok: false, reason: 'Inventario lleno' };
@@ -818,10 +891,12 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
 }
 
 /**
- * Auto-ordenar 12×5: fusiona pilas, ordena por tamaño/tipo/rareza/+nivel y empaqueta limpio.
+ * Auto-ordenar: fusiona pilas, ordena por tamaño/tipo/rareza/+nivel y empaqueta limpio
+ * respetando las celdas desbloqueadas por Recolector.
  */
 export function autoSortGrid(targetState, GameData, gridKey = 'bagGrid') {
   const grid = ensureGridArray(targetState, gridKey);
+  const unlockedCells = getUnlockedGridCells(targetState);
 
   const itemTotals = new Map();
   const nonItems = [];
@@ -865,7 +940,7 @@ export function autoSortGrid(targetState, GameData, gridKey = 'bagGrid') {
   const packed = [];
   const leftovers = [];
   for (const item of toPlace) {
-    const spot = findFreeSlot(packed, item.w, item.h);
+    const spot = findFreeSlot(packed, item.w, item.h, null, unlockedCells);
     if (spot) {
       packed.push({ ...item, x: spot.x, y: spot.y });
     } else {

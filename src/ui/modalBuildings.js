@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { state, getGridUsedCells, getGridTotalCells } from '../core/state.js';
-import { findFreeSlot } from '../systems/inventoryGrid.js';
+import { findFreeSlot, getUnlockedGridCells } from '../systems/inventoryGrid.js';
 import { building } from '../systems/building.js';
 import { renderTetrisGrid, showTQTooltip, hideTQTooltip } from './modalCharacter.js';
 
@@ -17,7 +17,7 @@ export function renderBuildingsInventoryModal(ui, titleEl, tabsEl, bodyEl) {
   const entries = [...baseEntries];
 
   if (carried) {
-    const spot = findFreeSlot(entries, 1, 1);
+    const spot = findFreeSlot(entries, 1, 1, null, getUnlockedGridCells(state));
     if (spot) {
       entries.unshift({
         uid: 'carried_chest_entry',

@@ -32,6 +32,7 @@ import {
   getGridKeyForItem,
   getMaxStack,
   findFreeSlot,
+  getUnlockedGridCells,
   getGearDef
 } from './inventoryGrid.js';
 import {
@@ -151,9 +152,10 @@ function getAvailableItemCapacity(outputId, inputs = []) {
   }
 
   // 2. Celdas 1×1 libres disponibles en la grilla destino
+  const unlockedCells = getUnlockedGridCells(state);
   const temp = alive.map((e) => ({ ...e }));
   while (true) {
-    const spot = findFreeSlot(temp, 1, 1);
+    const spot = findFreeSlot(temp, 1, 1, null, unlockedCells);
     if (!spot) break;
     temp.push({ uid: '__sim', kind: 'item', id: outputId, x: spot.x, y: spot.y, w: 1, h: 1, qty: maxStack });
     capacity += maxStack;
@@ -344,8 +346,8 @@ export class CraftingSystem {
       const slotOccupied = Boolean(curEq && curEq !== 'none');
       if (slotOccupied) {
         const [w, h] = getEntrySize(GameData, slot, r.output.id);
-        if (!findFreeSlot(state.bagGrid || [], w, h)) {
-          return { ok: false, reason: 'Sin espacio en Inventario 12×5' };
+        if (!findFreeSlot(state.bagGrid || [], w, h, null, getUnlockedGridCells(state))) {
+          return { ok: false, reason: 'Sin espacio en Inventario' };
         }
       }
     }

@@ -1233,10 +1233,7 @@ export class GameRenderer {
     }
 
     const stats = getPlayerStats();
-    const maxPlus =
-      typeof stats.maxGearRefinePlus === 'number'
-        ? stats.maxGearRefinePlus
-        : Math.max(0, (stats.weaponUpgradeLv || 1) - 1, (stats.armorUpgradeLv || 1) - 1);
+    const setAuraTier = typeof stats.fullSetAuraTier === 'number' ? stats.fullSetAuraTier : 0;
 
     if (this.heroRig.isGLB) {
       const p = world.player;
@@ -1257,9 +1254,9 @@ export class GameRenderer {
         this.heroRig.setTint(0xfacc15, 0.45 + Math.sin(timeSec * 16) * 0.18);
       } else {
         this.heroRig.setTint(0x000000, 0);
-        this.heroRig.setRefineGlow(maxPlus, timeSec);
+        this.heroRig.setRefineGlow(setAuraTier, timeSec);
       }
-      this.heroRig.update(dt);
+      this.heroRig.update(dt, this.cam3d);
     } else {
       if (this.heroAuraRing) this.heroAuraRing.visible = false;
       this.heroRig.updateStyle(stats);
@@ -1268,7 +1265,7 @@ export class GameRenderer {
 
     if (this.heroRefineVfx) {
       this.heroRefineVfx.group.position.set(world.player.x, 0, world.player.y);
-      this.heroRefineVfx.setRefineState(maxPlus, stats.highRefineCount || 0);
+      this.heroRefineVfx.setRefineState(setAuraTier, stats.highRefineCount || 0);
       this.heroRefineVfx.update(dt, timeSec, this.cam3d);
     }
 

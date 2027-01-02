@@ -18,38 +18,27 @@ import {
 import { createHeldItemMesh3D, createProceduralArmorPiece3D } from './meshes3d.js';
 import { createHeroRefineVfx } from './refineVfx.js';
 
-function getRefineAtmosphereConfig(maxPlus) {
-  const p = Math.max(0, Math.floor(Number(maxPlus) || 0));
-  if (p >= 12) {
+function getRefineAtmosphereConfig(setAuraTier) {
+  const p = Math.max(0, Math.floor(Number(setAuraTier) || 0));
+  if (p >= 13) {
     return {
       tier: 6,
       ringHex: 0xff2238,
       emissiveHex: 0xff1e38,
       lightHex: 0xff3b52,
-      ringEmissive: 0.48,
-      lightIntensity: 0.72,
-      showAura: true
-    };
-  }
-  if (p >= 10) {
-    return {
-      tier: 5,
-      ringHex: 0xf43f5e,
-      emissiveHex: 0xe11d48,
-      lightHex: 0xff5268,
-      ringEmissive: 0.38,
-      lightIntensity: 0.56,
+      ringEmissive: 0.44,
+      lightIntensity: 0.68,
       showAura: true
     };
   }
   if (p >= 9) {
     return {
       tier: 4,
-      ringHex: 0x9be7ff,
-      emissiveHex: 0x67d5f7,
-      lightHex: 0x8be2ff,
-      ringEmissive: 0.3,
-      lightIntensity: 0.44,
+      ringHex: 0x56c8ff,
+      emissiveHex: 0x38bdf8,
+      lightHex: 0x7dd3fc,
+      ringEmissive: 0.34,
+      lightIntensity: 0.50,
       showAura: true
     };
   }
@@ -62,28 +51,6 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringEmissive: 0.24,
       lightIntensity: 0.34,
       showAura: true
-    };
-  }
-  if (p >= 4) {
-    return {
-      tier: 2,
-      ringHex: 0xe3b864,
-      emissiveHex: 0xc98c2b,
-      lightHex: 0xf2bc5e,
-      ringEmissive: 0.2,
-      lightIntensity: 0.32,
-      showAura: false
-    };
-  }
-  if (p >= 1) {
-    return {
-      tier: 1,
-      ringHex: 0xd4b26e,
-      emissiveHex: 0x000000,
-      lightHex: 0xfff0d4,
-      ringEmissive: 0.06,
-      lightIntensity: 0.14,
-      showAura: false
     };
   }
   return {
@@ -148,11 +115,11 @@ class HeroPreview3D {
     try {
       this.renderer = new THREE.WebGLRenderer({
         alpha: true,
-        antialias: false,
+        antialias: true,
         stencil: false,
         depth: true,
-        precision: 'mediump',
-        powerPreference: 'low-power'
+        precision: 'highp',
+        powerPreference: 'default'
       });
     } catch (err) {
       console.warn('[HeroPreview3D] WebGL no disponible en visor:', err?.message || err);
@@ -161,7 +128,7 @@ class HeroPreview3D {
     }
 
     this.initialized = true;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -344,13 +311,10 @@ class HeroPreview3D {
   }
 
   updateRefineAtmosphere(stats) {
-    const maxPlus =
-      typeof stats?.maxGearRefinePlus === 'number'
-        ? stats.maxGearRefinePlus
-        : Math.max(0, (stats?.weaponUpgradeLv || 1) - 1, (stats?.armorUpgradeLv || 1) - 1);
+    const setAuraTier = typeof stats?.fullSetAuraTier === 'number' ? stats.fullSetAuraTier : 0;
     const highCount = Number(stats?.highRefineCount) || 0;
 
-    const cfg = getRefineAtmosphereConfig(maxPlus);
+    const cfg = getRefineAtmosphereConfig(setAuraTier);
     this.refineCfg = cfg;
 
     if (this.heroRig?.setTint) {
@@ -374,7 +338,7 @@ class HeroPreview3D {
     }
 
     if (this.refineVfx) {
-      this.refineVfx.setRefineState(maxPlus, highCount);
+      this.refineVfx.setRefineState(setAuraTier, highCount);
     }
   }
 
@@ -521,7 +485,7 @@ class HeroPreview3D {
             }
           }
           this.heroRig.root.rotation.y = this.yaw;
-          this.heroRig.update(dt);
+          this.heroRig.update(dt, this.camera);
         }
 
         const cfg = this.refineCfg;

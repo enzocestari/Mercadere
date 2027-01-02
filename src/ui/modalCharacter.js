@@ -18,6 +18,7 @@ import {
   getEquippedGearGem,
   getGridUsedCells,
   getGridTotalCells,
+  getGridMaxCells,
   getRankTitle,
   allocateAttribute,
   useConsumable,
@@ -53,6 +54,8 @@ import {
   getRarityInfo,
   getEntryMeta,
   getGearDef,
+  getUnlockedGridCells,
+  isCellUnlocked,
   canPlaceAt,
   canMergeStackAt
 } from '../systems/inventoryGrid.js';
@@ -1225,16 +1228,41 @@ export function renderTetrisGrid(container, ui, options = {}) {
   container.style.setProperty('--rows', GRID_ROWS);
 
   const frag = document.createDocumentFragment();
+  const unlockedCells = getUnlockedGridCells(state);
+  const lockSvg =
+    '<svg class="tq1-cell-lock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
-  // 1. 60 celdas de fondo
+  // 1. Celdas de fondo (60 base + 24 bloqueadas desbloqueables con Recolector)
   const cellNodes = new Array(GRID_COLS * GRID_ROWS);
   let cellIdx = 0;
   for (let y = 0; y < GRID_ROWS; y++) {
     for (let x = 0; x < GRID_COLS; x++) {
       const cell = document.createElement('div');
-      cell.className = 'tq1-cell-bg';
+      const linearIdx = y * GRID_COLS + x;
+      const unlocked = isCellUnlocked(x, y, unlockedCells);
+      const isNextUnlock = !unlocked && linearIdx === unlockedCells;
+      cell.className = unlocked
+        ? 'tq1-cell-bg'
+        : isNextUnlock
+          ? 'tq1-cell-bg is-locked is-next-unlock'
+          : 'tq1-cell-bg is-locked';
       cell.dataset.gx = String(x);
       cell.dataset.gy = String(y);
+      if (!unlocked) {
+        cell.dataset.locked = '1';
+        cell.title = 'Celda bloqueada · Subí el atributo Recolector en Estadísticas (+1 celda por punto)';
+        cell.innerHTML = lockSvg;
+        cell.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          audio.playError();
+          const hasPts = (state.attrPoints || 0) > 0;
+          ui.toast(
+            hasPts
+              ? '¡Tenés puntos disponibles! Subí Recolector en Estadísticas (+1 celda).'
+              : 'Celda bloqueada · Subí el atributo Recolector en Estadísticas (+1 celda por punto).'
+          );
+        });
+      }
       cell.style.gridColumn = String(x + 1);
       cell.style.gridRow = String(y + 1);
       frag.appendChild(cell);
@@ -1460,6 +1488,10 @@ function buildStatsHTML(stats) {
         <div class="tq1-stat-line">
           <span>Comercio <small class="c-dim">(+EN · Vel)</small></span>
           <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="trade">+</button>' : ''}<strong>${state.attributes.trade}</strong></span>
+        </div>
+        <div class="tq1-stat-line">
+          <span>Recolector <small class="c-dim">${stats.unlockedBagCells < stats.maxBagCells ? '(+1 Celda · +2% Farmeo)' : '(+2% Farmeo · Máx. Celdas)'}</small></span>
+          <span class="tq1-attr-val">${hasPts ? '<button type="button" class="tq1-plus" data-attr="gather">+</button>' : ''}<strong>${state.attributes.gather || 1}</strong></span>
         </div>
       </div>
 
@@ -1782,12 +1814,13 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
         const gridArr = state[activeGridKey] || [];
         const ignoreUid = payload.source === 'grid' ? payload.uid : null;
-        const chk = canPlaceAt(gridArr, gc.gx, gc.gy, payload.w, payload.h, ignoreUid);
+        const unlockedCells = getUnlockedGridCells(state);
+        const chk = canPlaceAt(gridArr, gc.gx, gc.gy, payload.w, payload.h, ignoreUid, unlockedCells);
         let allowDrop = chk.fits;
 
-        if (!allowDrop && payload.source === 'grid') {
+        if (!allowDrop && !chk.locked && payload.source === 'grid') {
           const movingEntry = gridArr.find((it) => it.uid === payload.uid);
-          if (canMergeStackAt(gridArr, GameData, movingEntry, gc.gx, gc.gy)) {
+          if (canMergeStackAt(gridArr, GameData, movingEntry, gc.gx, gc.gy, unlockedCells)) {
             allowDrop = true;
           }
         }
@@ -1846,6 +1879,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
             renderRightPane();
           } else {
             audio.playError();
+            if (res.reason) ui.toast(res.reason);
           }
         } else if (payload.source === 'equipped') {
           if (activeGridKey === 'bagGrid') {
@@ -1904,8 +1938,19 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       rightPane.innerHTML = buildStatsHTML(getPlayerStats());
       rightPane.querySelectorAll('[data-attr]').forEach((btn) => {
         btn.onclick = () => {
-          if (allocateAttribute(btn.dataset.attr)) {
+          const attr = btn.dataset.attr;
+          const prevUnlocked = getGridTotalCells();
+          if (allocateAttribute(attr)) {
             audio.playUpgrade();
+            if (attr === 'gather') {
+              const nextUnlocked = getGridTotalCells();
+              const maxCells = getGridMaxCells();
+              if (nextUnlocked > prevUnlocked) {
+                ui.toast(`Recolector +1 · ¡+1 celda desbloqueada (${nextUnlocked}/${maxCells})!`);
+              } else {
+                ui.toast('Recolector +1 · +2% velocidad de recolección');
+              }
+            }
             ui.refreshHUD();
             renderRightPane();
           }
@@ -1917,6 +1962,8 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     activeGridKey = tab === 'materials' ? 'materialsGrid' : 'bagGrid';
     const usedCells = getGridUsedCells(activeGridKey);
     const totalCells = getGridTotalCells();
+    const maxCells = getGridMaxCells();
+    const lockedRemaining = Math.max(0, maxCells - totalCells);
 
     const gridWrap = document.createElement('div');
     gridWrap.className = 'tq1-grid-wrap';
@@ -1927,12 +1974,21 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
     const footer = document.createElement('div');
     footer.className = 'tq1-bag-footer';
+    const lockPillHtml =
+      lockedRemaining > 0
+        ? `<button type="button" class="tq1-lock-pill" data-goto-stats title="Subí el atributo Recolector en Estadísticas para desbloquear +1 celda por punto">🔒 +${lockedRemaining} Recolector</button>`
+        : '';
     footer.innerHTML = `
       <div class="tq1-bag-meta">
         <span class="tq1-cap-txt">${tab === 'materials' ? 'Materiales' : 'Celdas'} <b>${usedCells}/${totalCells}</b></span>
+        ${lockPillHtml}
         ${tab === 'inventory' ? activeSetPill : ''}
       </div>
     `;
+    footer.querySelector('[data-goto-stats]')?.addEventListener('click', () => {
+      ui.charRightTab = 'stats';
+      renderRightPane();
+    });
     gridWrap.appendChild(footer);
     rightPane.appendChild(gridWrap);
 

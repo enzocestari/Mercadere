@@ -51,28 +51,28 @@ export const CONFIG = Object.freeze({
     SHRINE_HEAL_RADIUS: 145
   }),
 
-  // Cámara ARPG heroica: acerca al personaje para lucir sets, reflejos y rayos +10..+13 sin perder visión táctica
+  // Cámara ARPG heroica inclinada (~34°): más alejada y con mayor perspectiva frontal para lucir el mundo, armaduras y auras
   CAMERA: Object.freeze({
     LERP: 0.14,
     SHAKE_DECAY: 0.85,
-    FOV: 40,
-    SURFACE_HEIGHT: 345,
-    SURFACE_DISTANCE_Z: 305,
-    CAVE_HEIGHT: 290,
-    CAVE_DISTANCE_Z: 260,
-    LOOK_TARGET_Y: 28,
+    FOV: 41,
+    SURFACE_HEIGHT: 318,
+    SURFACE_DISTANCE_Z: 422,
+    CAVE_HEIGHT: 268,
+    CAVE_DISTANCE_Z: 356,
+    LOOK_TARGET_Y: 32,
     LOOK_AHEAD_FACTOR: 0.11,
-    MOBILE_ZOOM_MULT: 0.90
+    MOBILE_ZOOM_MULT: 0.96
   }),
 
   GRAPHICS: Object.freeze({
     MAX_PIXEL_RATIO: 2,
     SHADOW_MAP_SIZE: 1024,
     TONE_MAPPING_EXPOSURE: 1.14,
-    FOG_NEAR_SURFACE: 620,
-    FOG_FAR_SURFACE: 1950,
-    FOG_NEAR_CAVE: 260,
-    FOG_FAR_CAVE: 1020
+    FOG_NEAR_SURFACE: 760,
+    FOG_FAR_SURFACE: 2350,
+    FOG_NEAR_CAVE: 330,
+    FOG_FAR_CAVE: 1250
   }),
 
   COMBAT: Object.freeze({

@@ -35,6 +35,7 @@ import {
   getEntrySize,
   getMaxStack,
   getGridKeyForItem,
+  getUnlockedGridCells,
   canPlaceAt
 } from '../systems/inventoryGrid.js';
 import { getRefineVisualTier } from '../data/upgrades.js';
@@ -357,7 +358,9 @@ export function renderChestModal(ui, titleEl, tabsEl, bodyEl) {
     if (properKey !== activeGridKey) return false;
     const gridArr = state[activeGridKey] || [];
     const ignoreUid = payload.source === 'grid' ? payload.uid : null;
-    const chk = canPlaceAt(gridArr, gx, gy, payload.w, payload.h, ignoreUid);
+    const unlockedCells = getUnlockedGridCells(state);
+    const chk = canPlaceAt(gridArr, gx, gy, payload.w, payload.h, ignoreUid, unlockedCells);
+    if (chk.locked) return false;
     if (chk.fits) return true;
     if (payload.kind === 'item' && chk.inBounds && chk.overlappingUids.length === 1) {
       const other = gridArr.find((e) => e.uid === chk.overlappingUids[0]);

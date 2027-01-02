@@ -28,6 +28,10 @@ import { MASTERIES_DATA, getSkillById } from '../data/masteries.js';
 import {
   GRID_COLS,
   GRID_ROWS,
+  GRID_BASE_CELLS,
+  GRID_LOCKED_CELLS,
+  GRID_MAX_CELLS,
+  getUnlockedGridCells,
   GEAR_SLOT_META,
   clampRefinePlus,
   getEquippedItemKind,
@@ -387,7 +391,8 @@ export function createInitialState() {
     attributes: {
       str: 1,
       vit: 1,
-      trade: 1
+      trade: 1,
+      gather: 1
     },
     equipment: {
       weapon: 'none',
@@ -636,7 +641,8 @@ function hydrateState(parsed) {
     attributes: {
       str: Math.max(1, safeNonNegInt(safeParsed.attributes?.str, 1)),
       vit: Math.max(1, safeNonNegInt(safeParsed.attributes?.vit, 1)),
-      trade: Math.max(1, safeNonNegInt(safeParsed.attributes?.trade, 1))
+      trade: Math.max(1, safeNonNegInt(safeParsed.attributes?.trade, 1)),
+      gather: Math.max(1, safeNonNegInt(safeParsed.attributes?.gather, 1))
     },
     equipment: parsedEquipment,
     equippedGearMeta: parsedEquippedGearMeta,
@@ -1218,12 +1224,35 @@ export function getPlayerStats() {
   const maxGearRefinePlus = Math.max(...equippedPluses);
   const highRefineCount = equippedPluses.filter((p) => p >= 10).length;
 
+  // Aura de cuerpo completo estilo MU: solo al vestir el set completo de 5 piezas de armadura
+  // (casco, pechera, guantes, piernas y botas del mismo set) en +7, +9 o +13 (compatible con dual-wield).
+  const coreArmorPieces = [helmet, armor, gauntlets, legs, boots];
+  const coreArmorPluses = [
+    helmetRefinePlus,
+    armorRefinePlus,
+    gauntletsRefinePlus,
+    legsRefinePlus,
+    bootsRefinePlus
+  ];
+  const coreSetId = coreArmorPieces[0]?.id !== 'none' ? coreArmorPieces[0]?.setId || null : null;
+  const hasFullArmorSet = Boolean(
+    coreSetId &&
+      coreArmorPieces.every((piece) => piece && piece.id !== 'none' && piece.setId === coreSetId)
+  );
+  const fullSetMinPlus = hasFullArmorSet ? Math.min(...coreArmorPluses) : 0;
+  const fullSetAuraTier =
+    fullSetMinPlus >= 13 ? 13 : fullSetMinPlus >= 9 ? 9 : fullSetMinPlus >= 7 ? 7 : 0;
+
   const weaponGemId = hasMainWeapon ? eqMeta.weapon?.gemId || null : null;
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
   const offHandGemId = hasOffWeapon ? eqMeta.shield?.gemId || null : null;
   const offHandGem = offHandGemId ? WEAPON_GEMS[offHandGemId] || null : null;
 
   const { str, vit, trade } = state.attributes;
+  const gather = Math.max(1, Number(state.attributes.gather) || 1);
+  const extraBagCells = Math.min(GRID_LOCKED_CELLS, Math.max(0, gather - 1));
+  const unlockedBagCells = GRID_BASE_CELLS + extraBagCells;
+  const gatherAttrSpeedPct = Math.min(48, (gather - 1) * 2);
   const refugeBonuses = getRefugeBonuses();
   const masteryBonuses = getMasteryPassiveBonuses();
 
@@ -1429,12 +1458,21 @@ export function getPlayerStats() {
     gearRefineLevels,
     maxGearRefinePlus,
     highRefineCount,
+    hasFullArmorSet,
+    fullSetId: hasFullArmorSet ? coreSetId : null,
+    fullSetMinPlus,
+    fullSetAuraTier,
     weaponUpgradeLv,
     weaponRefinePlus,
     offHandRefinePlus,
     weaponGem,
     armorUpgradeLv,
     craftBonusPct,
+    gather,
+    extraBagCells,
+    unlockedBagCells,
+    maxBagCells: GRID_MAX_CELLS,
+    gatherAttrSpeedPct,
     refugeBonuses,
     masteryBonuses
   };
@@ -1626,6 +1664,10 @@ export function getGridUsedCells(gridKey = 'bagGrid') {
 }
 
 export function getGridTotalCells() {
+  return getUnlockedGridCells(state);
+}
+
+export function getGridMaxCells() {
   return GRID_COLS * GRID_ROWS;
 }
 

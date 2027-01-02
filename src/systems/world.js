@@ -1767,7 +1767,8 @@ export class WorldSystem {
     }
 
     const stats = getPlayerStats();
-    const gatherSpeedPct = stats.masteryBonuses?.gatherSpeedPct || 0;
+    const gatherSpeedPct =
+      (stats.masteryBonuses?.gatherSpeedPct || 0) + (stats.gatherAttrSpeedPct || 0);
     const gatherManaReducePct = Math.min(75, stats.masteryBonuses?.gatherManaReducePct || 0);
     const effectiveDuration = Math.max(1.8, profile.duration / (1 + gatherSpeedPct / 100));
 

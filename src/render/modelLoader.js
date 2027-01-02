@@ -21,6 +21,7 @@ import {
   enhanceEquipmentMaterials,
   registerArmorSetModels
 } from './equipmentAutoFit.js';
+import { createPieceRefineVfx } from './refineVfx.js';
 
 export { registerArmorSetModels };
 
@@ -384,13 +385,13 @@ const REFINE_PROFILES = Object.freeze([
   Object.freeze({ hex: 0xf5a623, hexB: 0xfff0b8, base: 0.045, amp: 0.024, speed: 2.2, metal: 0.16, roughShift: -0.10, env: 1.30 }), // +4
   Object.freeze({ hex: 0xfbbf24, hexB: 0xfff4c6, base: 0.058, amp: 0.030, speed: 2.5, metal: 0.18, roughShift: -0.12, env: 1.38 }), // +5
   Object.freeze({ hex: 0xfacc15, hexB: 0xfff8dc, base: 0.072, amp: 0.038, speed: 2.8, metal: 0.20, roughShift: -0.15, env: 1.46 }), // +6
-  Object.freeze({ hex: 0xfde047, hexB: 0xffffff, base: 0.095, amp: 0.052, speed: 3.1, metal: 0.22, roughShift: -0.18, env: 1.56 }), // +7
-  Object.freeze({ hex: 0xfef08a, hexB: 0xffffff, base: 0.120, amp: 0.065, speed: 3.4, metal: 0.24, roughShift: -0.20, env: 1.66 }), // +8
-  Object.freeze({ hex: 0x38bdf8, hexB: 0xe0f7ff, base: 0.145, amp: 0.080, speed: 3.8, metal: 0.26, roughShift: -0.22, env: 1.78 }), // +9
-  Object.freeze({ hex: 0xf43f5e, hexB: 0xfff1f2, base: 0.165, amp: 0.095, speed: 4.4, metal: 0.28, roughShift: -0.24, env: 1.88 }), // +10
-  Object.freeze({ hex: 0xff2942, hexB: 0xffffff, base: 0.195, amp: 0.115, speed: 5.0, metal: 0.30, roughShift: -0.26, env: 1.98 }), // +11
-  Object.freeze({ hex: 0xff1e38, hexB: 0xffffff, base: 0.225, amp: 0.135, speed: 5.6, metal: 0.32, roughShift: -0.28, env: 2.10 }), // +12
-  Object.freeze({ hex: 0xff1430, hexB: 0xffffff, base: 0.260, amp: 0.160, speed: 6.4, metal: 0.35, roughShift: -0.30, env: 2.25 })  // +13
+  Object.freeze({ hex: 0xfde047, hexB: 0xffffff, base: 0.055, amp: 0.028, speed: 3.0, metal: 0.22, roughShift: -0.18, env: 1.56 }), // +7
+  Object.freeze({ hex: 0xfef08a, hexB: 0xffffff, base: 0.068, amp: 0.034, speed: 3.3, metal: 0.24, roughShift: -0.20, env: 1.66 }), // +8
+  Object.freeze({ hex: 0x38bdf8, hexB: 0xe0f7ff, base: 0.080, amp: 0.042, speed: 3.7, metal: 0.26, roughShift: -0.22, env: 1.78 }), // +9
+  Object.freeze({ hex: 0xf43f5e, hexB: 0xfff1f2, base: 0.092, amp: 0.048, speed: 4.2, metal: 0.28, roughShift: -0.24, env: 1.88 }), // +10
+  Object.freeze({ hex: 0xff2942, hexB: 0xffffff, base: 0.105, amp: 0.056, speed: 4.8, metal: 0.30, roughShift: -0.26, env: 1.98 }), // +11
+  Object.freeze({ hex: 0xff1e38, hexB: 0xffffff, base: 0.118, amp: 0.064, speed: 5.4, metal: 0.32, roughShift: -0.28, env: 2.10 }), // +12
+  Object.freeze({ hex: 0xff1430, hexB: 0xffffff, base: 0.132, amp: 0.072, speed: 6.0, metal: 0.35, roughShift: -0.30, env: 2.25 })  // +13
 ]);
 
 const REFINE_HEX_SET = new Set(
@@ -1488,13 +1489,25 @@ class ModelLoaderManager {
       return mesh;
     };
 
-    const makeGlowEntry = (root, refinePlus = 0, gemColorHex = null) => {
+    const resolveFinishKey = (modelKey, pieceDef = null) => {
+      if (modelKey) {
+        const cfg = this.cache.get(modelKey)?.cfg || MODEL_MANIFEST[modelKey];
+        if (cfg?.metalFinish) return cfg.metalFinish;
+      }
+      if (pieceDef?.setId === 'set_guardia_llanura') return 'bronze';
+      if (pieceDef?.setId === 'set_vanguardia_hierro') return 'iron';
+      return 'default';
+    };
+
+    const makeGlowEntry = (root, refinePlus = 0, gemColorHex = null, finishKey = 'default') => {
       const profile = getRefineProfile(refinePlus);
       const hasRefine = refinePlus > 0;
       const hasGem = Boolean(gemColorHex);
-      if (!hasRefine && !hasGem) return null;
+      const pieceVfx = refinePlus >= 7 ? createPieceRefineVfx(root, refinePlus, { finishKey }) : null;
+      if (!hasRefine && !hasGem && !pieceVfx) return null;
+
       const mats = collectEmissiveMaterials(root);
-      if (mats.length === 0) return null;
+      if (mats.length === 0 && !pieceVfx) return null;
 
       const secondaryHex =
         hasRefine && hasGem
@@ -1509,9 +1522,10 @@ class ModelLoaderManager {
         amp: hasRefine ? profile.amp : GEM_ONLY_GLOW.amp,
         speed: hasRefine ? profile.speed : GEM_ONLY_GLOW.speed,
         colorObj: new THREE.Color(),
-        cA: new THREE.Color(hasRefine ? profile.hex : gemColorHex),
+        cA: new THREE.Color(hasRefine ? profile.hex : gemColorHex || 0xffffff),
         cB: secondaryHex ? new THREE.Color(secondaryHex) : null,
-        mixStrength: refinePlus >= 10 ? 0.62 : 0.45
+        mixStrength: refinePlus >= 10 ? 0.56 : 0.42,
+        vfx: pieceVfx
       };
     };
 
@@ -1523,8 +1537,11 @@ class ModelLoaderManager {
       meshBuilder,
       clampedRefine,
       gemColorHex,
-      readyKey
+      readyKey,
+      prevEntry = null,
+      fallbackModelKey = null
     ) => {
+      prevEntry?.vfx?.dispose?.();
       while (socket.children.length > 0) {
         const old = socket.children[0];
         disposeNodeResources(old);
@@ -1536,14 +1553,17 @@ class ModelLoaderManager {
         return null;
       }
 
+      const finishKey = resolveFinishKey(readyKey || fallbackModelKey);
+
       if (readyKey) {
         try {
           const glbMesh = buildAttachmentGLB(readyKey, clampedRefine, false, gemColorHex);
           if (glbMesh) {
             const fitted = autoFitWeaponMesh(glbMesh, kind, true);
+            const glow = makeGlowEntry(fitted, clampedRefine, gemColorHex, finishKey);
             socket.add(fitted);
             socket.visible = true;
-            return makeGlowEntry(fitted, clampedRefine, gemColorHex);
+            return glow;
           }
         } catch (err) {
           console.warn(`[ModelLoader] Error montando arma "${readyKey}":`, err);
@@ -1562,9 +1582,10 @@ class ModelLoaderManager {
       );
       if (mesh) {
         const fitted = autoFitWeaponMesh(mesh, kind, false);
+        const glow = makeGlowEntry(fitted, clampedRefine, gemColorHex, finishKey);
         socket.add(fitted);
         socket.visible = true;
-        return makeGlowEntry(fitted, clampedRefine, gemColorHex);
+        return glow;
       }
       socket.visible = false;
       return null;
@@ -1604,7 +1625,9 @@ class ModelLoaderManager {
         meshBuilder,
         clampedRefine,
         gemColorHex,
-        readyKey
+        readyKey,
+        heldGlowEntry,
+        modelKey
       );
       rebuildActiveGlowList();
     };
@@ -1643,7 +1666,9 @@ class ModelLoaderManager {
         meshBuilder,
         clampedRefine,
         gemColorHex,
-        readyKey
+        readyKey,
+        offHandGlowEntry,
+        modelKey
       );
       rebuildActiveGlowList();
     };
@@ -1675,6 +1700,11 @@ class ModelLoaderManager {
         changedAny = true;
 
         if (prev) {
+          if (prev.glowEntries) {
+            for (let i = 0; i < prev.glowEntries.length; i++) {
+              prev.glowEntries[i]?.vfx?.dispose?.();
+            }
+          }
           for (let i = 0; i < prev.nodes.length; i++) {
             const n = prev.nodes[i];
             disposeNodeResources(n);
@@ -1684,6 +1714,7 @@ class ModelLoaderManager {
 
         const mountedNodes = [];
         const glowEntries = [];
+        const finishKey = resolveFinishKey(readyKey || modelKey, pieceDef);
 
         if (readyKey) {
           for (let i = 0; i < specs.length; i++) {
@@ -1695,12 +1726,12 @@ class ModelLoaderManager {
               const rawPiece = buildAttachmentGLB(readyKey, refinePlus, needDoubleSide);
               if (!rawPiece) continue;
               const piece = autoFitArmorPieceMesh(rawPiece, slot, true);
+              const g = makeGlowEntry(piece, refinePlus, null, finishKey);
               piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
               piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
               piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
               bone.add(piece);
               mountedNodes.push(piece);
-              const g = makeGlowEntry(piece, refinePlus);
               if (g) glowEntries.push(g);
             } catch (err) {
               console.warn(`[ModelLoader] Error montando pieza "${readyKey}" en "${slot}":`, err);
@@ -1715,12 +1746,12 @@ class ModelLoaderManager {
               const rawPiece = prepareProceduralMesh(proceduralBuilder(slot, pieceDef), refinePlus);
               if (!rawPiece) continue;
               const piece = autoFitArmorPieceMesh(rawPiece, slot, false);
+              const g = makeGlowEntry(piece, refinePlus, null, finishKey);
               piece.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
               piece.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
               piece.scale.set(sp.scale[0], sp.scale[1], sp.scale[2]);
               bone.add(piece);
               mountedNodes.push(piece);
-              const g = makeGlowEntry(piece, refinePlus);
               if (g) glowEntries.push(g);
             } catch (err) {
               console.warn(`[ModelLoader] Error montando pieza procedural en "${slot}":`, err);
@@ -1961,19 +1992,24 @@ class ModelLoaderManager {
       }
     };
 
-    const updateAttachmentGlows = (timeSec) => {
+    const updateAttachmentGlows = (dt, timeSec, camera = null) => {
       for (let gIdx = 0; gIdx < activeGlowEntries.length; gIdx++) {
         const g = activeGlowEntries[gIdx];
-        const wave = 0.5 + 0.5 * Math.sin(timeSec * g.speed);
-        const intensity = g.base + wave * g.amp;
-        if (g.cB) {
-          g.colorObj.copy(g.cA).lerp(g.cB, wave * (g.mixStrength || 0.45));
-        }
         const mats = g.materials;
-        for (let i = 0; i < mats.length; i++) {
-          const m = mats[i];
-          if (g.cB) m.emissive.copy(g.colorObj);
-          m.emissiveIntensity = intensity;
+        if (mats && mats.length > 0) {
+          const wave = 0.5 + 0.5 * Math.sin(timeSec * g.speed);
+          const intensity = g.base + wave * g.amp;
+          if (g.cB) {
+            g.colorObj.copy(g.cA).lerp(g.cB, wave * (g.mixStrength || 0.45));
+          }
+          for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (g.cB) m.emissive.copy(g.colorObj);
+            m.emissiveIntensity = intensity;
+          }
+        }
+        if (g.vfx) {
+          g.vfx.update(dt, timeSec, camera);
         }
       }
     };
@@ -2010,7 +2046,7 @@ class ModelLoaderManager {
       setArmorPieces,
       setTint,
       setRefineGlow,
-      update(dt) {
+      update(dt, camera = null) {
         if (disposed) return;
         const safeDt = Math.min(0.05, Math.max(0, dt || 0));
         if (mixer) {
@@ -2018,7 +2054,7 @@ class ModelLoaderManager {
         }
         if (activeGlowEntries.length > 0) {
           glowClock += safeDt;
-          updateAttachmentGlows(glowClock);
+          updateAttachmentGlows(safeDt, glowClock, camera);
         }
       },
       dispose() {
@@ -2029,6 +2065,9 @@ class ModelLoaderManager {
         pendingOffHandKey = null;
         pendingArmorKeys.clear();
         forcedRetryOnce.clear();
+        for (let i = 0; i < activeGlowEntries.length; i++) {
+          activeGlowEntries[i]?.vfx?.dispose?.();
+        }
         heldGlowEntry = null;
         offHandGlowEntry = null;
         activeGlowEntries = [];
