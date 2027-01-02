@@ -3028,6 +3028,21 @@
   .forge-mat-row { padding: 4px 8px; }
   .forge-cta-footer { padding: 6px 9px; }
   .forge-cta-btn { min-height: 35px; padding: 7px 14px; font-size: 12.5px; }
+
+  .tq-tooltip {
+    padding: 6px 9px 7px;
+    font-size: 10px;
+    line-height: 1.24;
+  }
+  .tq-mu-title { font-size: 11.5px; margin-bottom: 3px; }
+  .tq-mu-gold { font-size: 10.5px; margin-bottom: 2px; }
+  .tq-mu-white, .tq-mu-sky, .tq-mu-options { font-size: 9.8px; margin: 2px 0; }
+  .tq-mu-highlight { font-size: 10px; margin: 3px 0 2px; }
+  .tq-mu-desc { margin-top: 4px; padding-top: 3px; font-size: 9.2px; line-height: 1.22; }
+  .tq-mu-code { margin-top: 3px; }
+  .tq-tt-cmp { margin-top: 3px; padding: 2px 5px; font-size: 9.2px; }
+  .tq-tt-actions { margin-top: 5px; padding-top: 4px; gap: 4px; }
+  .tq-tt-btn { padding: 4px 6px; font-size: 9.5px; }
 }
 
 @media (max-height: 370px) {

@@ -164,33 +164,33 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0xff2238,
       ringAltHex: 0xffffff,
-      ringOpacity: 0.78 + setBoost * 0.14,
-      ringScale: 27.5,
-      ringSpeed: 1.55,
+      ringOpacity: 0.48 + setBoost * 0.1,
+      ringScale: 24.5,
+      ringSpeed: 1.45,
       secondRing: true,
       haloHex: 0xff2942,
-      haloOpacity: 0.42 + setBoost * 0.08,
-      haloScale: 66,
-      particleCount: 48,
+      haloOpacity: 0.18 + setBoost * 0.04,
+      haloScale: 50,
+      particleCount: 36,
       particleColorA: 0xffffff,
-      particleColorB: 0xff2036,
-      particleSize: 6.4,
-      particleSpeed: 28,
+      particleColorB: 0xff243a,
+      particleSize: 3.4,
+      particleSpeed: 24,
       ribbonCount: 2,
       ribbonColorA: 0xff1e38,
       ribbonColorB: 0xffffff,
-      ribbonSpeed: 2.8,
+      ribbonSpeed: 2.5,
       boltCount: 5,
       forkCount: 3,
-      boltJitter: 6.2,
-      boltOuterWidth: 3.1,
-      boltCoreWidth: 0.95,
-      boltRefreshMin: 0.045,
-      boltRefreshMax: 0.085,
+      boltJitter: 5.2,
+      boltOuterWidth: 1.42,
+      boltCoreWidth: 0.44,
+      boltRefreshMin: 0.048,
+      boltRefreshMax: 0.09,
       boltOuterHex: 0xff1428,
       boltCoreHex: 0xffffff,
       rimLightHex: 0xff3b52,
-      rimLightIntensity: 1.15
+      rimLightIntensity: 0.78
     };
   }
   if (p >= 12) {
@@ -200,33 +200,33 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0xff263d,
       ringAltHex: 0xffe4e8,
-      ringOpacity: 0.68 + setBoost * 0.12,
-      ringScale: 25.5,
-      ringSpeed: 1.32,
+      ringOpacity: 0.42 + setBoost * 0.08,
+      ringScale: 23.2,
+      ringSpeed: 1.25,
       secondRing: true,
       haloHex: 0xff2c44,
-      haloOpacity: 0.35 + setBoost * 0.06,
-      haloScale: 60,
-      particleCount: 42,
+      haloOpacity: 0.15 + setBoost * 0.03,
+      haloScale: 46,
+      particleCount: 30,
       particleColorA: 0xffffff,
       particleColorB: 0xff243a,
-      particleSize: 5.8,
-      particleSpeed: 25,
+      particleSize: 3.1,
+      particleSpeed: 22,
       ribbonCount: 2,
       ribbonColorA: 0xff2440,
       ribbonColorB: 0xfff3f6,
-      ribbonSpeed: 2.35,
+      ribbonSpeed: 2.15,
       boltCount: 4,
       forkCount: 2,
-      boltJitter: 5.6,
-      boltOuterWidth: 2.8,
-      boltCoreWidth: 0.85,
+      boltJitter: 4.8,
+      boltOuterWidth: 1.28,
+      boltCoreWidth: 0.38,
       boltRefreshMin: 0.055,
-      boltRefreshMax: 0.10,
+      boltRefreshMax: 0.105,
       boltOuterHex: 0xff182e,
       boltCoreHex: 0xffffff,
       rimLightHex: 0xff455a,
-      rimLightIntensity: 0.98
+      rimLightIntensity: 0.68
     };
   }
   if (p >= 11) {
@@ -236,33 +236,33 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0xff2e46,
       ringAltHex: 0xfff1f2,
-      ringOpacity: 0.58 + setBoost * 0.1,
-      ringScale: 24.0,
-      ringSpeed: 1.12,
+      ringOpacity: 0.36 + setBoost * 0.06,
+      ringScale: 22.0,
+      ringSpeed: 1.05,
       secondRing: true,
       haloHex: 0xff334b,
-      haloOpacity: 0.28 + setBoost * 0.05,
-      haloScale: 54,
-      particleCount: 34,
+      haloOpacity: 0.12 + setBoost * 0.03,
+      haloScale: 43,
+      particleCount: 24,
       particleColorA: 0xffffff,
       particleColorB: 0xff2d44,
-      particleSize: 5.3,
-      particleSpeed: 22,
+      particleSize: 2.8,
+      particleSpeed: 20,
       ribbonCount: 1,
       ribbonColorA: 0xff2942,
       ribbonColorB: 0xffffff,
-      ribbonSpeed: 1.95,
+      ribbonSpeed: 1.85,
       boltCount: 3,
       forkCount: 1,
-      boltJitter: 5.0,
-      boltOuterWidth: 2.45,
-      boltCoreWidth: 0.78,
-      boltRefreshMin: 0.065,
-      boltRefreshMax: 0.125,
+      boltJitter: 4.2,
+      boltOuterWidth: 1.14,
+      boltCoreWidth: 0.34,
+      boltRefreshMin: 0.068,
+      boltRefreshMax: 0.13,
       boltOuterHex: 0xff1c32,
       boltCoreHex: 0xffffff,
       rimLightHex: 0xff4c60,
-      rimLightIntensity: 0.82
+      rimLightIntensity: 0.56
     };
   }
   if (p >= 10) {
@@ -272,33 +272,33 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0xf43f5e,
       ringAltHex: 0xffe4e6,
-      ringOpacity: 0.46,
-      ringScale: 22.5,
-      ringSpeed: 0.95,
+      ringOpacity: 0.3,
+      ringScale: 21.0,
+      ringSpeed: 0.9,
       secondRing: false,
       haloHex: 0xf43f5e,
-      haloOpacity: 0.22,
-      haloScale: 48,
-      particleCount: 28,
+      haloOpacity: 0.1,
+      haloScale: 40,
+      particleCount: 20,
       particleColorA: 0xffffff,
       particleColorB: 0xf43f5e,
-      particleSize: 4.8,
-      particleSpeed: 19,
+      particleSize: 2.5,
+      particleSpeed: 18,
       ribbonCount: 0,
       ribbonColorA: 0xf43f5e,
       ribbonColorB: 0xffffff,
-      ribbonSpeed: 1.5,
+      ribbonSpeed: 1.4,
       boltCount: 2,
       forkCount: 0,
-      boltJitter: 4.4,
-      boltOuterWidth: 2.15,
-      boltCoreWidth: 0.70,
-      boltRefreshMin: 0.08,
-      boltRefreshMax: 0.16,
+      boltJitter: 3.8,
+      boltOuterWidth: 1.0,
+      boltCoreWidth: 0.28,
+      boltRefreshMin: 0.085,
+      boltRefreshMax: 0.165,
       boltOuterHex: 0xff243c,
       boltCoreHex: 0xffffff,
       rimLightHex: 0xfb546c,
-      rimLightIntensity: 0.68
+      rimLightIntensity: 0.46
     };
   }
   if (p >= 9) {
@@ -308,22 +308,22 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0x7dd3fc,
       ringAltHex: 0xe0f2fe,
-      ringOpacity: 0.48,
-      ringScale: 22.5,
-      ringSpeed: 0.88,
+      ringOpacity: 0.3,
+      ringScale: 21.2,
+      ringSpeed: 0.82,
       secondRing: false,
       haloHex: 0x56c8ff,
-      haloOpacity: 0.22,
-      haloScale: 48,
-      particleCount: 24,
+      haloOpacity: 0.1,
+      haloScale: 40,
+      particleCount: 18,
       particleColorA: 0xe0f7ff,
       particleColorB: 0x38bdf8,
-      particleSize: 4.6,
-      particleSpeed: 18,
+      particleSize: 2.5,
+      particleSpeed: 16,
       ribbonCount: 1,
       ribbonColorA: 0x38bdf8,
       ribbonColorB: 0xe0f7ff,
-      ribbonSpeed: 1.45,
+      ribbonSpeed: 1.35,
       boltCount: 0,
       forkCount: 0,
       boltJitter: 0,
@@ -334,7 +334,7 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       boltOuterHex: 0x38bdf8,
       boltCoreHex: 0xffffff,
       rimLightHex: 0x7dd3fc,
-      rimLightIntensity: 0.65
+      rimLightIntensity: 0.45
     };
   }
   if (p >= 7) {
@@ -344,18 +344,18 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0xfacc15,
       ringAltHex: 0xfef08a,
-      ringOpacity: 0.42,
-      ringScale: 21.0,
-      ringSpeed: 0.65,
+      ringOpacity: 0.26,
+      ringScale: 20.0,
+      ringSpeed: 0.62,
       secondRing: false,
       haloHex: 0xfacc15,
-      haloOpacity: 0.18,
-      haloScale: 44,
-      particleCount: 20,
+      haloOpacity: 0.08,
+      haloScale: 37,
+      particleCount: 14,
       particleColorA: 0xfff8d6,
       particleColorB: 0xfacc15,
-      particleSize: 4.3,
-      particleSpeed: 15,
+      particleSize: 2.3,
+      particleSpeed: 14,
       ribbonCount: 0,
       ribbonColorA: 0xfacc15,
       ribbonColorB: 0xffffff,
@@ -370,7 +370,7 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       boltOuterHex: 0xfacc15,
       boltCoreHex: 0xffffff,
       rimLightHex: 0xffd778,
-      rimLightIntensity: 0.50
+      rimLightIntensity: 0.34
     };
   }
   if (p >= 4) {
@@ -380,18 +380,18 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       active: true,
       ringHex: 0xe3b864,
       ringAltHex: 0xfde68a,
-      ringOpacity: 0.26,
-      ringScale: 19.5,
-      ringSpeed: 0.42,
+      ringOpacity: 0.18,
+      ringScale: 18.8,
+      ringSpeed: 0.4,
       secondRing: false,
       haloHex: 0xe3b864,
-      haloOpacity: 0.09,
-      haloScale: 36,
-      particleCount: 12,
+      haloOpacity: 0.05,
+      haloScale: 32,
+      particleCount: 10,
       particleColorA: 0xfff4d2,
       particleColorB: 0xf59e0b,
-      particleSize: 3.6,
-      particleSpeed: 11,
+      particleSize: 2.0,
+      particleSpeed: 10,
       ribbonCount: 0,
       ribbonColorA: 0xf59e0b,
       ribbonColorB: 0xffffff,
@@ -406,7 +406,7 @@ export function getRefineVfxConfig(maxPlus = 0, highRefineCount = 0) {
       boltOuterHex: 0xf59e0b,
       boltCoreHex: 0xffffff,
       rimLightHex: 0xf2bc5e,
-      rimLightIntensity: 0.30
+      rimLightIntensity: 0.22
     };
   }
   return {
@@ -535,9 +535,9 @@ export function createHeroRefineVfx(options = {}) {
 
   const pMat = new THREE.PointsMaterial({
     map: glowTex,
-    size: 5.0 * scaleFactor,
+    size: 3.0 * scaleFactor,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.78,
     vertexColors: true,
     blending: THREE.NormalBlending,
     depthWrite: false,
@@ -558,7 +558,7 @@ export function createHeroRefineVfx(options = {}) {
     phase: Math.random() * Math.PI * 2
   }));
 
-  // 4. Cintas helicoidales de energía estilo MU (+9 y +11..+13): cinta roja carmesí + cinta blanca incandescente
+  // 4. Cintas helicoidales de energía estilo MU (+9 y +11..+13): cinta roja sutil + hilo blanco fino
   const ribbonVertCount = (RIBBON_SEGMENTS + 1) * 2;
   const ribbonIndices = buildIndexedRibbonIndices(1, RIBBON_SEGMENTS);
   const createOrbitRibbon = (isAdditive) => {
@@ -571,7 +571,7 @@ export function createHeroRefineVfx(options = {}) {
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: isAdditive ? 0.92 : 0.88,
+      opacity: isAdditive ? 0.68 : 0.56,
       blending: isAdditive ? THREE.AdditiveBlending : THREE.NormalBlending,
       depthWrite: false,
       side: THREE.DoubleSide
@@ -585,7 +585,7 @@ export function createHeroRefineVfx(options = {}) {
   };
   const orbitRibbons = [createOrbitRibbon(false), createOrbitRibbon(true)];
 
-  // 5. Rayos eléctricos 3D (2 capas billboard: plasma rojo carmesí exterior + núcleo blanco incandescente interior)
+  // 5. Rayos eléctricos 3D (2 capas billboard: corona roja fina + filamento blanco incandescente)
   const boltVertTotal = MAX_BOLTS * BOLT_NODES * 2;
   const boltIndices = buildIndexedRibbonIndices(MAX_BOLTS, BOLT_SEGMENTS);
 
@@ -598,7 +598,7 @@ export function createHeroRefineVfx(options = {}) {
   const outerMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.78,
     blending: THREE.NormalBlending,
     depthWrite: false,
     side: THREE.DoubleSide
@@ -618,7 +618,7 @@ export function createHeroRefineVfx(options = {}) {
   const coreMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 1.0,
+    opacity: 0.96,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide
@@ -820,7 +820,7 @@ export function createHeroRefineVfx(options = {}) {
       const rb = orbitRibbons[rIdx];
       const dir = rIdx === 0 ? 1 : -1;
       const baseAngle = timeSec * cfg.ribbonSpeed * dir + rIdx * Math.PI;
-      const halfW = (rIdx === 0 ? 2.05 : 1.35) * scaleFactor;
+      const halfW = (rIdx === 0 ? 0.78 : 0.52) * scaleFactor;
       _tmpColor.setHex(rIdx === 0 ? cfg.ribbonColorA : cfg.ribbonColorB);
 
       for (let s = 0; s <= RIBBON_SEGMENTS; s++) {

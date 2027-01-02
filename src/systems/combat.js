@@ -689,9 +689,13 @@ export class CombatSystem {
     const isFinisher = this.comboStep === 2;
     const swingDur = (CONFIG.PLAYER.MELEE_SWING_DURATION * (isFinisher ? 1.18 : 1.0)) / speedMult;
 
+    const mainW = stats.weapon && stats.weapon.id !== 'none' ? stats.weapon : null;
+    const offW = stats.offHandWeapon && stats.offHandWeapon.id !== 'none' ? stats.offHandWeapon : null;
+    const activeW = this.comboStep === 1 && offW ? offW : mainW || offW;
+
     p.swingDuration = swingDur;
     p.swingTimer = swingDur;
-    p.swingType = stats.weapon?.weaponShape || 'mace';
+    p.swingType = activeW?.weaponShape || 'mace';
     p.swingKind = 'combat';
     p.comboStep = this.comboStep;
     p.swingAnim = isFinisher ? 'attack3' : this.comboStep === 1 ? 'attack2' : 'attack1';
@@ -713,7 +717,7 @@ export class CombatSystem {
       angle,
       isBareHand,
       comboStep: this.comboStep,
-      bladeColor: isFinisher ? '#facc15' : (stats.weapon?.bladeColor || '#f5c85b')
+      bladeColor: isFinisher ? '#facc15' : activeW?.bladeColor || '#f5c85b'
     };
     return true;
   }

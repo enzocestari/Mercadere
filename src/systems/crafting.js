@@ -173,17 +173,35 @@ function resolveGearInstance(slot, gearId, targetUid = null) {
   const def = getGearDef(GameData, slot, gearId);
   if (!def || def.id === 'none') return null;
 
+  if (targetUid === 'equipped_offhand') {
+    if (state.equipment?.shield !== gearId) return null;
+    const isOffWeapon = Boolean(GameData.weapons?.[gearId]);
+    return {
+      source: 'equipped',
+      slot: 'shield',
+      equipSlot: 'shield',
+      id: gearId,
+      uid: 'equipped_offhand',
+      plus: getEquippedGearPlus('shield'),
+      gemId: isOffWeapon ? getEquippedGearGem('shield') : null,
+      def,
+      entry: null
+    };
+  }
+
   const isEquippedMatch = state.equipment?.[slot] === gearId;
+  const isSlotWeapon = slot === 'weapon' || (slot === 'shield' && Boolean(GameData.weapons?.[gearId]));
 
   if (targetUid === 'equipped') {
     if (!isEquippedMatch) return null;
     return {
       source: 'equipped',
       slot,
+      equipSlot: slot,
       id: gearId,
       uid: 'equipped',
       plus: getEquippedGearPlus(slot),
-      gemId: slot === 'weapon' ? getEquippedGearGem('weapon') : null,
+      gemId: isSlotWeapon ? getEquippedGearGem(slot) : null,
       def,
       entry: null
     };
@@ -210,10 +228,11 @@ function resolveGearInstance(slot, gearId, targetUid = null) {
     return {
       source: 'equipped',
       slot,
+      equipSlot: slot,
       id: gearId,
       uid: 'equipped',
       plus: getEquippedGearPlus(slot),
-      gemId: slot === 'weapon' ? getEquippedGearGem('weapon') : null,
+      gemId: isSlotWeapon ? getEquippedGearGem(slot) : null,
       def,
       entry: null
     };
@@ -856,7 +875,7 @@ export class CraftingSystem {
     }
 
     if (target.source === 'equipped') {
-      setEquippedGearGem('weapon', gemId);
+      setEquippedGearGem(target.equipSlot || 'weapon', gemId);
     } else {
       setBagEntryGem(target.uid, gemId);
     }
@@ -877,7 +896,7 @@ export class CraftingSystem {
     }
 
     if (target.source === 'equipped') {
-      setEquippedGearGem('weapon', null);
+      setEquippedGearGem(target.equipSlot || 'weapon', null);
     } else {
       setBagEntryGem(target.uid, null);
     }

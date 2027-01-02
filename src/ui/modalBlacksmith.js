@@ -118,11 +118,15 @@ function getBlacksmithCatalog() {
     if (eqId && eqId !== 'none') {
       const def = getGearDef(GameData, slot, eqId);
       if (def && def.id !== 'none') {
+        const isOffWeapon = slot === 'shield' && Boolean(GameData.weapons?.[eqId]);
+        const statKind = isOffWeapon ? 'weapon' : slot;
         const plus = getEquippedGearPlus(slot);
-        const gemId = slot === 'weapon' ? getEquippedGearGem('weapon') : null;
-        const statInfo = getGearStatPreview(slot, def, plus, gemId);
+        const gemId = statKind === 'weapon' ? getEquippedGearGem(slot) : null;
+        const statInfo = getGearStatPreview(statKind, def, plus, gemId);
+        const slotRole = isOffWeapon ? 'Arma (Mano Izq.)' : GEAR_SLOT_LABELS[slot] || slot;
         list.push({
           kind: slot,
+          statKind,
           group: 'gear',
           source: 'equipped',
           uid: 'equipped',
@@ -133,13 +137,13 @@ function getBlacksmithCatalog() {
           plus,
           gemId,
           visualTier: getRefineVisualTier(plus),
-          role: GEAR_SLOT_LABELS[slot] || slot,
+          role: slotRole,
           name: `${def.name}${plus > 0 ? ` +${plus}` : ''}`,
           baseName: def.name,
-          iconKey: def.iconKey || `slot_${slot}`,
+          iconKey: def.iconKey || `slot_${statKind}`,
           rarity: def.rarity || 'common',
           def,
-          subLine: `★ Equipada · ${GEAR_SLOT_LABELS[slot]} · ${statInfo.subLine}`
+          subLine: `★ Equipada · ${slotRole} · ${statInfo.subLine}`
         });
       }
     }
@@ -157,6 +161,7 @@ function getBlacksmithCatalog() {
       const statInfo = getGearStatPreview(slot, def, plus, gemId);
       list.push({
         kind: slot,
+        statKind: slot,
         group: 'gear',
         source: 'bag',
         uid: entry.uid,
@@ -210,7 +215,7 @@ function getBlacksmithCatalog() {
 }
 
 /**
- * Lista todas las instancias reales de armas (equipada + cada copia en bagGrid).
+ * Lista todas las instancias reales de armas (mano derecha, mano izquierda y cada copia en bagGrid).
  */
 function getWeaponInstancesForGems() {
   const list = [];
@@ -236,6 +241,27 @@ function getWeaponInstancesForGems() {
         currentGem: gem
       });
     }
+  }
+
+  const eqOff = state.equipment?.shield;
+  if (eqOff && eqOff !== 'none' && GameData.weapons?.[eqOff]) {
+    const w = GameData.weapons[eqOff];
+    const plus = getEquippedGearPlus('shield');
+    const gemId = getEquippedGearGem('shield');
+    const gem = gemId ? WEAPON_GEMS[gemId] || null : null;
+    list.push({
+      uid: 'equipped_offhand',
+      source: 'equipped',
+      id: eqOff,
+      name: `${w.name}${plus > 0 ? ` +${plus}` : ''} (Mano Izq.)`,
+      iconKey: w.iconKey || 'slot_weapon',
+      rarity: w.rarity || 'common',
+      plus,
+      visualTier: getRefineVisualTier(plus),
+      atk: (w.atk || 0) + plus * 5 + (gem?.atk || 0),
+      isEquipped: true,
+      currentGem: gem
+    });
   }
 
   const bagWeapons = (state.bagGrid || [])
@@ -436,7 +462,12 @@ function renderLevelUpTab(ui, bodyEl) {
     if (isGear) {
       nextTitleText = `${activeObj.baseName} +${nextStep.plus}`;
       previewVisualTier = getRefineVisualTier(nextStep.plus);
-      const statInfo = getGearStatPreview(activeObj.kind, activeObj.def, activeObj.plus, activeObj.gemId);
+      const statInfo = getGearStatPreview(
+        activeObj.statKind || activeObj.kind,
+        activeObj.def,
+        activeObj.plus,
+        activeObj.gemId
+      );
       const auraLabel =
         nextStep.plus >= 13
           ? 'Divinidad Relámpago Rojo/Blanco (+13)'

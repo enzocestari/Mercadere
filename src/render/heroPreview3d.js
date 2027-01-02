@@ -26,8 +26,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0xff2238,
       emissiveHex: 0xff1e38,
       lightHex: 0xff3b52,
-      ringEmissive: 0.72,
-      lightIntensity: 1.12,
+      ringEmissive: 0.48,
+      lightIntensity: 0.72,
       showAura: true
     };
   }
@@ -37,8 +37,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0xf43f5e,
       emissiveHex: 0xe11d48,
       lightHex: 0xff5268,
-      ringEmissive: 0.56,
-      lightIntensity: 0.88,
+      ringEmissive: 0.38,
+      lightIntensity: 0.56,
       showAura: true
     };
   }
@@ -48,8 +48,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0x9be7ff,
       emissiveHex: 0x67d5f7,
       lightHex: 0x8be2ff,
-      ringEmissive: 0.44,
-      lightIntensity: 0.68,
+      ringEmissive: 0.3,
+      lightIntensity: 0.44,
       showAura: true
     };
   }
@@ -59,8 +59,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0xf7d87c,
       emissiveHex: 0xe6b647,
       lightHex: 0xffd778,
-      ringEmissive: 0.34,
-      lightIntensity: 0.52,
+      ringEmissive: 0.24,
+      lightIntensity: 0.34,
       showAura: true
     };
   }
@@ -383,7 +383,10 @@ class HeroPreview3D {
     if (!this.heroRig || !this.running || this.contextLost) return;
     try {
       const stats = getPlayerStats();
-      const hasWeapon = Boolean(state.equipment?.weapon && state.equipment.weapon !== 'none');
+      const hasWeapon = Boolean(
+        (state.equipment?.weapon && state.equipment.weapon !== 'none') ||
+          (stats?.offHandWeapon && stats.offHandWeapon.id !== 'none')
+      );
       const previewState = hasWeapon
         ? { ...state, equipment: { ...state.equipment, activeHand: 'weapon' } }
         : state;
@@ -455,14 +458,14 @@ class HeroPreview3D {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
 
-    // Encuadre heroico cercano: el personaje ocupa ~84% del visor 3D
+    // Encuadre limpio: el héroe completo (botas + casco) entra justo dentro del cuadro negro
     const vHalfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
-    const distForHeight = 32.5 / vHalfTan;
-    const distForWidth = 25.5 / (vHalfTan * Math.max(0.5, aspect));
-    const baseDist = Math.min(168, Math.max(96, distForHeight, distForWidth));
-    const dist = Math.max(92, baseDist * 0.88);
-    this.camera.position.set(0, 32.5, dist);
-    this.camera.lookAt(0, 30.8, 0);
+    const distForHeight = 35.8 / vHalfTan;
+    const distForWidth = 27.5 / (vHalfTan * Math.max(0.5, aspect));
+    const baseDist = Math.min(180, Math.max(106, distForHeight, distForWidth));
+    const dist = Math.max(104, baseDist * 1.0);
+    this.camera.position.set(0, 31.2, dist);
+    this.camera.lookAt(0, 29.0, 0);
   }
 
   start() {

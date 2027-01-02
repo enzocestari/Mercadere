@@ -881,12 +881,16 @@ export function syncHeroVisualEquipment(
 ) {
   if (!heroRig) return;
 
+  const activeHand = stateObj?.equipment?.activeHand || 'none';
+  const isToolActive =
+    activeHand !== 'none' && activeHand !== 'weapon' && (stateObj?.tools?.[activeHand] || 0) > 0;
+  const isHoldingToolOrBuild = (isBuildMode && (stateObj?.tools?.hammer || 0) > 0) || isToolActive;
+
   if (heroRig.setHeldItem) {
     let heldKind = null;
     let heldTier = 1;
     let heldColor = null;
     let heldModelKey = null;
-    const activeHand = stateObj?.equipment?.activeHand || 'none';
 
     if (activeHand === 'none') {
       heldKind = null;
@@ -929,7 +933,33 @@ export function syncHeroVisualEquipment(
     );
   }
 
+  // Mano izquierda (dual-wield): si hay un arma en la ranura de mano izquierda y no se usa herramienta
+  const offWeapon =
+    !isHoldingToolOrBuild && stats?.offHandWeapon && stats.offHandWeapon.id !== 'none'
+      ? stats.offHandWeapon
+      : null;
+
+  if (heroRig.setOffHandItem) {
+    if (offWeapon) {
+      const offRefine = resolveSlotRefinePlus(stateObj, stats, 'shield', offWeapon);
+      const offGemHex = stats?.offHandGem?.hex || null;
+      heroRig.setOffHandItem(
+        offWeapon.weaponShape || 'mace',
+        Math.max(1, offWeapon.tier || 1),
+        offWeapon.bladeColor || null,
+        createHeldItemMesh3D,
+        offRefine,
+        offGemHex,
+        resolveAttachmentKey(offWeapon)
+      );
+    } else {
+      heroRig.setOffHandItem(null);
+    }
+  }
+
   if (heroRig.setArmorPieces) {
+    const realShield =
+      !offWeapon && stats?.shield && stats.shield.id !== 'none' ? stats.shield : null;
     heroRig.setArmorPieces(
       {
         helmet: stats?.helmet && stats.helmet.id !== 'none' ? stats.helmet : null,
@@ -937,7 +967,7 @@ export function syncHeroVisualEquipment(
         gauntlets: stats?.gauntlets && stats.gauntlets.id !== 'none' ? stats.gauntlets : null,
         legs: stats?.legs && stats.legs.id !== 'none' ? stats.legs : null,
         boots: stats?.boots && stats.boots.id !== 'none' ? stats.boots : null,
-        shield: stats?.shield && stats.shield.id !== 'none' ? stats.shield : null
+        shield: realShield
       },
       createProceduralArmorPiece3D,
       {
@@ -946,7 +976,7 @@ export function syncHeroVisualEquipment(
         gauntlets: resolveSlotRefinePlus(stateObj, stats, 'gauntlets', stats?.gauntlets),
         legs: resolveSlotRefinePlus(stateObj, stats, 'legs', stats?.legs),
         boots: resolveSlotRefinePlus(stateObj, stats, 'boots', stats?.boots),
-        shield: resolveSlotRefinePlus(stateObj, stats, 'shield', stats?.shield)
+        shield: realShield ? resolveSlotRefinePlus(stateObj, stats, 'shield', realShield) : 0
       }
     );
   }
@@ -1309,37 +1339,54 @@ class ModelLoaderManager {
     };
 
     const rhSpec = HERO_SOCKET_CONFIG.rightHand;
+    const lhSpec = HERO_SOCKET_CONFIG.leftHand || null;
     const rightHandBone = findBone(rhSpec.bone, 'mixamorigRightHand', 'RightHand');
+    const leftHandBone = lhSpec ? findBone(lhSpec.bone, 'mixamorigLeftHand', 'LeftHand') : null;
 
     let disposed = false;
     let handSocket = null;
+    let leftHandSocket = null;
     let currentHeldSig = '';
+    let currentOffHandSig = '';
     let lastHeldArgs = null;
+    let lastOffHandArgs = null;
     let lastArmorArgs = null;
     let pendingHeldKey = null;
+    let pendingOffHandKey = null;
     const pendingArmorKeys = new Set();
     const forcedRetryOnce = new Set();
 
-    if (rightHandBone) {
+    const mountHandSocket = (bone, spec, socketName) => {
+      if (!bone || !spec) return null;
       wrapper.updateMatrixWorld(true);
-      rightHandBone.getWorldScale(_boneWorldScale);
-      const invX = 1 / Math.max(0.0001, Math.abs(_boneWorldScale.x));
-      const invY = 1 / Math.max(0.0001, Math.abs(_boneWorldScale.y));
-      const invZ = 1 / Math.max(0.0001, Math.abs(_boneWorldScale.z));
+      bone.getWorldScale(_boneWorldScale);
+      const avgScale =
+        (Math.abs(_boneWorldScale.x) + Math.abs(_boneWorldScale.y) + Math.abs(_boneWorldScale.z)) / 3;
+      const invUniform = 1 / Math.max(0.0001, avgScale);
+      const s = invUniform * (spec.scale || 1);
 
-      handSocket = new THREE.Group();
-      handSocket.name = 'RightHandSocket';
-      handSocket.scale.set(invX * rhSpec.scale, invY * rhSpec.scale, invZ * rhSpec.scale);
-      handSocket.position.set(
-        rhSpec.pos[0] * invX,
-        rhSpec.pos[1] * invY,
-        rhSpec.pos[2] * invZ
-      );
-      handSocket.rotation.set(rhSpec.rot[0], rhSpec.rot[1], rhSpec.rot[2]);
-      rightHandBone.add(handSocket);
-    }
+      const sock = new THREE.Group();
+      sock.name = socketName;
+      sock.scale.setScalar(s);
+      if (spec.posMeters) {
+        sock.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+      } else {
+        sock.position.set(
+          spec.pos[0] * invUniform,
+          spec.pos[1] * invUniform,
+          spec.pos[2] * invUniform
+        );
+      }
+      sock.rotation.set(spec.rot[0], spec.rot[1], spec.rot[2]);
+      bone.add(sock);
+      return sock;
+    };
+
+    handSocket = mountHandSocket(rightHandBone, rhSpec, 'RightHandSocket');
+    leftHandSocket = mountHandSocket(leftHandBone, lhSpec, 'LeftHandSocket');
 
     let heldGlowEntry = null;
+    let offHandGlowEntry = null;
     const armorSlotsMounted = new Map();
     let activeGlowEntries = [];
     let glowClock = 0;
@@ -1347,6 +1394,7 @@ class ModelLoaderManager {
     const rebuildActiveGlowList = () => {
       const nextList = [];
       if (heldGlowEntry) nextList.push(heldGlowEntry);
+      if (offHandGlowEntry) nextList.push(offHandGlowEntry);
       for (const slotData of armorSlotsMounted.values()) {
         const list = slotData.glowEntries;
         if (!list) continue;
@@ -1467,6 +1515,61 @@ class ModelLoaderManager {
       };
     };
 
+    const mountWeaponInSocket = (
+      socket,
+      kind,
+      tier,
+      bladeColorHex,
+      meshBuilder,
+      clampedRefine,
+      gemColorHex,
+      readyKey
+    ) => {
+      while (socket.children.length > 0) {
+        const old = socket.children[0];
+        disposeNodeResources(old);
+        socket.remove(old);
+      }
+
+      if (!kind) {
+        socket.visible = false;
+        return null;
+      }
+
+      if (readyKey) {
+        try {
+          const glbMesh = buildAttachmentGLB(readyKey, clampedRefine, false, gemColorHex);
+          if (glbMesh) {
+            const fitted = autoFitWeaponMesh(glbMesh, kind, true);
+            socket.add(fitted);
+            socket.visible = true;
+            return makeGlowEntry(fitted, clampedRefine, gemColorHex);
+          }
+        } catch (err) {
+          console.warn(`[ModelLoader] Error montando arma "${readyKey}":`, err);
+        }
+      }
+
+      if (typeof meshBuilder !== 'function') {
+        socket.visible = false;
+        return null;
+      }
+
+      const mesh = prepareProceduralMesh(
+        meshBuilder(kind, tier, bladeColorHex, clampedRefine, gemColorHex),
+        clampedRefine,
+        gemColorHex
+      );
+      if (mesh) {
+        const fitted = autoFitWeaponMesh(mesh, kind, false);
+        socket.add(fitted);
+        socket.visible = true;
+        return makeGlowEntry(fitted, clampedRefine, gemColorHex);
+      }
+      socket.visible = false;
+      return null;
+    };
+
     const setHeldItem = (
       kind,
       tier = 1,
@@ -1493,55 +1596,55 @@ class ModelLoaderManager {
         : '';
       if (sig === currentHeldSig) return;
       currentHeldSig = sig;
-      heldGlowEntry = null;
-
-      while (handSocket.children.length > 0) {
-        const old = handSocket.children[0];
-        disposeNodeResources(old);
-        handSocket.remove(old);
-      }
-
-      if (!kind) {
-        handSocket.visible = false;
-        rebuildActiveGlowList();
-        return;
-      }
-
-      if (readyKey) {
-        try {
-          const glbMesh = buildAttachmentGLB(readyKey, clampedRefine, false, gemColorHex);
-          if (glbMesh) {
-            const fitted = autoFitWeaponMesh(glbMesh, kind, true);
-            handSocket.add(fitted);
-            handSocket.visible = true;
-            heldGlowEntry = makeGlowEntry(fitted, clampedRefine, gemColorHex);
-            rebuildActiveGlowList();
-            return;
-          }
-        } catch (err) {
-          console.warn(`[ModelLoader] Error montando arma "${readyKey}":`, err);
-        }
-      }
-
-      if (typeof meshBuilder !== 'function') {
-        handSocket.visible = false;
-        rebuildActiveGlowList();
-        return;
-      }
-
-      const mesh = prepareProceduralMesh(
-        meshBuilder(kind, tier, bladeColorHex, clampedRefine, gemColorHex),
+      heldGlowEntry = mountWeaponInSocket(
+        handSocket,
+        kind,
+        tier,
+        bladeColorHex,
+        meshBuilder,
         clampedRefine,
-        gemColorHex
+        gemColorHex,
+        readyKey
       );
-      if (mesh) {
-        const fitted = autoFitWeaponMesh(mesh, kind, false);
-        handSocket.add(fitted);
-        handSocket.visible = true;
-        heldGlowEntry = makeGlowEntry(fitted, clampedRefine, gemColorHex);
+      rebuildActiveGlowList();
+    };
+
+    const setOffHandItem = (
+      kind,
+      tier = 1,
+      bladeColorHex = null,
+      meshBuilder = null,
+      refinePlus = 0,
+      gemColorHex = null,
+      modelKey = null
+    ) => {
+      if (disposed || !leftHandSocket) return;
+      lastOffHandArgs = [kind, tier, bladeColorHex, meshBuilder, refinePlus, gemColorHex, modelKey];
+
+      if (modelKey && !this.cache.has(modelKey)) {
+        pendingOffHandKey = modelKey;
+        requestEquippedModel(modelKey);
       } else {
-        handSocket.visible = false;
+        pendingOffHandKey = null;
       }
+
+      const readyKey = modelKey && this.cache.has(modelKey) ? modelKey : '';
+      const clampedRefine = clampRefine(refinePlus);
+      const sig = kind
+        ? `${kind}|${tier}|${bladeColorHex || ''}|${clampedRefine}|${gemColorHex || ''}|${readyKey}`
+        : '';
+      if (sig === currentOffHandSig) return;
+      currentOffHandSig = sig;
+      offHandGlowEntry = mountWeaponInSocket(
+        leftHandSocket,
+        kind,
+        tier,
+        bladeColorHex,
+        meshBuilder,
+        clampedRefine,
+        gemColorHex,
+        readyKey
+      );
       rebuildActiveGlowList();
     };
 
@@ -1639,6 +1742,11 @@ class ModelLoaderManager {
         pendingHeldKey = null;
         currentHeldSig = '';
         setHeldItem(...lastHeldArgs);
+      }
+      if (pendingOffHandKey === loadedKey && lastOffHandArgs) {
+        pendingOffHandKey = null;
+        currentOffHandSig = '';
+        setOffHandItem(...lastOffHandArgs);
       }
       if (pendingArmorKeys.has(loadedKey) && lastArmorArgs) {
         pendingArmorKeys.delete(loadedKey);
@@ -1882,6 +1990,7 @@ class ModelLoaderManager {
       isGLB: true,
       root: wrapper,
       handSocket,
+      leftHandSocket,
       mixer,
       actions,
       setAnimation,
@@ -1897,6 +2006,7 @@ class ModelLoaderManager {
         unmapped: unmappedClips
       }),
       setHeldItem,
+      setOffHandItem,
       setArmorPieces,
       setTint,
       setRefineGlow,
@@ -1916,19 +2026,22 @@ class ModelLoaderManager {
         disposed = true;
         unsubReady();
         pendingHeldKey = null;
+        pendingOffHandKey = null;
         pendingArmorKeys.clear();
         forcedRetryOnce.clear();
         heldGlowEntry = null;
+        offHandGlowEntry = null;
         activeGlowEntries = [];
         if (mixer) {
           mixer.stopAllAction();
           mixer.uncacheRoot(clone);
         }
-        if (handSocket) {
-          while (handSocket.children.length > 0) {
-            const old = handSocket.children[0];
+        for (const sock of [handSocket, leftHandSocket]) {
+          if (!sock) continue;
+          while (sock.children.length > 0) {
+            const old = sock.children[0];
             disposeNodeResources(old);
-            handSocket.remove(old);
+            sock.remove(old);
           }
         }
         for (const slotData of armorSlotsMounted.values()) {

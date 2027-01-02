@@ -30,6 +30,7 @@ import {
   GRID_ROWS,
   GEAR_SLOT_META,
   clampRefinePlus,
+  getEquippedItemKind,
   ensureEquippedGearMeta,
   nextGridUid,
   hydrateGridFromLegacy,
@@ -40,6 +41,7 @@ import {
   removeGridEntryByUid,
   moveOrSwapInGrid,
   equipFromGrid,
+  swapEquippedHandSlots,
   unequipToGrid,
   autoSortGrid,
   getGridCellsUsed
@@ -159,17 +161,19 @@ function sanitizeEquippedGearMeta(rawMeta, equipment, legacyGearLevels, legacyWe
   for (const slot of GEAR_SLOT_KINDS) {
     const eqId = equipment?.[slot];
     if (!eqId || eqId === 'none') continue;
+    const actualKind = getEquippedItemKind(GameData, slot, eqId);
+    const isWeaponSlot = actualKind === 'weapon';
     const src = rawMeta?.[slot];
     if (src && typeof src === 'object') {
-      const gemId = slot === 'weapon' && src.gemId && WEAPON_GEMS[src.gemId] ? src.gemId : null;
+      const gemId = isWeaponSlot && src.gemId && WEAPON_GEMS[src.gemId] ? src.gemId : null;
       clean[slot] = {
         refinePlus: clampRefinePlus(src.refinePlus),
         gemId
       };
     } else {
-      const legacyLv = Number(legacyGearLevels?.[slot]?.[eqId]) || 1;
+      const legacyLv = Number(legacyGearLevels?.[actualKind]?.[eqId]) || 1;
       const legacyGem =
-        slot === 'weapon' && legacyWeaponGems?.[eqId] && WEAPON_GEMS[legacyWeaponGems[eqId]]
+        isWeaponSlot && legacyWeaponGems?.[eqId] && WEAPON_GEMS[legacyWeaponGems[eqId]]
           ? legacyWeaponGems[eqId]
           : null;
       clean[slot] = {
@@ -591,7 +595,10 @@ function hydrateState(parsed) {
     ['shield', GameData.shields]
   ];
   for (const [slotKey, dict] of slotDictChecks) {
-    if (!dict?.[parsedEquipment[slotKey]] || !isValidGlbGearId(parsedEquipment[slotKey])) {
+    const eqId = parsedEquipment[slotKey];
+    const validInPrimary = Boolean(dict?.[eqId]);
+    const validOffHandWeapon = slotKey === 'shield' && Boolean(GameData.weapons?.[eqId]);
+    if ((!validInPrimary && !validOffHandWeapon) || !isValidGlbGearId(eqId)) {
       parsedEquipment[slotKey] = 'none';
     }
   }
@@ -716,13 +723,19 @@ function hydrateState(parsed) {
     }
   }
 
-  if (merged.equipment.weapon === 'none' && merged.equipment.activeHand === 'weapon') {
+  const hasOffHandWeapon =
+    merged.equipment.shield &&
+    merged.equipment.shield !== 'none' &&
+    Boolean(GameData.weapons?.[merged.equipment.shield]);
+  const hasAnyWeapon = merged.equipment.weapon !== 'none' || hasOffHandWeapon;
+
+  if (!hasAnyWeapon && merged.equipment.activeHand === 'weapon') {
     merged.equipment.activeHand = 'none';
   }
   const activeHand = merged.equipment.activeHand || 'none';
   const hasActiveTool =
     activeHand !== 'none' && activeHand !== 'weapon' && (merged.tools?.[activeHand] || 0) > 0;
-  if (merged.equipment.weapon !== 'none' && !hasActiveTool) {
+  if (hasAnyWeapon && !hasActiveTool) {
     merged.equipment.activeHand = 'weapon';
   }
 
@@ -758,28 +771,35 @@ export function setEquippedGearPlus(slot, plus) {
   const p = clampRefinePlus(plus);
   const meta = ensureEquippedGearMeta(state);
   meta[slot].refinePlus = p;
+  const actualKind = getEquippedItemKind(GameData, slot, eqId);
   if (!state.gearLevels) state.gearLevels = createEmptyGearLevels();
-  if (!state.gearLevels[slot]) state.gearLevels[slot] = {};
-  state.gearLevels[slot][eqId] = p + 1;
+  if (!state.gearLevels[actualKind]) state.gearLevels[actualKind] = {};
+  state.gearLevels[actualKind][eqId] = p + 1;
   return true;
 }
 
 export function getEquippedGearGem(slot = 'weapon') {
-  if (slot !== 'weapon') return null;
-  const eqId = state.equipment?.weapon;
+  if (slot !== 'weapon' && slot !== 'shield') return null;
+  const eqId = state.equipment?.[slot];
   if (!eqId || eqId === 'none') return null;
+  if (slot === 'shield' && getEquippedItemKind(GameData, 'shield', eqId) !== 'weapon') {
+    return null;
+  }
   const meta = ensureEquippedGearMeta(state);
-  const gemId = meta.weapon?.gemId || null;
+  const gemId = meta[slot]?.gemId || null;
   return gemId && WEAPON_GEMS[gemId] ? gemId : null;
 }
 
 export function setEquippedGearGem(slot, gemId) {
-  if (slot !== 'weapon') return false;
-  const eqId = state.equipment?.weapon;
+  if (slot !== 'weapon' && slot !== 'shield') return false;
+  const eqId = state.equipment?.[slot];
   if (!eqId || eqId === 'none') return false;
+  if (slot === 'shield' && getEquippedItemKind(GameData, 'shield', eqId) !== 'weapon') {
+    return false;
+  }
   const validGem = gemId && WEAPON_GEMS[gemId] ? gemId : null;
   const meta = ensureEquippedGearMeta(state);
-  meta.weapon.gemId = validGem;
+  meta[slot].gemId = validGem;
   if (!state.weaponGems) state.weaponGems = {};
   if (validGem) state.weaponGems[eqId] = validGem;
   else delete state.weaponGems[eqId];
@@ -1122,10 +1142,20 @@ export function getPlayerStats() {
   const gauntlets = GameData.gauntlets[state.equipment.gauntlets] || GameData.gauntlets.none;
   const legs = GameData.legs[state.equipment.legs] || GameData.legs.none;
   const boots = GameData.boots[state.equipment.boots] || GameData.boots.none;
-  const shield = GameData.shields[state.equipment.shield] || GameData.shields.none;
+
+  const rawOffId = state.equipment.shield;
+  const isOffHandWeapon = Boolean(rawOffId && rawOffId !== 'none' && GameData.weapons[rawOffId]);
+  const offHandWeapon = isOffHandWeapon ? GameData.weapons[rawOffId] : null;
+  const shield = !isOffHandWeapon
+    ? GameData.shields[rawOffId] || GameData.shields.none
+    : GameData.shields.none;
   const amulet = GameData.amulets[state.equipment.amulet] || GameData.amulets.none;
 
-  const hasWeaponInSlot = Boolean(weapon && weapon.id !== 'none');
+  const hasMainWeapon = Boolean(weapon && weapon.id !== 'none');
+  const hasOffWeapon = Boolean(offHandWeapon && offHandWeapon.id !== 'none');
+  const hasWeaponInSlot = hasMainWeapon || hasOffWeapon;
+  const isDualWielding = hasMainWeapon && hasOffWeapon;
+
   const activeHand = state.equipment.activeHand || 'none';
   const isHoldingTool =
     activeHand !== 'none' && activeHand !== 'weapon' && (state.tools?.[activeHand] || 0) > 0;
@@ -1135,12 +1165,13 @@ export function getPlayerStats() {
   }
   const hasWeaponEquipped = hasWeaponInSlot && state.equipment.activeHand === 'weapon';
 
-  // Niveles reales de la instancia equipada (1 = +0 .. 10 = +9)
+  // Niveles reales de la instancia equipada (1 = +0 .. 14 = +13)
   const plusOf = (slotKey, pieceObj) =>
     pieceObj && pieceObj.id !== 'none' ? clampRefinePlus(eqMeta[slotKey]?.refinePlus) : 0;
 
   const weaponRefinePlus = plusOf('weapon', weapon);
-  const shieldRefinePlus = plusOf('shield', shield);
+  const offHandRefinePlus = isOffHandWeapon ? plusOf('shield', offHandWeapon) : 0;
+  const shieldRefinePlus = !isOffHandWeapon ? plusOf('shield', shield) : 0;
   const helmetRefinePlus = plusOf('helmet', helmet);
   const armorRefinePlus = plusOf('armor', armor);
   const gauntletsRefinePlus = plusOf('gauntlets', gauntlets);
@@ -1149,7 +1180,7 @@ export function getPlayerStats() {
 
   const gearRefineLevels = {
     weapon: weaponRefinePlus + 1,
-    shield: shieldRefinePlus + 1,
+    shield: (isOffHandWeapon ? offHandRefinePlus : shieldRefinePlus) + 1,
     helmet: helmetRefinePlus + 1,
     armor: armorRefinePlus + 1,
     gauntlets: gauntletsRefinePlus + 1,
@@ -1177,7 +1208,7 @@ export function getPlayerStats() {
 
   const equippedPluses = [
     weaponRefinePlus,
-    shieldRefinePlus,
+    isOffHandWeapon ? offHandRefinePlus : shieldRefinePlus,
     helmetRefinePlus,
     armorRefinePlus,
     gauntletsRefinePlus,
@@ -1187,8 +1218,10 @@ export function getPlayerStats() {
   const maxGearRefinePlus = Math.max(...equippedPluses);
   const highRefineCount = equippedPluses.filter((p) => p >= 10).length;
 
-  const weaponGemId = hasWeaponInSlot ? eqMeta.weapon?.gemId || null : null;
+  const weaponGemId = hasMainWeapon ? eqMeta.weapon?.gemId || null : null;
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
+  const offHandGemId = hasOffWeapon ? eqMeta.shield?.gemId || null : null;
+  const offHandGem = offHandGemId ? WEAPON_GEMS[offHandGemId] || null : null;
 
   const { str, vit, trade } = state.attributes;
   const refugeBonuses = getRefugeBonuses();
@@ -1257,6 +1290,7 @@ export function getPlayerStats() {
     setRefineBonusHp +
     (amulet.bonusHp || 0) +
     (weaponGem?.hp || 0) +
+    (offHandGem?.hp || 0) +
     refugeBonuses.bonusHp +
     (masteryBonuses.maxHpBonus || 0);
 
@@ -1267,14 +1301,21 @@ export function getPlayerStats() {
     refugeBonuses.bonusEnergy +
     (masteryBonuses.maxEnergyBonus || 0);
 
+  const mainWeaponAtk = hasMainWeapon
+    ? (weapon.atk || 0) + weaponRefinePlus * 5 + (weaponGem?.atk || 0)
+    : 0;
+  const offWeaponRawAtk = hasOffWeapon
+    ? (offHandWeapon.atk || 0) + offHandRefinePlus * 5 + (offHandGem?.atk || 0)
+    : 0;
+  const offWeaponContribAtk = isDualWielding ? Math.round(offWeaponRawAtk * 0.85) : offWeaponRawAtk;
+
   const atk = hasWeaponInSlot
     ? CONFIG.PLAYER.BASE_ATK +
       (state.level - 1) * 2 +
       (str - 1) * 4 +
-      (weapon.atk || 0) +
-      weaponRefinePlus * 5 +
+      mainWeaponAtk +
+      offWeaponContribAtk +
       setRefineBonusAtk +
-      (weaponGem?.atk || 0) +
       (amulet.atk || 0) +
       (masteryBonuses.atkBonus || 0)
     : Math.max(
@@ -1292,25 +1333,38 @@ export function getPlayerStats() {
     (vit - 1) * 2 +
     setBonusDef +
     (weaponGem?.def || 0) +
+    (offHandGem?.def || 0) +
     (amulet.def || 0) +
     (masteryBonuses.defBonus || 0);
 
   const def = baseDef + (armor.def || 0) + extraArmorDef + setRefineBonusDef;
 
+  const mainCrit = hasMainWeapon
+    ? (weapon.crit || 0.08) + weaponRefinePlus * 0.02 + (weaponGem?.crit || 0)
+    : 0;
+  const offCritRaw = hasOffWeapon
+    ? (offHandWeapon.crit || 0.08) + offHandRefinePlus * 0.02 + (offHandGem?.crit || 0)
+    : 0;
+  const weaponCritTotal = isDualWielding ? mainCrit + offCritRaw * 0.55 : mainCrit + offCritRaw;
+
   const critChance = hasWeaponInSlot
     ? Math.min(
-        0.75,
-        (weapon.crit || 0.08) +
-          weaponRefinePlus * 0.02 +
-          (weaponGem?.crit || 0) +
-          (str - 1) * 0.015 +
-          (masteryBonuses.critPct || 0) / 100
+        0.8,
+        weaponCritTotal + (str - 1) * 0.015 + (masteryBonuses.critPct || 0) / 100
       )
     : Math.min(0.35, 0.03 + (str - 1) * 0.01 + (masteryBonuses.critPct || 0) / 100);
 
+  const baseWeaponSpeed = hasMainWeapon
+    ? weapon.attackSpeed || 1.2
+    : hasOffWeapon
+      ? offHandWeapon.attackSpeed || 1.2
+      : 1.2;
+  const dualWieldSpeedMult = isDualWielding ? 1.1 : 1.0;
+
   const attackSpeed = Number(
     (
-      (weapon.attackSpeed || 1.2) *
+      baseWeaponSpeed *
+      dualWieldSpeedMult *
       (1 + Math.min(0.35, (trade - 1) * 0.015) + (masteryBonuses.atkSpeedPct || 0) / 100)
     ).toFixed(2)
   );
@@ -1321,6 +1375,7 @@ export function getPlayerStats() {
     (trade - 1) * 0.04 +
     (amulet.tradePct || 0) / 100 +
     (weaponGem?.tradePct || 0) / 100 +
+    (offHandGem?.tradePct || 0) / 100 +
     refugeBonuses.sellBonusPct / 100 +
     (masteryBonuses.sellPricePct || 0) / 100;
 
@@ -1357,6 +1412,9 @@ export function getPlayerStats() {
     speed,
     walkSpeed,
     weapon,
+    offHandWeapon,
+    offHandGem,
+    isDualWielding,
     hasWeaponEquipped,
     hasWeaponInSlot,
     isHoldingTool,
@@ -1373,6 +1431,7 @@ export function getPlayerStats() {
     highRefineCount,
     weaponUpgradeLv,
     weaponRefinePlus,
+    offHandRefinePlus,
     weaponGem,
     armorUpgradeLv,
     craftBonusPct,
@@ -1413,7 +1472,12 @@ export function useBeltTool(toolKey) {
 
   const wasActive = state.equipment.activeHand === toolKey;
   if (wasActive) {
-    const hasWeapon = Boolean(state.equipment.weapon && state.equipment.weapon !== 'none');
+    const hasWeapon = Boolean(
+      (state.equipment.weapon && state.equipment.weapon !== 'none') ||
+        (state.equipment.shield &&
+          state.equipment.shield !== 'none' &&
+          getEquippedItemKind(GameData, 'shield', state.equipment.shield) === 'weapon')
+    );
     state.equipment.activeHand = hasWeapon ? 'weapon' : 'none';
   } else {
     state.equipment.activeHand = toolKey;
@@ -1612,7 +1676,18 @@ export function moveGridEntry(uid, x, y, gridKey = 'bagGrid') {
 export function equipGridEntry(uid, forcedSlot = null) {
   const res = equipFromGrid(state, GameData, uid, forcedSlot);
   if (res.ok) {
-    if (res.slot === 'weapon') state.equipment.activeHand = 'weapon';
+    if (res.itemKind === 'weapon' || res.slot === 'weapon') {
+      state.equipment.activeHand = 'weapon';
+    }
+    const stats = getPlayerStats();
+    state.hp = Math.min(stats.maxHp, state.hp);
+  }
+  return res;
+}
+
+export function swapHandSlots(fromSlot, toSlot) {
+  const res = swapEquippedHandSlots(state, GameData, fromSlot, toSlot);
+  if (res.ok) {
     const stats = getPlayerStats();
     state.hp = Math.min(stats.maxHp, state.hp);
   }
@@ -1622,7 +1697,12 @@ export function equipGridEntry(uid, forcedSlot = null) {
 export function unequipSlotToGrid(slot, targetX = null, targetY = null) {
   const res = unequipToGrid(state, GameData, slot, targetX, targetY);
   if (res.ok) {
-    if (slot === 'weapon' && state.equipment.activeHand === 'weapon') {
+    const hasAnyW =
+      (state.equipment.weapon && state.equipment.weapon !== 'none') ||
+      (state.equipment.shield &&
+        state.equipment.shield !== 'none' &&
+        getEquippedItemKind(GameData, 'shield', state.equipment.shield) === 'weapon');
+    if (state.equipment.activeHand === 'weapon' && !hasAnyW) {
       state.equipment.activeHand = 'none';
     }
     const stats = getPlayerStats();

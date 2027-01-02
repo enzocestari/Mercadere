@@ -153,18 +153,23 @@ function getChestEntryMeta(slotData) {
 
 function buildCompactEquipRowHTML(stats) {
   return EQUIP_ORDER.map((s) => {
-    const piece = stats[s.key];
+    const piece =
+      s.key === 'shield' && stats.offHandWeapon && stats.offHandWeapon.id !== 'none'
+        ? stats.offHandWeapon
+        : stats[s.key];
+    const isOffWeapon = s.key === 'shield' && Boolean(stats.offHandWeapon && stats.offHandWeapon.id !== 'none');
     const filled = Boolean(piece && piece.id !== 'none');
     const rar = filled ? getRarityInfo(piece.rarity) : null;
     const plus = filled ? getEquippedGearPlus(s.key) : 0;
-    const gemId = filled && s.key === 'weapon' ? getEquippedGearGem('weapon') : null;
+    const gemId = filled && (s.key === 'weapon' || isOffWeapon) ? getEquippedGearGem(s.key) : null;
     const gemObj = gemId ? WEAPON_GEMS[gemId] || null : null;
     const vTier = filled ? getRefineVisualTier(plus) : 0;
     const refCls = vTier > 0 ? `refine-tier-${vTier}` : '';
     const styleAttr = filled ? `style="border-color:${rar.border};background:${rar.bg}"` : '';
+    const slotLabel = isOffWeapon ? 'Arma 2' : s.label;
     const titleStr = filled
-      ? `${s.label}: ${piece.name}${plus > 0 ? ` +${plus}` : ''}${gemObj ? ` (♦ ${gemObj.name})` : ''}`
-      : `${s.label}: Vacío`;
+      ? `${slotLabel}: ${piece.name}${plus > 0 ? ` +${plus}` : ''}${gemObj ? ` (♦ ${gemObj.name})` : ''}`
+      : `${slotLabel}: Vacío`;
 
     return `
       <div
@@ -173,7 +178,7 @@ function buildCompactEquipRowHTML(stats) {
         ${styleAttr}
         title="${escapeHtml(titleStr)}"
       >
-        <span class="chest-eq-lbl">${s.label}</span>
+        <span class="chest-eq-lbl">${slotLabel}</span>
         <div class="chest-eq-art">${iconHTML(filled ? piece.iconKey : s.emptyIcon, 28, 'tq1-art-img')}</div>
         ${gemObj ? `<span style="position:absolute;bottom:1px;left:2px;font-size:8px;color:${gemObj.color};text-shadow:0 1px 2px #000;z-index:4;pointer-events:none">♦</span>` : ''}
         ${plus > 0 ? `<span style="position:absolute;bottom:0;right:2px;font-size:8px;font-weight:800;color:#f8ca54;text-shadow:0 1px 2px #000;z-index:4;pointer-events:none">+${plus}</span>` : ''}

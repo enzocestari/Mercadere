@@ -123,10 +123,31 @@ export function getRarityInfo(rarity) {
   return TQ_RARITY[rarity] || TQ_RARITY.common;
 }
 
+export function getEquippedItemKind(GameData, slot, id) {
+  if (!id || id === 'none') return slot;
+  if (slot === 'shield') {
+    if (GameData.shields?.[id]) return 'shield';
+    if (GameData.weapons?.[id]) return 'weapon';
+  }
+  return slot;
+}
+
+export function canEquipKindInSlot(kind, targetSlot) {
+  if (!kind || !targetSlot || !GEAR_SLOT_META[targetSlot]) return false;
+  if (kind === 'weapon') return targetSlot === 'weapon' || targetSlot === 'shield';
+  if (kind === 'shield') return targetSlot === 'shield';
+  return kind === targetSlot;
+}
+
 export function getGearDef(GameData, slot, id) {
   const meta = GEAR_SLOT_META[slot];
   if (!meta) return null;
-  return GameData[meta.dictKey]?.[id] || null;
+  const primary = GameData[meta.dictKey]?.[id] || null;
+  if (primary) return primary;
+  if (slot === 'shield' && id && id !== 'none') {
+    return GameData.weapons?.[id] || null;
+  }
+  return null;
 }
 
 export function getEntrySize(GameData, kind, id) {
@@ -134,7 +155,7 @@ export function getEntrySize(GameData, kind, id) {
   if (kind === 'tool') return [1, 2];
   const meta = GEAR_SLOT_META[kind];
   if (!meta) return [1, 1];
-  const def = GameData[meta.dictKey]?.[id];
+  const def = getGearDef(GameData, kind, id);
   if (Array.isArray(def?.gridSize) && def.gridSize.length === 2) {
     return [def.gridSize[0], def.gridSize[1]];
   }
@@ -338,6 +359,12 @@ export function syncLegacyStateFromGrid(targetState, GameData) {
     const eqId = targetState.equipment?.[meta.slot];
     if (eqId && eqId !== 'none' && GameData[meta.dictKey]?.[eqId]) {
       set.add(eqId);
+    }
+    if (meta.slot === 'weapon') {
+      const offId = targetState.equipment?.shield;
+      if (offId && offId !== 'none' && GameData.weapons?.[offId]) {
+        set.add(offId);
+      }
     }
     for (const e of targetState.bagGrid) {
       if (e.kind === meta.slot && e.id && e.id !== 'none' && GameData[meta.dictKey]?.[e.id]) {
@@ -614,29 +641,45 @@ export function moveOrSwapInGrid(targetState, GameData, uid, targetX, targetY, g
 
 /**
  * Equipa una pieza desde bagGrid preservando su refinePlus y gemId individuales
- * y devolviendo al bagGrid la pieza previa con SU propio refinePlus y gemId.
+ * y devolviendo al bagGrid la pieza previa con SU propio refinePlus, gemId y kind real.
+ * - Arma: se puede equipar en Mano Der. ('weapon') o Mano Izq. ('shield').
+ * - Escudo: SOLO se puede equipar en Mano Izq. ('shield').
  */
 export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
   const bag = ensureGridArray(targetState, 'bagGrid');
   const eqMeta = ensureEquippedGearMeta(targetState);
   const entry = bag.find((e) => e.uid === uid);
   if (!entry) return { ok: false, reason: 'Objeto no encontrado' };
-  const slot = entry.kind;
-  const meta = GEAR_SLOT_META[slot];
-  if (!meta) return { ok: false, reason: 'No es una pieza equipable' };
-  if (forcedSlot && forcedSlot !== slot) {
-    return { ok: false, reason: `Solo va en ranura ${meta.label}` };
+  const itemKind = entry.kind;
+  const itemMeta = GEAR_SLOT_META[itemKind];
+  if (!itemMeta) return { ok: false, reason: 'No es una pieza equipable' };
+
+  if (forcedSlot && !canEquipKindInSlot(itemKind, forcedSlot)) {
+    if (itemKind === 'shield') {
+      return { ok: false, reason: 'El escudo solo se equipa en la mano izquierda' };
+    }
+    return { ok: false, reason: `Solo va en ranura ${itemMeta.label}` };
   }
 
-  const prevId = targetState.equipment[slot];
+  let targetSlot = forcedSlot || itemKind;
+  if (!forcedSlot && itemKind === 'weapon') {
+    const mainEmpty = !targetState.equipment.weapon || targetState.equipment.weapon === 'none';
+    const offEmpty = !targetState.equipment.shield || targetState.equipment.shield === 'none';
+    if (mainEmpty) targetSlot = 'weapon';
+    else if (offEmpty) targetSlot = 'shield';
+    else targetSlot = 'weapon';
+  }
+
+  const prevId = targetState.equipment[targetSlot];
   const hasPrev = Boolean(prevId && prevId !== 'none');
-  const prevMeta = eqMeta[slot] || { refinePlus: 0, gemId: null };
+  const prevKind = hasPrev ? getEquippedItemKind(GameData, targetSlot, prevId) : targetSlot;
+  const prevMeta = eqMeta[targetSlot] || { refinePlus: 0, gemId: null };
 
   const oldPos = { x: entry.x, y: entry.y };
   const withoutNew = bag.filter((e) => e.uid !== uid);
 
   if (hasPrev) {
-    const [pw, ph] = getEntrySize(GameData, slot, prevId);
+    const [pw, ph] = getEntrySize(GameData, prevKind, prevId);
     let dest;
     if (canPlaceAt(withoutNew, oldPos.x, oldPos.y, pw, ph).fits) {
       dest = oldPos;
@@ -648,7 +691,7 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
     }
     withoutNew.push({
       uid: nextGridUid(),
-      kind: slot,
+      kind: prevKind,
       id: prevId,
       x: dest.x,
       y: dest.y,
@@ -661,23 +704,64 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
   }
 
   const newPlus = clampRefinePlus(entry.refinePlus);
-  const newGem = entry.gemId || null;
+  const newGem = itemKind === 'weapon' ? entry.gemId || null : null;
 
   targetState.bagGrid = withoutNew;
-  targetState.equipment[slot] = entry.id;
-  eqMeta[slot] = { refinePlus: newPlus, gemId: newGem };
-  syncLegacyEquippedLevel(targetState, slot, entry.id, newPlus, newGem);
+  targetState.equipment[targetSlot] = entry.id;
+  eqMeta[targetSlot] = { refinePlus: newPlus, gemId: newGem };
+  syncLegacyEquippedLevel(targetState, itemKind, entry.id, newPlus, newGem);
 
-  if (slot === 'weapon') {
+  if (itemKind === 'weapon') {
     targetState.equipment.activeHand = 'weapon';
   }
 
   syncLegacyStateFromGrid(targetState, GameData);
-  return { ok: true, slot, equippedId: entry.id, swappedId: hasPrev ? prevId : null };
+  return { ok: true, slot: targetSlot, itemKind, equippedId: entry.id, swappedId: hasPrev ? prevId : null };
 }
 
 /**
- * Desequipa una pieza de las 7 ranuras del Paper-Doll preservando su refinePlus y gemId.
+ * Intercambia o mueve un arma equipada entre Mano Der. ('weapon') y Mano Izq. ('shield').
+ * Bloquea mover un escudo a la mano derecha.
+ */
+export function swapEquippedHandSlots(targetState, GameData, fromSlot, toSlot) {
+  if (fromSlot === toSlot) return { ok: false, reason: 'Misma ranura' };
+  const isHandPair =
+    (fromSlot === 'weapon' && toSlot === 'shield') ||
+    (fromSlot === 'shield' && toSlot === 'weapon');
+  if (!isHandPair) return { ok: false, reason: 'Ranura incompatible' };
+
+  const eqMeta = ensureEquippedGearMeta(targetState);
+  const fromId = targetState.equipment[fromSlot];
+  if (!fromId || fromId === 'none') return { ok: false, reason: 'Ranura vacía' };
+  const fromKind = getEquippedItemKind(GameData, fromSlot, fromId);
+  if (!canEquipKindInSlot(fromKind, toSlot)) {
+    return { ok: false, reason: 'El escudo solo se equipa en la mano izquierda' };
+  }
+
+  const toId = targetState.equipment[toSlot];
+  const hasTo = Boolean(toId && toId !== 'none');
+  const toKind = hasTo ? getEquippedItemKind(GameData, toSlot, toId) : null;
+  if (hasTo && !canEquipKindInSlot(toKind, fromSlot)) {
+    return { ok: false, reason: 'El escudo solo se equipa en la mano izquierda' };
+  }
+
+  const fromMeta = { ...(eqMeta[fromSlot] || { refinePlus: 0, gemId: null }) };
+  const toMeta = hasTo
+    ? { ...(eqMeta[toSlot] || { refinePlus: 0, gemId: null }) }
+    : { refinePlus: 0, gemId: null };
+
+  targetState.equipment[toSlot] = fromId;
+  eqMeta[toSlot] = fromMeta;
+  targetState.equipment[fromSlot] = hasTo ? toId : 'none';
+  eqMeta[fromSlot] = toMeta;
+
+  targetState.equipment.activeHand = 'weapon';
+  syncLegacyStateFromGrid(targetState, GameData);
+  return { ok: true, fromSlot, toSlot };
+}
+
+/**
+ * Desequipa una pieza de las 7 ranuras del Paper-Doll preservando su refinePlus, gemId y kind real.
  */
 export function unequipToGrid(targetState, GameData, slot, targetX = null, targetY = null) {
   const meta = GEAR_SLOT_META[slot];
@@ -685,11 +769,12 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
   const curId = targetState.equipment[slot];
   if (!curId || curId === 'none') return { ok: false, reason: 'Ranura vacía' };
 
+  const actualKind = getEquippedItemKind(GameData, slot, curId);
   const bag = ensureGridArray(targetState, 'bagGrid');
   const eqMeta = ensureEquippedGearMeta(targetState);
   const curMeta = eqMeta[slot] || { refinePlus: 0, gemId: null };
 
-  const [w, h] = getEntrySize(GameData, slot, curId);
+  const [w, h] = getEntrySize(GameData, actualKind, curId);
   let pos;
 
   if (targetX !== null && targetY !== null) {
@@ -706,7 +791,7 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
 
   bag.push({
     uid: nextGridUid(),
-    kind: slot,
+    kind: actualKind,
     id: curId,
     x: pos.x,
     y: pos.y,
@@ -714,15 +799,22 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
     h,
     qty: 1,
     refinePlus: clampRefinePlus(curMeta.refinePlus),
-    gemId: curMeta.gemId || null
+    gemId: actualKind === 'weapon' ? curMeta.gemId || null : null
   });
   targetState.equipment[slot] = meta.fallback;
   eqMeta[slot] = { refinePlus: 0, gemId: null };
-  if (slot === 'weapon' && targetState.equipment.activeHand === 'weapon') {
+
+  const stillHasMain = Boolean(targetState.equipment.weapon && targetState.equipment.weapon !== 'none');
+  const stillHasOffWeapon = Boolean(
+    targetState.equipment.shield &&
+      targetState.equipment.shield !== 'none' &&
+      getEquippedItemKind(GameData, 'shield', targetState.equipment.shield) === 'weapon'
+  );
+  if (targetState.equipment.activeHand === 'weapon' && !stillHasMain && !stillHasOffWeapon) {
     targetState.equipment.activeHand = 'none';
   }
   syncLegacyStateFromGrid(targetState, GameData);
-  return { ok: true, unequippedId: curId };
+  return { ok: true, unequippedId: curId, actualKind };
 }
 
 /**

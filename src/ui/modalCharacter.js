@@ -23,6 +23,7 @@ import {
   useConsumable,
   moveGridEntry,
   equipGridEntry,
+  swapHandSlots,
   unequipSlotToGrid,
   removeGridEntry,
   sortBagGrid,
@@ -46,6 +47,8 @@ import {
   GRID_ROWS,
   GEAR_SLOT_META,
   clampRefinePlus,
+  getEquippedItemKind,
+  canEquipKindInSlot,
   ensureEquippedGearMeta,
   getRarityInfo,
   getEntryMeta,
@@ -681,7 +684,9 @@ function getTooltipPinKey(opts) {
   if (!opts) return null;
   if (opts.entry?.uid) return opts.entry.uid;
   if (opts.source === 'belt' && opts.beltTool?.key) return `belt:${opts.beltTool.key}`;
-  if (opts.source === 'equipped' && opts.slot) return `eq:${opts.slot}`;
+  if (opts.source === 'equipped' && (opts.equipSlot || opts.slot)) {
+    return `eq:${opts.equipSlot || opts.slot}`;
+  }
   return opts.name ? `item:${opts.name}` : null;
 }
 
@@ -709,6 +714,7 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl 
   const {
     source,
     slot,
+    equipSlot = null,
     entry,
     itemDef,
     rarity,
@@ -747,8 +753,16 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl 
 
     const slotMeta = GEAR_SLOT_META[slot];
     if (slotMeta) {
+      const handZone =
+        slot === 'weapon' && equipSlot === 'shield'
+          ? 'Mano Izq.'
+          : slot === 'weapon' && equipSlot === 'weapon'
+            ? 'Mano Der.'
+            : slot === 'weapon'
+              ? 'Ambas Manos'
+              : slotMeta.zone || '';
       metaWhiteLines.push(
-        `Ranura: ${slotMeta.label}${slotMeta.zone ? ` (${slotMeta.zone})` : ''}${w && h ? ` [${w}×${h}]` : ''}`
+        `Ranura: ${slotMeta.label}${handZone ? ` (${handZone})` : ''}${w && h ? ` [${w}×${h}]` : ''}`
       );
     }
     if (itemDef?.tier) {
@@ -876,7 +890,10 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl 
         }
         btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
       } else {
-        if (GEAR_SLOT_META[entry.kind]) {
+        if (entry.kind === 'weapon') {
+          btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip_right">Mano Der.</button>`);
+          btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip_left">Mano Izq.</button>`);
+        } else if (GEAR_SLOT_META[entry.kind]) {
           btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="equip">Equipar</button>`);
         } else if (entry.kind === 'tool') {
           const isActive = state.equipment?.activeHand === entry.id;
@@ -890,8 +907,14 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl 
           btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop">Soltar</button>`);
         }
       }
-    } else if (source === 'equipped' && slot) {
+    } else if (source === 'equipped' && (equipSlot || slot)) {
+      const actualEquipSlot = equipSlot || slot;
       btns.push(`<button type="button" class="tq-tt-btn primary" data-tt-act="unequip">Desequipar</button>`);
+      if (slot === 'weapon' && (actualEquipSlot === 'weapon' || actualEquipSlot === 'shield')) {
+        btns.push(
+          `<button type="button" class="tq-tt-btn" data-tt-act="swap_hand">${actualEquipSlot === 'weapon' ? 'Mano Izq.' : 'Mano Der.'}</button>`
+        );
+      }
       btns.push(`<button type="button" class="tq-tt-btn danger" data-tt-act="drop_eq">Soltar</button>`);
     } else if (source === 'belt' && opts.beltTool?.owned) {
       btns.push(
@@ -966,11 +989,19 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl 
 }
 
 function executeQuickAction(ui, act, opts) {
-  const { entry, slot, name } = opts || {};
+  const { entry, slot, equipSlot, name } = opts || {};
+  const targetEqSlot = equipSlot || slot;
   if (act === 'equip' && entry) {
     handleEquipFromGrid(ui, entry.uid);
-  } else if (act === 'unequip' && slot) {
-    handleUnequipSlot(ui, slot);
+  } else if (act === 'equip_right' && entry) {
+    handleEquipFromGrid(ui, entry.uid, 'weapon');
+  } else if (act === 'equip_left' && entry) {
+    handleEquipFromGrid(ui, entry.uid, 'shield');
+  } else if (act === 'swap_hand' && targetEqSlot) {
+    const otherSlot = targetEqSlot === 'weapon' ? 'shield' : 'weapon';
+    handleSwapHandSlots(ui, targetEqSlot, otherSlot);
+  } else if (act === 'unequip' && targetEqSlot) {
+    handleUnequipSlot(ui, targetEqSlot);
   } else if (act === 'tool' && entry) {
     if (toggleToolFromAnySource(ui, entry.id).ok) ui.renderModal();
   } else if (act === 'belt_use' && opts?.beltTool) {
@@ -1001,8 +1032,8 @@ function executeQuickAction(ui, act, opts) {
     ui.renderModal();
   } else if (act === 'drop' && entry) {
     dropGridEntryToWorld(ui, entry.uid);
-  } else if (act === 'drop_eq' && slot) {
-    dropEquippedToWorld(ui, slot);
+  } else if (act === 'drop_eq' && targetEqSlot) {
+    dropEquippedToWorld(ui, targetEqSlot);
   }
 }
 
@@ -1011,6 +1042,22 @@ function handleEquipFromGrid(ui, uid, forcedSlot = null) {
   if (!res.ok) {
     audio.playError();
     ui.toast(res.reason || 'No se pudo equipar');
+    return false;
+  }
+  audio.playDropMetal();
+  saveGame();
+  heroPreview3D.syncEquipment();
+  bus.emit('state_changed');
+  ui.refreshHUD();
+  ui.renderModal();
+  return true;
+}
+
+function handleSwapHandSlots(ui, fromSlot, toSlot) {
+  const res = swapHandSlots(fromSlot, toSlot);
+  if (!res.ok) {
+    audio.playError();
+    ui.toast(res.reason || 'No se puede mover a esa mano');
     return false;
   }
   audio.playDropMetal();
@@ -1060,15 +1107,22 @@ function dropEquippedToWorld(ui, slot) {
   const meta = GEAR_SLOT_META[slot];
   if (!meta) return;
 
+  const actualKind = getEquippedItemKind(GameData, slot, curId);
   const eqMeta = ensureEquippedGearMeta(state);
   state.equipment[slot] = meta.fallback;
   eqMeta[slot] = { refinePlus: 0, gemId: null };
-  if (slot === 'weapon' && state.equipment.activeHand === 'weapon') {
+
+  const hasAnyW =
+    (state.equipment.weapon && state.equipment.weapon !== 'none') ||
+    (state.equipment.shield &&
+      state.equipment.shield !== 'none' &&
+      getEquippedItemKind(GameData, 'shield', state.equipment.shield) === 'weapon');
+  if (state.equipment.activeHand === 'weapon' && !hasAnyW) {
     state.equipment.activeHand = 'none';
   }
 
   const p = ui.world?.player || { x: 800, y: 635 };
-  worldLoot.spawnGear(p.x, p.y, slot, curId, ui.world?.island, 0.7);
+  worldLoot.spawnGear(p.x, p.y, actualKind, curId, ui.world?.island, 0.7);
   syncGridState();
   audio.playDropMetal();
   saveGame();
@@ -1078,15 +1132,16 @@ function dropEquippedToWorld(ui, slot) {
   ui.renderModal();
 }
 
-function buildPaperSlotHTML(slotKey, sizeClass, pieceDef, plusLv = 0, gemId = null) {
+function buildPaperSlotHTML(slotKey, sizeClass, pieceDef, plusLv = 0, gemId = null, actualKind = slotKey) {
   const filled = Boolean(pieceDef && pieceDef.id !== 'none');
   const rar = filled ? getRarityInfo(pieceDef.rarity) : null;
   const visualTier = filled ? getRefineVisualTier(plusLv) : 0;
   const refCls = visualTier > 0 ? `refine-tier-${visualTier}` : '';
-  const gemObj = filled && slotKey === 'weapon' && gemId ? WEAPON_GEMS[gemId] || null : null;
+  const gemObj = filled && actualKind === 'weapon' && gemId ? WEAPON_GEMS[gemId] || null : null;
 
-  const label = GEAR_SLOT_META[slotKey]?.label || slotKey;
-  const shortLabel = SHORT_SLOT_LABEL_MAP[slotKey] || label;
+  const isOffWeapon = slotKey === 'shield' && filled && actualKind === 'weapon';
+  const label = isOffWeapon ? 'Arma (Mano Izq.)' : GEAR_SLOT_META[slotKey]?.label || slotKey;
+  const shortLabel = isOffWeapon ? 'ARMA 2' : SHORT_SLOT_LABEL_MAP[slotKey] || label;
   const iconKey = filled ? pieceDef.iconKey : EMPTY_SLOT_ICON_MAP[slotKey];
   const styleAttr = filled
     ? `style="border-color:${rar.border};background:${rar.bg}"`
@@ -1440,6 +1495,10 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
   const slotPlus = (slotKey) => getEquippedGearPlus(slotKey);
   const weaponGemId = getEquippedGearGem('weapon');
+  const isOffHandWeapon = Boolean(stats.offHandWeapon && stats.offHandWeapon.id !== 'none');
+  const offHandPiece = isOffHandWeapon ? stats.offHandWeapon : stats.shield;
+  const offHandGemId = isOffHandWeapon ? getEquippedGearGem('shield') : null;
+  const offHandKind = isOffHandWeapon ? 'weapon' : 'shield';
 
   const wrap = document.createElement('div');
   wrap.className = 'tq1-window tq1-two-col';
@@ -1448,7 +1507,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     <section class="tq1-paperdoll tq1-col-left" aria-label="Equipo del Personaje">
       <div class="tq1-doll-layout">
         <div class="tq1-col-side">
-          ${buildPaperSlotHTML('weapon', 'sz-2x4', stats.weapon, slotPlus('weapon'), weaponGemId)}
+          ${buildPaperSlotHTML('weapon', 'sz-2x4', stats.weapon, slotPlus('weapon'), weaponGemId, 'weapon')}
           ${buildPaperSlotHTML('gauntlets', 'sz-2x2', stats.gauntlets, slotPlus('gauntlets'))}
         </div>
 
@@ -1468,7 +1527,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         </div>
 
         <div class="tq1-col-side">
-          ${buildPaperSlotHTML('shield', 'sz-2x3', stats.shield, slotPlus('shield'))}
+          ${buildPaperSlotHTML('shield', 'sz-2x3', offHandPiece, slotPlus('shield'), offHandGemId, offHandKind)}
           ${buildPaperSlotHTML('armor', 'sz-2x3', stats.armor, slotPlus('armor'))}
         </div>
       </div>
@@ -1691,14 +1750,21 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       clearDragHighlights();
 
       if (GEAR_SLOT_META[payload.kind]) {
-        const matchSlot = paperSlots.find((s) => s.dataset.eqSlot === payload.kind);
-        if (matchSlot) matchSlot.classList.add('hl-ok');
+        for (let i = 0; i < paperSlots.length; i++) {
+          const s = paperSlots[i];
+          if (canEquipKindInSlot(payload.kind, s.dataset.eqSlot)) {
+            s.classList.add('hl-ok');
+          }
+        }
       }
 
       const overSlot = getPaperSlotAtPoint(ev.clientX, ev.clientY);
       if (overSlot) {
         const slotKey = overSlot.dataset.eqSlot;
-        if (slotKey !== payload.kind) overSlot.classList.add('hl-bad');
+        if (!canEquipKindInSlot(payload.kind, slotKey)) {
+          overSlot.classList.remove('hl-ok');
+          overSlot.classList.add('hl-bad');
+        }
         return;
       }
 
@@ -1763,6 +1829,10 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       const overSlot = getPaperSlotAtPoint(ev.clientX, ev.clientY);
       if (overSlot && payload.source === 'grid' && payload.gridKey === 'bagGrid') {
         handleEquipFromGrid(ui, payload.uid, overSlot.dataset.eqSlot);
+        return;
+      }
+      if (overSlot && payload.source === 'equipped' && overSlot.dataset.eqSlot !== payload.slot) {
+        handleSwapHandSlots(ui, payload.slot, overSlot.dataset.eqSlot);
         return;
       }
 
@@ -1897,23 +1967,25 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
 
   renderRightPane();
 
-  // Eventos de las 7 ranuras del Paper-Doll (leyendo instancia equipada)
+  // Eventos de las 7 ranuras del Paper-Doll (leyendo instancia equipada; soporta arma en ambas manos)
   for (let i = 0; i < paperSlots.length; i++) {
     const slotEl = paperSlots[i];
     const slotKey = slotEl.dataset.eqSlot;
     const eqId = state.equipment[slotKey];
     const filled = Boolean(eqId && eqId !== 'none');
     if (!filled) continue;
+    const actualKind = getEquippedItemKind(GameData, slotKey, eqId);
     const pieceDef = getGearDef(GameData, slotKey, eqId);
     if (!pieceDef) continue;
-    const [w, h] = pieceDef.gridSize || GEAR_SLOT_META[slotKey].defaultSize;
+    const [w, h] = pieceDef.gridSize || GEAR_SLOT_META[actualKind].defaultSize;
     const refPlus = getEquippedGearPlus(slotKey);
     const gemId = getEquippedGearGem(slotKey);
     const visualTier = getRefineVisualTier(refPlus);
 
     const tooltipOpts = {
       source: 'equipped',
-      slot: slotKey,
+      slot: actualKind,
+      equipSlot: slotKey,
       entry: null,
       itemDef: pieceDef,
       rarity: pieceDef.rarity || 'common',
@@ -1958,7 +2030,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       startPointerDrag(e, {
         source: 'equipped',
         slot: slotKey,
-        kind: slotKey,
+        kind: actualKind,
         id: eqId,
         w,
         h,

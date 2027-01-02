@@ -52,8 +52,9 @@ export const HERO_BODY_PROPORTIONS = deepFreeze({
 export const AUTO_FIT_SOCKETS = deepFreeze({
   rightHand: {
     bone: 'mixamorig:RightHand',
-    pos: [0.0, 1.75, 0.35],
-    rot: [-0.85, -0.35, -1.35],
+    posMeters: true,
+    pos: [0.008, 0.095, 0.028],
+    rot: [1.588, 0.054, -1.881],
     scale: 0.96,
     targetLength: {
       mace: 30.5,
@@ -66,22 +67,29 @@ export const AUTO_FIT_SOCKETS = deepFreeze({
       default: 30.5
     },
     gripFraction: {
-      mace: 0.17,
-      axe: 0.20,
-      pickaxe: 0.20,
-      hoe: 0.20,
+      mace: 0.20,
+      axe: 0.22,
+      pickaxe: 0.24,
+      hoe: 0.22,
       rod: 0.14,
-      sword: 0.16,
-      hammer: 0.20,
-      default: 0.18
+      sword: 0.155,
+      hammer: 0.22,
+      default: 0.19
     }
+  },
+  leftHand: {
+    bone: 'mixamorig:LeftHand',
+    posMeters: true,
+    pos: [-0.008, 0.095, 0.028],
+    rot: [1.583, -0.057, 1.788],
+    scale: 0.96
   },
   armor: {
     helmet: [
-      { bone: 'Head', pos: [0, 0.136, 0.016], rot: [0, 0, 0], scale: [1, 1, 1] }
+      { bone: 'Head', pos: [0, 0.130, -0.009], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     chest: [
-      { bone: 'Spine1', pos: [0, 0.105, 0.020], rot: [0, 0, 0], scale: [1, 1, 1] }
+      { bone: 'Spine1', pos: [0, 0.124, 0.018], rot: [0, 0, 0], scale: [1, 1, 1] }
     ],
     gauntlets: [
       { bone: 'RightForeArm', pos: [0, 0.162, 0.0], rot: [0, 0, 0], scale: [1, 1, 1] },
@@ -95,7 +103,7 @@ export const AUTO_FIT_SOCKETS = deepFreeze({
       { bone: 'RightLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [1, 1, 1] },
       { bone: 'LeftLeg', pos: [0, 0.476, 0.058], rot: [0, 0, Math.PI], scale: [-1, 1, 1] }
     ],
-                shield: [
+    shield: [
       {
         bone: 'LeftForeArm',
         pos: [0.055, 0.215, -0.105],
@@ -111,19 +119,19 @@ export const AUTO_FIT_SOCKETS = deepFreeze({
  */
 const ARMOR_FIT_SPECS = deepFreeze({
   helmet: {
-    h: 0.295,
-    minX: 0.255,
-    maxX: 0.315,
-    minZ: 0.270,
-    maxZ: 0.335,
+    h: 0.278,
+    minX: 0.240,
+    maxX: 0.274,
+    minZ: 0.286,
+    maxZ: 0.304,
     anchorY: 'center'
   },
   chest: {
-    h: 0.555,
-    minX: 0.480,
-    maxX: 0.545,
-    minZ: 0.415,
-    maxZ: 0.465,
+    h: 0.488,
+    minX: 0.505,
+    maxX: 0.535,
+    minZ: 0.378,
+    maxZ: 0.398,
     anchorY: 'center'
   },
   gauntlets: {
@@ -262,6 +270,42 @@ function isTopEndHeavierY(object3D, bounds) {
   return avgHigh >= avgLow * 0.9;
 }
 
+function computeGripSliceCenterXZ(object3D, bounds, gripY) {
+  const halfBand = Math.max(DIM_EPS, bounds.sy * 0.08);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let count = 0;
+
+  object3D.traverse((ch) => {
+    if (!ch.isMesh || !ch.geometry?.attributes?.position) return;
+    const posAttr = ch.geometry.attributes.position;
+    const total = posAttr.count;
+    if (total <= 0) return;
+
+    const step = Math.max(1, Math.floor(total / 600));
+    for (let i = 0; i < total; i += step) {
+      _scratchVec.fromBufferAttribute(posAttr, i).applyMatrix4(ch.matrixWorld);
+      if (Math.abs(_scratchVec.y - gripY) <= halfBand) {
+        if (_scratchVec.x < minX) minX = _scratchVec.x;
+        if (_scratchVec.x > maxX) maxX = _scratchVec.x;
+        if (_scratchVec.z < minZ) minZ = _scratchVec.z;
+        if (_scratchVec.z > maxZ) maxZ = _scratchVec.z;
+        count++;
+      }
+    }
+  });
+
+  if (count >= 4 && Number.isFinite(minX) && Number.isFinite(minZ)) {
+    return {
+      cx: (minX + maxX) * 0.5,
+      cz: (minZ + maxZ) * 0.5
+    };
+  }
+  return { cx: bounds.cx, cz: bounds.cz };
+}
+
 function clampScaleForAxis(dim, baseScale, minLen, maxLen) {
   const safeDim = Math.max(DIM_EPS, dim);
   const safeBase = THREE.MathUtils.clamp(baseScale, DIM_EPS, MAX_SAFE_SCALE);
@@ -393,14 +437,15 @@ export function autoFitWeaponMesh(rawMesh, weaponKind = 'mace', isGLB = false) {
   );
   const gripFrac = rh.gripFraction[weaponKind] ?? rh.gripFraction.default;
   const gripY = aligned.minY + aligned.sy * gripFrac;
+  const handleCenter = computeGripSliceCenterXZ(orientGroup, aligned, gripY);
 
   const scaleGroup = new THREE.Group();
   scaleGroup.add(orientGroup);
   scaleGroup.scale.setScalar(normScale);
   scaleGroup.position.set(
-    -aligned.cx * normScale,
+    -handleCenter.cx * normScale,
     -gripY * normScale,
-    -aligned.cz * normScale
+    -handleCenter.cz * normScale
   );
 
   pivot.add(scaleGroup);
