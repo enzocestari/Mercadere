@@ -100,7 +100,8 @@ export function renderBuildingsInventoryModal(ui, titleEl, tabsEl, bodyEl) {
       },
       cx,
       cy,
-      true
+      true,
+      ev?.currentTarget || null
     );
   };
 

@@ -33,7 +33,11 @@ import {
   hasLearnedRecipe,
   learnRecipeScroll
 } from '../core/state.js';
-import { formatGearInstanceCode, getGearNumericMeta } from '../data/armorSets.js';
+import {
+  ARMOR_SETS_CATALOG,
+  formatGearInstanceCode,
+  getGearNumericMeta
+} from '../data/armorSets.js';
 import { isRecipeScroll, getRecipeScrolls, getItemVisualMeta } from '../data/items.js';
 import { getRecipeById } from '../data/recipes.js';
 import { isRefineableGearSlot, getRefineVisualTier } from '../data/upgrades.js';
@@ -60,12 +64,20 @@ import { heroPreview3D } from '../render/heroPreview3d.js';
 let pinnedTooltipUid = null;
 let dragState = null;
 let activeDragCleanup = null;
+let escapeDismissBound = false;
 
 const RESIST_LABELS = Object.freeze({
   fire: 'Fuego',
   cold: 'Frío',
   poison: 'Veneno',
   pierce: 'Perf.'
+});
+
+const RESIST_FULL_LABELS = Object.freeze({
+  fire: 'al Fuego',
+  cold: 'al Frío',
+  poison: 'al Veneno',
+  pierce: 'a Perforación'
 });
 
 const EMPTY_SLOT_ICON_MAP = Object.freeze({
@@ -213,29 +225,40 @@ function computeEffectiveGearStats(slot, def, refinePlus = 0, gemId = null) {
   let blockPct = def.blockPct || 0;
   let crit = (def.crit || 0) + (gem?.crit || 0);
 
+  let refAtk = 0;
+  let refDef = 0;
+  let refHp = 0;
+  let refBlock = 0;
+  let refCrit = 0;
+
   if (plus > 0) {
     if (slot === 'weapon') {
-      atk += plus * 5;
-      crit += plus * 0.02;
+      refAtk = plus * 5;
+      refCrit = plus * 0.02;
     } else if (slot === 'armor') {
-      defVal += plus * 3;
-      bonusHp += plus * 18;
+      refDef = plus * 3;
+      refHp = plus * 18;
     } else if (slot === 'shield') {
-      defVal += plus * 3;
-      blockPct += plus * 2;
+      refDef = plus * 3;
+      refBlock = plus * 2;
     } else if (slot === 'helmet') {
-      defVal += plus * 2;
-      bonusHp += plus * 10;
+      refDef = plus * 2;
+      refHp = plus * 10;
     } else if (slot === 'gauntlets') {
-      defVal += plus * 2;
-      atk += plus * 2;
+      refDef = plus * 2;
+      refAtk = plus * 2;
     } else if (slot === 'legs') {
-      defVal += plus * 2;
-      bonusHp += plus * 12;
+      refDef = plus * 2;
+      refHp = plus * 12;
     } else if (slot === 'boots') {
-      defVal += plus * 2;
-      bonusHp += plus * 8;
+      refDef = plus * 2;
+      refHp = plus * 8;
     }
+    atk += refAtk;
+    defVal += refDef;
+    bonusHp += refHp;
+    blockPct += refBlock;
+    crit += refCrit;
   }
 
   return {
@@ -246,7 +269,15 @@ function computeEffectiveGearStats(slot, def, refinePlus = 0, gemId = null) {
     crit,
     attackSpeed: def.attackSpeed || 0,
     resist: def.resist || null,
-    gem
+    gem,
+    refineBonus: {
+      plus,
+      atk: refAtk,
+      def: refDef,
+      bonusHp: refHp,
+      blockPct: refBlock,
+      crit: refCrit
+    }
   };
 }
 
@@ -509,15 +540,59 @@ export function hideTQTooltip() {
   pinnedTooltipUid = null;
 }
 
-function positionTooltip(el, clientX, clientY) {
-  const pad = 10;
+function ensureTooltipEscapeDismiss() {
+  if (escapeDismissBound || typeof window === 'undefined') return;
+  escapeDismissBound = true;
+  window.addEventListener(
+    'keydown',
+    (ev) => {
+      if (ev.key === 'Escape') {
+        const el = document.getElementById('tq-tooltip');
+        if (el && !el.classList.contains('hidden')) {
+          ev.stopImmediatePropagation();
+          hideTQTooltip();
+        }
+      }
+    },
+    true
+  );
+}
+
+function positionTooltip(el, clientX, clientY, anchorEl = null) {
+  const pad = 8;
+  const gap = 10;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const rect = el.getBoundingClientRect();
-  let left = clientX + 14;
-  let top = clientY + 12;
-  if (left + rect.width + pad > vw) left = Math.max(pad, clientX - rect.width - 14);
-  if (top + rect.height + pad > vh) top = Math.max(pad, vh - rect.height - pad);
+
+  let left;
+  let top;
+
+  if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+    const ar = anchorEl.getBoundingClientRect();
+    const spaceRight = vw - ar.right - pad;
+    const spaceLeft = ar.left - pad;
+
+    if (spaceRight >= rect.width + gap) {
+      left = ar.right + gap;
+    } else if (spaceLeft >= rect.width + gap) {
+      left = ar.left - rect.width - gap;
+    } else if (spaceRight >= spaceLeft) {
+      left = Math.max(pad, vw - rect.width - pad);
+    } else {
+      left = pad;
+    }
+
+    const centeredTop = ar.top + ar.height * 0.5 - rect.height * 0.5;
+    top = Math.max(pad, Math.min(vh - rect.height - pad, centeredTop));
+  } else {
+    left = clientX + 14;
+    top = clientY + 12;
+    if (left + rect.width + pad > vw) left = Math.max(pad, clientX - rect.width - 14);
+    if (top + rect.height + pad > vh) top = Math.max(pad, vh - rect.height - pad);
+    top = Math.max(pad, top);
+  }
+
   el.style.left = `${Math.round(left)}px`;
   el.style.top = `${Math.round(top)}px`;
 }
@@ -606,9 +681,32 @@ function bindCopyCodeButtons(rootEl, ui) {
   }
 }
 
-export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
+function getTooltipPinKey(opts) {
+  if (!opts) return null;
+  if (opts.entry?.uid) return opts.entry.uid;
+  if (opts.source === 'belt' && opts.beltTool?.key) return `belt:${opts.beltTool.key}`;
+  if (opts.source === 'equipped' && opts.slot) return `eq:${opts.slot}`;
+  return opts.name ? `item:${opts.name}` : null;
+}
+
+function resolveMuTitleColor({ isScroll, visMeta, rarity, refinePlus, gemId, slot, rar }) {
+  if (isScroll) return '#ffd54a';
+  if (slot && GEAR_SLOT_META[slot]) {
+    if (refinePlus >= 4 || gemId || rarity === 'rare' || rarity === 'epic' || rarity === 'mythic') {
+      return '#34f57b';
+    }
+    if (refinePlus >= 1 || rarity === 'uncommon') return '#7eb2ff';
+    return '#f5f5f5';
+  }
+  if (visMeta?.color) return visMeta.color;
+  return rar?.color || '#f5f5f5';
+}
+
+export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl = null) {
   const el = document.getElementById('tq-tooltip');
   if (!el || !opts) return;
+
+  ensureTooltipEscapeDismiss();
 
   const {
     source,
@@ -626,7 +724,6 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     gemId = null
   } = opts;
   const rar = getRarityInfo(rarity);
-  const lines = [];
   const isScroll = Boolean(itemDef && isRecipeScroll(itemDef));
   const taughtRecipe = isScroll ? getRecipeById(itemDef.teachesRecipeId) : null;
   const alreadyLearned = taughtRecipe ? hasLearnedRecipe(taughtRecipe.id) : false;
@@ -636,57 +733,133 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
   const eff = slot && itemDef ? computeEffectiveGearStats(slot, itemDef, refinePlus, gemId) : null;
   const { code: itemCode } = resolveDisplayItemCode(opts);
 
+  const primaryGoldLines = [];
+  const metaWhiteLines = [];
+  const intrinsicLines = [];
+  const highlightGoldLines = [];
+  const blueOptionLines = [];
+
   if (eff) {
-    if (eff.atk) lines.push(`<span>Daño</span><strong>+${eff.atk} ATK</strong>`);
-    if (eff.attackSpeed) lines.push(`<span>Vel. Ataque</span><strong>${eff.attackSpeed}/s</strong>`);
-    if (eff.crit) lines.push(`<span>Crítico</span><strong>+${Math.round(eff.crit * 100)}%</strong>`);
-    if (eff.def) lines.push(`<span>Armadura (${GEAR_SLOT_META[slot]?.zone || 'Zona'})</span><strong>+${eff.def} DEF</strong>`);
-    if (eff.bonusHp) lines.push(`<span>Salud</span><strong>+${eff.bonusHp} HP</strong>`);
-    if (eff.blockPct) lines.push(`<span>Bloqueo</span><strong>+${eff.blockPct}%</strong>`);
-    if (eff.gem) {
-      lines.push(
-        `<span>Gema</span><strong style="color:${eff.gem.color}">♦ ${escapeHtml(eff.gem.name)} (${escapeHtml(eff.gem.bonusLabel)})</strong>`
+    if (slot === 'weapon') {
+      if (eff.atk > 0) primaryGoldLines.push(`Ataque: ${eff.atk}`);
+    } else {
+      if (eff.def > 0) primaryGoldLines.push(`Defensa: ${eff.def}`);
+      if (slot === 'shield' && eff.blockPct > 0) primaryGoldLines.push(`Bloqueo: ${eff.blockPct}%`);
+    }
+
+    const slotMeta = GEAR_SLOT_META[slot];
+    if (slotMeta) {
+      metaWhiteLines.push(
+        `Ranura: ${slotMeta.label}${slotMeta.zone ? ` (${slotMeta.zone})` : ''}${w && h ? ` [${w}×${h}]` : ''}`
       );
     }
-  } else {
-    if (itemDef?.healHp) lines.push(`<span>Curación</span><strong>+${itemDef.healHp} HP</strong>`);
-    if (itemDef?.healEnergy) lines.push(`<span>Energía</span><strong>+${itemDef.healEnergy} EN</strong>`);
-  }
-
-  if (itemDef?.resist) {
-    const resStr = Object.entries(itemDef.resist)
-      .filter(([, v]) => v > 0)
-      .map(([k, v]) => `${RESIST_LABELS[k] || k} +${v}%`)
-      .join(' · ');
-    if (resStr) lines.push(`<span>Resistencias</span><strong style="color:#86efac">${resStr}</strong>`);
-  }
-  if (isScroll && taughtRecipe) {
-    lines.push(`<span>Enseña fórmula</span><strong style="color:#fde047">${escapeHtml(taughtRecipe.name)}</strong>`);
-    lines.push(
-      `<span>Estado</span><strong style="color:${alreadyLearned ? '#86efac' : '#f5c85b'}">${alreadyLearned ? 'Ya conocida' : 'Sin registrar'}</strong>`
-    );
-  }
-  if (source === 'belt' && opts.beltTool) {
-    const bt = opts.beltTool;
-    lines.push(`<span>Función</span><strong>${escapeHtml(bt.roleLabel)}</strong>`);
-    if (bt.owned) {
-      lines.push(`<span>Nivel</span><strong>Nv.${bt.level} / 6</strong>`);
-      if (bt.power > 0) lines.push(`<span>Potencia</span><strong>${bt.power}</strong>`);
+    if (itemDef?.tier) {
+      metaWhiteLines.push(`Tier ${itemDef.tier} · ${rar.label}`);
+    } else {
+      metaWhiteLines.push(`Calidad: ${rar.label}`);
     }
+
+    const setDef = itemDef?.setId ? ARMOR_SETS_CATALOG[itemDef.setId] || null : null;
+    if (setDef) {
+      const pStats = getPlayerStats();
+      const activeEntry = (pStats.activeSets || []).find((s) => s.id === setDef.id);
+      const eqCount = activeEntry ? activeEntry.count : 0;
+      const needed = activeEntry ? activeEntry.needed : setDef.armorPieceCount || 6;
+      metaWhiteLines.push(`Set: ${setDef.name} [${eqCount}/${needed}]`);
+    }
+
+    if (eff.attackSpeed) {
+      intrinsicLines.push(`Velocidad de ataque: ${eff.attackSpeed}/s`);
+    }
+
+    const rb = eff.refineBonus;
+    if (rb && rb.plus > 0) {
+      const refParts = [];
+      if (rb.atk > 0) refParts.push(`+${rb.atk} ATK`);
+      if (rb.def > 0) refParts.push(`+${rb.def} DEF`);
+      if (rb.bonusHp > 0) refParts.push(`+${rb.bonusHp} HP`);
+      if (rb.blockPct > 0) refParts.push(`+${rb.blockPct}% Bloqueo`);
+      if (rb.crit > 0) refParts.push(`+${Math.round(rb.crit * 100)}% Crít`);
+      if (refParts.length > 0) {
+        highlightGoldLines.push(`Refinado +${rb.plus} (${refParts.join(' · ')})`);
+      }
+    }
+
+    if (eff.gem) {
+      highlightGoldLines.push(`♦ Gema ${eff.gem.name} (${eff.gem.bonusLabel})`);
+    }
+
+    if (slot !== 'weapon' && eff.atk > 0) {
+      blueOptionLines.push({ text: `Ataque adicional +${eff.atk}` });
+    }
+    if (eff.crit > 0) {
+      blueOptionLines.push({ text: `Probabilidad de Crítico +${Math.round(eff.crit * 100)}%` });
+    }
+    if (eff.bonusHp > 0) {
+      blueOptionLines.push({ text: `Aumenta HP Máximo +${eff.bonusHp}` });
+    }
+    if (slot === 'shield' && eff.blockPct > 0) {
+      blueOptionLines.push({ text: `Tasa de Bloqueo +${eff.blockPct}%` });
+    }
+    if (itemDef?.resist) {
+      for (const [k, v] of Object.entries(itemDef.resist)) {
+        if (v > 0) {
+          blueOptionLines.push({ text: `Resistencia ${RESIST_FULL_LABELS[k] || RESIST_LABELS[k] || k} +${v}%` });
+        }
+      }
+    }
+
+    if (setDef && Array.isArray(setDef.bonuses) && setDef.bonuses.length > 0) {
+      const pStats = getPlayerStats();
+      const activeEntry = (pStats.activeSets || []).find((s) => s.id === setDef.id);
+      const eqCount = activeEntry ? activeEntry.count : 0;
+      for (const b of setDef.bonuses) {
+        const unlocked = eqCount >= b.required;
+        blueOptionLines.push({
+          text: unlocked ? `~Set (${b.required} pzs): ${b.desc}~` : `Set (${b.required} pzs): ${b.desc}`,
+          accent: unlocked ? 'set-on' : 'set-off'
+        });
+      }
+    }
+  } else if (source === 'belt' && opts.beltTool) {
+    const bt = opts.beltTool;
+    if (bt.owned && bt.power > 0) primaryGoldLines.push(`Poder de Recolección: ${bt.power}`);
+    metaWhiteLines.push(`Nivel: [${bt.owned ? `Nv.${bt.level}` : 'Sin fabricar'} / 6]`);
+    metaWhiteLines.push(`Cinturón de Herramientas`);
+    intrinsicLines.push(`Función: ${bt.roleLabel}`);
+    if (bt.owned) {
+      blueOptionLines.push({ text: bt.isActive ? '~Equipada en mano activa~' : 'Disponible para usar desde el cinturón', accent: bt.isActive ? 'set-on' : '' });
+    }
+  } else if (entry?.kind === 'tool') {
+    const lv = entry.level || state.tools?.[entry.id] || 1;
+    const tDef = GameData.tools?.[entry.id];
+    const tierObj = tDef?.tiers?.[Math.max(0, lv - 1)];
+    if (tierObj?.power) primaryGoldLines.push(`Poder de Recolección: ${tierObj.power}`);
+    metaWhiteLines.push(`Herramienta · Nivel [${lv}/6]`);
+    if (tDef?.role) intrinsicLines.push(`Función: ${tDef.role}`);
+    const isActive = state.equipment?.activeHand === entry.id;
+    if (isActive) blueOptionLines.push({ text: '~Equipada en mano activa~', accent: 'set-on' });
+  } else {
+    if (itemDef?.healHp > 0) primaryGoldLines.push(`Restaura Vida: +${itemDef.healHp} HP`);
+    if (itemDef?.healEnergy > 0) primaryGoldLines.push(`Restaura Maná: +${itemDef.healEnergy} Maná`);
+    if (isScroll && taughtRecipe) {
+      primaryGoldLines.push(`Fórmula: ${taughtRecipe.name}`);
+      metaWhiteLines.push(`Pergamino de Receta`);
+      intrinsicLines.push(alreadyLearned ? 'Estado: Ya conocida' : 'Estado: Sin aprender');
+    } else if (entry?.kind === 'carried_chest') {
+      metaWhiteLines.push(`Edificio Colocable · Nv.${entry.level || 1}`);
+    } else if (visMeta) {
+      metaWhiteLines.push(`${visMeta.label}${itemDef?.tier ? ` · Tier ${itemDef.tier}` : ''}`);
+    } else {
+      metaWhiteLines.push(`${rar.label}${itemDef?.tier ? ` · Tier ${itemDef.tier}` : ''}`);
+    }
+    if (qty > 1) metaWhiteLines.push(`Cantidad en pila: [${qty}]`);
+    if (itemDef?.source) metaWhiteLines.push(`Origen: ${itemDef.source}`);
   }
 
-  const slotLabel =
-    slot && GEAR_SLOT_META[slot]
-      ? `${GEAR_SLOT_META[slot].label}${w && h ? ` · ${w}×${h}` : ''}`
-      : source === 'belt'
-        ? `Cinturón · ${opts.beltTool?.owned ? `Nv.${opts.beltTool.level}` : 'Sin fabricar'}`
-        : visMeta
-          ? visMeta.label
-          : entry?.kind === 'carried_chest'
-            ? `Edificio · Nv.${entry.level || 1}`
-            : entry?.kind === 'tool'
-              ? `Herramienta · Nv.${entry.level || 1}`
-              : 'Objeto';
+  if (sellPrice > 0) {
+    metaWhiteLines.push(`${source === 'shop' ? 'Precio' : 'Valor'}: ${sellPrice.toLocaleString('es-AR')} Oro`);
+  }
 
   const compareHtml =
     (source === 'grid' || source === 'shop' || source === 'buyback') && slot
@@ -733,34 +906,52 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false) {
     }
   }
 
-  const titleCls = visMeta ? `tq-tt-title ${visMeta.cssClass}` : 'tq-tt-title';
-  const titleStyle = visMeta ? '' : `style="color:${isScroll ? '#fde047' : rar.color}"`;
+  const titleColor = resolveMuTitleColor({ isScroll, visMeta, rarity, refinePlus, gemId, slot, rar });
+  const borderAccent =
+    slot && (refinePlus >= 4 || gemId || rarity === 'rare' || rarity === 'epic' || rarity === 'mythic')
+      ? 'rgba(52, 245, 123, 0.42)'
+      : isScroll
+        ? 'rgba(255, 213, 74, 0.5)'
+        : 'rgba(126, 178, 255, 0.34)';
+
   const codeRowHtml = itemCode
-    ? `<div class="tq-tt-code-row"><span>ID Registro</span><button type="button" class="tq1-code-pill" data-copy-code="${escapeHtml(itemCode)}" title="Tocá para copiar código">${escapeHtml(itemCode)}</button></div>`
+    ? `<div class="tq-mu-code"><button type="button" class="tq-mu-code-btn" data-copy-code="${escapeHtml(itemCode)}" title="Tocá para copiar código">${escapeHtml(itemCode)}</button></div>`
+    : '';
+
+  const closeBtnHtml = pin
+    ? `<button type="button" class="tq-mu-close" data-tt-close aria-label="Cerrar información">✕</button>`
     : '';
 
   el.innerHTML = `
-    <div class="${titleCls}" ${titleStyle}>${escapeHtml(name)}${qty > 1 ? ` <span class="tq-tt-qty">×${qty}</span>` : ''}</div>
-    <div class="tq-tt-sub">
-      ${visMeta ? `<span class="item-role-pill ${visMeta.cssClass}">${escapeHtml(visMeta.label)}</span>` : `${escapeHtml(rar.label)} · ${escapeHtml(slotLabel)}`}
-    </div>
-    ${lines.length ? `<div class="tq-tt-stats">${lines.map((l) => `<div class="tq-tt-stat">${l}</div>`).join('')}</div>` : ''}
+    ${closeBtnHtml}
+    <div class="tq-mu-title" style="color:${titleColor}">${escapeHtml(name)}${qty > 1 ? ` <span class="tq-mu-qty">×${qty}</span>` : ''}</div>
+    ${primaryGoldLines.length ? `<div class="tq-mu-block tq-mu-gold">${primaryGoldLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>` : ''}
+    ${metaWhiteLines.length ? `<div class="tq-mu-block tq-mu-white">${metaWhiteLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>` : ''}
+    ${intrinsicLines.length ? `<div class="tq-mu-block tq-mu-sky">${intrinsicLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>` : ''}
+    ${highlightGoldLines.length ? `<div class="tq-mu-block tq-mu-highlight">${highlightGoldLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>` : ''}
+    ${blueOptionLines.length ? `<div class="tq-mu-block tq-mu-options">${blueOptionLines.map((o) => `<div class="tq-mu-opt ${o.accent ? `is-${o.accent}` : ''}">${escapeHtml(o.text)}</div>`).join('')}</div>` : ''}
     ${compareHtml}
-    ${desc ? `<div class="tq-tt-desc">${escapeHtml(desc)}</div>` : ''}
-    ${sellPrice > 0 ? `<div class="tq-tt-val">Valor: <span>${sellPrice} Oro</span></div>` : ''}
+    ${desc ? `<div class="tq-mu-desc">${escapeHtml(desc)}</div>` : ''}
     ${codeRowHtml}
     ${actionsHtml}
   `;
 
-  el.style.borderColor = isScroll ? '#facc15' : visMeta ? visMeta.color : rar.border;
+  el.style.borderColor = borderAccent;
   el.classList.remove('hidden');
   el.classList.toggle('pinned', pin);
-  positionTooltip(el, clientX, clientY);
+  positionTooltip(el, clientX, clientY, anchorEl);
 
   bindCopyCodeButtons(el, ui);
 
   if (pin) {
-    pinnedTooltipUid = entry?.uid || (source === 'belt' ? `belt:${opts.beltTool?.key}` : `eq:${slot}`);
+    pinnedTooltipUid = getTooltipPinKey(opts);
+    const closeBtn = el.querySelector('[data-tt-close]');
+    if (closeBtn) {
+      closeBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        hideTQTooltip();
+      };
+    }
     el.querySelectorAll('[data-tt-act]').forEach((btn) => {
       btn.onclick = (ev) => {
         ev.stopPropagation();
@@ -1089,6 +1280,22 @@ function updateInspectorBar(barEl, ui, opts) {
   `;
 
   bindCopyCodeButtons(barEl, ui);
+
+  const inspLeft = barEl.querySelector('.tq1-insp-left');
+  if (inspLeft) {
+    inspLeft.style.cursor = 'pointer';
+    inspLeft.title = 'Tocá para ver la ficha completa';
+    inspLeft.onclick = (ev) => {
+      if (ev.target.closest('[data-copy-code]')) return;
+      ev.stopPropagation();
+      const pinKey = getTooltipPinKey(opts);
+      if (pinnedTooltipUid && pinnedTooltipUid === pinKey) {
+        hideTQTooltip();
+      } else {
+        showTQTooltip(ui, opts, ev.clientX, ev.clientY, true, barEl);
+      }
+    };
+  }
 
   barEl.querySelectorAll('[data-insp-act]').forEach((btn) => {
     btn.onclick = (ev) => {
@@ -1505,7 +1712,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     beltHost.querySelectorAll('[data-belt-inspect]').forEach((el) => {
       el.onclick = (ev) => {
         ev.stopPropagation();
-        hideTQTooltip();
         const key = el.dataset.beltInspect;
         const bt = byKey[key];
         if (!bt) return;
@@ -1532,10 +1738,14 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
           sellPrice: 0,
           qty: 1
         };
-        const slotWrap = el.closest('.tq1-belt-slot');
+        const slotWrap = el.closest('.tq1-belt-slot') || el;
+        const pinKey = getTooltipPinKey(opts);
+        const alreadyPinned = pinnedTooltipUid && pinnedTooltipUid === pinKey;
         selectInspectorItem(opts, slotWrap);
-        if (!activeInspectorBar) {
-          showTQTooltip(ui, opts, ev.clientX, ev.clientY, true);
+        if (alreadyPinned) {
+          hideTQTooltip();
+        } else {
+          showTQTooltip(ui, opts, ev.clientX, ev.clientY, true, slotWrap);
         }
       };
     });
@@ -1695,10 +1905,13 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       dragState = null;
 
       if (!moved) {
-        hideTQTooltip();
+        const pinKey = getTooltipPinKey(payload.tooltipOpts);
+        const alreadyPinned = pinnedTooltipUid && pinnedTooltipUid === pinKey;
         selectInspectorItem(payload.tooltipOpts, payload.el);
-        if (!activeInspectorBar) {
-          showTQTooltip(ui, payload.tooltipOpts, ev.clientX, ev.clientY, true);
+        if (alreadyPinned) {
+          hideTQTooltip();
+        } else {
+          showTQTooltip(ui, payload.tooltipOpts, ev.clientX, ev.clientY, true, payload.el);
         }
         return;
       }
@@ -1917,7 +2130,8 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       !e.target.closest('#tq-tooltip') &&
       !e.target.closest('.tq1-item') &&
       !e.target.closest('[data-eq-slot]') &&
-      !e.target.closest('[data-belt-inspect]')
+      !e.target.closest('[data-belt-inspect]') &&
+      !e.target.closest('.tq1-insp-left')
     ) {
       hideTQTooltip();
     }
