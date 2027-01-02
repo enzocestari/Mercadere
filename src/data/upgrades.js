@@ -4,7 +4,7 @@
 
 export const MIN_TOOL_LEVEL = 1;
 export const MAX_TOOL_LEVEL = 6;
-export const MAX_GEAR_PLUS = 9; // Nivel interno 10 = +9
+export const MAX_GEAR_PLUS = 13; // Nivel interno 14 = +13
 
 export const UPGRADEABLE_TOOL_IDS = Object.freeze(['axe', 'pickaxe', 'hoe', 'rod']);
 
@@ -63,11 +63,14 @@ export function isRefineableGearSlot(kind) {
 }
 
 /**
- * Devuelve el tier visual de refinado (0 a 4) para aplicar brillo 2D y 3D estilo MU Online:
- *  0 = +0 | 1 = +1..+3 (sutil) | 2 = +4..+6 (dorado) | 3 = +7..+8 (radiante) | 4 = +9 (mítico)
+ * Devuelve el tier visual de refinado (0 a 6) para aplicar brillo 2D y VFX 3D estilo MU Online:
+ *  0 = +0 | 1 = +1..+3 (templado) | 2 = +4..+6 (dorado) | 3 = +7..+8 (radiante)
+ *  4 = +9 (mitril celeste) | 5 = +10..+11 (rayos rojo/blanco) | 6 = +12..+13 (tormenta divina)
  */
 export function getRefineVisualTier(plusLevel = 0) {
   const p = Math.max(0, Math.floor(Number(plusLevel) || 0));
+  if (p >= 12) return 6;
+  if (p >= 10) return 5;
   if (p >= 9) return 4;
   if (p >= 7) return 3;
   if (p >= 4) return 2;
@@ -237,6 +240,26 @@ export const GEAR_REFINE_TIERS = Object.freeze([
     fromLevel: 9, toLevel: 10, plus: 9, tierName: '+9', rarity: 'mythic',
     inputs: [{ id: 'rubi', qty: 2 }, { id: 'perla', qty: 2 }, { id: 'lingote_oricalco', qty: 4 }],
     goldFee: 4500, successRate: 30, onFail: 'break', breakChanceOnFail: 45
+  }),
+  Object.freeze({
+    fromLevel: 10, toLevel: 11, plus: 10, tierName: '+10', rarity: 'mythic',
+    inputs: [{ id: 'rubi', qty: 3 }, { id: 'perla', qty: 2 }, { id: 'lingote_oricalco', qty: 5 }],
+    goldFee: 6500, successRate: 25, onFail: 'break', breakChanceOnFail: 50
+  }),
+  Object.freeze({
+    fromLevel: 11, toLevel: 12, plus: 11, tierName: '+11', rarity: 'mythic',
+    inputs: [{ id: 'rubi', qty: 3 }, { id: 'perla', qty: 3 }, { id: 'lingote_oricalco', qty: 6 }],
+    goldFee: 9000, successRate: 20, onFail: 'break', breakChanceOnFail: 55
+  }),
+  Object.freeze({
+    fromLevel: 12, toLevel: 13, plus: 12, tierName: '+12', rarity: 'mythic',
+    inputs: [{ id: 'rubi', qty: 4 }, { id: 'perla', qty: 3 }, { id: 'lingote_oricalco', qty: 7 }],
+    goldFee: 12500, successRate: 15, onFail: 'break', breakChanceOnFail: 60
+  }),
+  Object.freeze({
+    fromLevel: 13, toLevel: 14, plus: 13, tierName: '+13', rarity: 'mythic',
+    inputs: [{ id: 'rubi', qty: 5 }, { id: 'perla', qty: 4 }, { id: 'lingote_oricalco', qty: 8 }],
+    goldFee: 17000, successRate: 10, onFail: 'break', breakChanceOnFail: 65
   })
 ]);
 

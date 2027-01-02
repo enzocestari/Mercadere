@@ -64,9 +64,9 @@ const SET_SLOT_ORDER = Object.freeze([
 ]);
 
 const QUICK_CODE_EXAMPLES = Object.freeze([
-  '0-002-+9-G1',
-  '1-002-+9',
-  '3-002-+9',
+  '0-002-+13-G1',
+  '1-002-+13',
+  '3-002-+13',
   '8-002-+6',
   '11-056'
 ]);
@@ -1428,7 +1428,7 @@ function buildMailboxTabHTML() {
       <div class="adm-tool-row">
         <span style="font-size:11px;font-weight:700">Nivel de Refinado:</span>
         <div class="adm-lv-pills">
-          ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+          ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
             .map(
               (p) =>
                 `<button type="button" class="adm-lv-btn ${mailboxUI.refinePlus === p ? 'active' : ''}" data-mail-plus="${p}">+${p}</button>`
@@ -1541,9 +1541,9 @@ function buildMailboxTabHTML() {
         />
       </div>
       <div class="adm-tool-row">
-        <span style="font-size:11px;font-weight:700">Nivel (+0 a +9):</span>
+        <span style="font-size:11px;font-weight:700">Nivel (+0 a +13):</span>
         <div class="adm-lv-pills">
-          ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+          ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
             .map(
               (p) =>
                 `<button type="button" class="adm-lv-btn ${mailboxUI.refinePlus === p ? 'active' : ''}" data-mail-plus="${p}">+${p}</button>`
@@ -1630,7 +1630,7 @@ function buildMailboxTabHTML() {
           type="text"
           id="adm-code-input"
           class="adm-input adm-code-input"
-          placeholder="Ej: 0-002-+8-G1 · 3-002-+9 · 11-056"
+          placeholder="Ej: 0-002-+13-G1 · 3-002-+13 · 11-056"
           value="${escapeHtml(mailboxUI.quickCode)}"
           autocomplete="off"
         />
@@ -1857,7 +1857,7 @@ function renderAdminModal() {
                   </div>
                   <div class="adm-row" style="gap:4px">
                     <div class="adm-lv-pills">
-                      ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+                      ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
                         .map(
                           (p) =>
                             `<button type="button" class="adm-lv-btn ${curPlus === p ? 'active' : ''}" data-piece-slot="${slot}" data-piece-id="${escapeHtml(pieceId)}" data-piece-plus="${p}">+${p}</button>`
@@ -1918,11 +1918,11 @@ function renderAdminModal() {
       contentHtml = `
         <div class="adm-section">
           <div class="adm-sec-title">
-            <span>Configurador de Sets (+0 a +9 por Instancia)</span>
+            <span>Configurador de Sets (+0 a +13 por Instancia)</span>
             <small>${activeEntries.length} piezas</small>
           </div>
           <div class="adm-hint">
-            Cambiar +0..+9 solo afecta la pieza equipada o la copia nueva que generes con <b>+Bag</b> / <b>📦 Baúl</b> (nunca replica a copias ya guardadas).
+            Cambiar +0..+13 solo afecta la pieza equipada o la copia nueva que generes con <b>+Bag</b> / <b>📦 Baúl</b> (nunca replica a copias ya guardadas).
           </div>
 
           <div class="adm-set-bar">
@@ -1951,7 +1951,7 @@ function renderAdminModal() {
             <div class="adm-tool-row">
               <span style="font-size:11px;font-weight:800;color:#f8dfa0">Nivel de TODO el Set (${activeEntries.length} piezas):</span>
               <div class="adm-lv-pills">
-                ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+                ${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
                   .map(
                     (p) =>
                       `<button type="button" class="adm-lv-btn ${allSamePlus === p ? 'active' : ''}" data-adm-set-all="${p}" ${activeEntries.length === 0 ? 'disabled' : ''}>+${p}</button>`
@@ -2075,7 +2075,7 @@ function renderAdminModal() {
       </div>
       <div class="adm-tabs">
         <button type="button" class="tab-btn ${adminTab === 'hero' ? 'active' : ''}" data-adm-tab="hero">Héroe & Oro</button>
-        <button type="button" class="tab-btn ${adminTab === 'gear' ? 'active' : ''}" data-adm-tab="gear">Sets & Equipo (+9)</button>
+        <button type="button" class="tab-btn ${adminTab === 'gear' ? 'active' : ''}" data-adm-tab="gear">Sets & Equipo (+13)</button>
         <button type="button" class="tab-btn ${adminTab === 'mailbox' ? 'active' : ''}" data-adm-tab="mailbox">
           📦 Baúl Admin${ownMailboxCount > 0 ? `<span class="adm-tab-badge">${ownMailboxCount}</span>` : ''}
         </button>

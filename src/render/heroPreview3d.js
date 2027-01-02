@@ -16,17 +16,40 @@ import {
   HERO_ANIM_CONFIG
 } from './modelLoader.js';
 import { createHeldItemMesh3D, createProceduralArmorPiece3D } from './meshes3d.js';
+import { createHeroRefineVfx } from './refineVfx.js';
 
 function getRefineAtmosphereConfig(maxPlus) {
   const p = Math.max(0, Math.floor(Number(maxPlus) || 0));
+  if (p >= 12) {
+    return {
+      tier: 6,
+      ringHex: 0xff2238,
+      emissiveHex: 0xff1e38,
+      lightHex: 0xff3b52,
+      ringEmissive: 0.72,
+      lightIntensity: 1.12,
+      showAura: true
+    };
+  }
+  if (p >= 10) {
+    return {
+      tier: 5,
+      ringHex: 0xf43f5e,
+      emissiveHex: 0xe11d48,
+      lightHex: 0xff5268,
+      ringEmissive: 0.56,
+      lightIntensity: 0.88,
+      showAura: true
+    };
+  }
   if (p >= 9) {
     return {
       tier: 4,
       ringHex: 0x9be7ff,
       emissiveHex: 0x67d5f7,
       lightHex: 0x8be2ff,
-      ringEmissive: 0.42,
-      lightIntensity: 0.65,
+      ringEmissive: 0.44,
+      lightIntensity: 0.68,
       showAura: true
     };
   }
@@ -36,8 +59,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0xf7d87c,
       emissiveHex: 0xe6b647,
       lightHex: 0xffd778,
-      ringEmissive: 0.32,
-      lightIntensity: 0.5,
+      ringEmissive: 0.34,
+      lightIntensity: 0.52,
       showAura: true
     };
   }
@@ -47,8 +70,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0xe3b864,
       emissiveHex: 0xc98c2b,
       lightHex: 0xf2bc5e,
-      ringEmissive: 0.18,
-      lightIntensity: 0.3,
+      ringEmissive: 0.2,
+      lightIntensity: 0.32,
       showAura: false
     };
   }
@@ -58,8 +81,8 @@ function getRefineAtmosphereConfig(maxPlus) {
       ringHex: 0xd4b26e,
       emissiveHex: 0x000000,
       lightHex: 0xfff0d4,
-      ringEmissive: 0.05,
-      lightIntensity: 0.12,
+      ringEmissive: 0.06,
+      lightIntensity: 0.14,
       showAura: false
     };
   }
@@ -81,6 +104,7 @@ class HeroPreview3D {
     this.camera = null;
     this.envMapRT = null;
     this.heroRig = null;
+    this.refineVfx = null;
     this.pedestal = null;
     this.pedestalRingMat = null;
     this.auraRing = null;
@@ -218,7 +242,7 @@ class HeroPreview3D {
     this.pedestal.add(ring);
     this.scene.add(this.pedestal);
 
-    // Aro sutil en la base para refinados altos (+7..+9)
+    // Aro sutil en la base para refinados altos (+7..+13)
     const auraGeo = new THREE.TorusGeometry(20.2, 0.28, 8, 36);
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xf7d87c,
@@ -232,6 +256,10 @@ class HeroPreview3D {
     this.auraRing.position.y = 2.6;
     this.auraRing.visible = false;
     this.scene.add(this.auraRing);
+
+    // Motor VFX 3D MU Online (rayos eléctricos rojo/blanco +10..+13, cintas y partículas)
+    this.refineVfx = createHeroRefineVfx({ scaleFactor: 1.04 });
+    this.scene.add(this.refineVfx.group);
 
     // Control de rotación táctil y mouse con inercia suave
     dom.addEventListener('pointerdown', (e) => {
@@ -320,6 +348,7 @@ class HeroPreview3D {
       typeof stats?.maxGearRefinePlus === 'number'
         ? stats.maxGearRefinePlus
         : Math.max(0, (stats?.weaponUpgradeLv || 1) - 1, (stats?.armorUpgradeLv || 1) - 1);
+    const highCount = Number(stats?.highRefineCount) || 0;
 
     const cfg = getRefineAtmosphereConfig(maxPlus);
     this.refineCfg = cfg;
@@ -342,6 +371,10 @@ class HeroPreview3D {
     if (this.auraRing) {
       this.auraRing.visible = cfg.showAura;
       this.auraRing.material.color.setHex(cfg.ringHex);
+    }
+
+    if (this.refineVfx) {
+      this.refineVfx.setRefineState(maxPlus, highCount);
     }
   }
 
@@ -422,14 +455,14 @@ class HeroPreview3D {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
 
-    // Encuadre adaptativo ampliado un 5%
+    // Encuadre heroico cercano: el personaje ocupa ~84% del visor 3D
     const vHalfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
-    const distForHeight = 37.5 / vHalfTan;
-    const distForWidth = 35 / (vHalfTan * Math.max(0.48, aspect));
-    const baseDist = Math.min(210, Math.max(128, distForHeight, distForWidth));
-    const dist = Math.max(120, baseDist * 0.95);
-    this.camera.position.set(0, 32, dist);
-    this.camera.lookAt(0, 30.5, 0);
+    const distForHeight = 32.5 / vHalfTan;
+    const distForWidth = 25.5 / (vHalfTan * Math.max(0.5, aspect));
+    const baseDist = Math.min(168, Math.max(96, distForHeight, distForWidth));
+    const dist = Math.max(92, baseDist * 0.88);
+    this.camera.position.set(0, 32.5, dist);
+    this.camera.lookAt(0, 30.8, 0);
   }
 
   start() {
@@ -490,7 +523,7 @@ class HeroPreview3D {
 
         const cfg = this.refineCfg;
         if (cfg && cfg.tier > 0) {
-          const wave = 0.5 + 0.5 * Math.sin(this.elapsed * (cfg.tier >= 4 ? 3.2 : 2.2));
+          const wave = 0.5 + 0.5 * Math.sin(this.elapsed * (cfg.tier >= 5 ? 4.8 : cfg.tier >= 4 ? 3.2 : 2.2));
           if (this.pedestalRingMat && cfg.ringEmissive > 0) {
             this.pedestalRingMat.emissiveIntensity = cfg.ringEmissive * (0.75 + wave * 0.5);
           }
@@ -502,6 +535,11 @@ class HeroPreview3D {
             this.auraRing.rotation.z = this.elapsed * 0.6;
             this.auraRing.material.opacity = 0.16 + wave * 0.18;
           }
+        }
+
+        if (this.refineVfx) {
+          this.refineVfx.group.rotation.y = this.yaw;
+          this.refineVfx.update(dt, this.elapsed, this.camera);
         }
 
         this.renderer.render(this.scene, this.camera);

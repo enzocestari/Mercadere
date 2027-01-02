@@ -501,12 +501,6 @@ function ensureBeltAndScrollStyles() {
       background: linear-gradient(180deg, #b87414, #6e4207);
       color: #fef08a;
     }
-    .tq1-insp-actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-    }
     @media (max-height: 440px) {
       .tq1-tool-belt { padding: 3px 5px; gap: 2px; }
       .tq1-belt-hdr { font-size: 8.5px; }
@@ -549,6 +543,8 @@ function ensureTooltipEscapeDismiss() {
       if (ev.key === 'Escape') {
         const el = document.getElementById('tq-tooltip');
         if (el && !el.classList.contains('hidden')) {
+          ev.preventDefault();
+          ev.stopPropagation();
           ev.stopImmediatePropagation();
           hideTQTooltip();
         }
@@ -692,6 +688,8 @@ function getTooltipPinKey(opts) {
 function resolveMuTitleColor({ isScroll, visMeta, rarity, refinePlus, gemId, slot, rar }) {
   if (isScroll) return '#ffd54a';
   if (slot && GEAR_SLOT_META[slot]) {
+    if (refinePlus >= 12) return '#ff4d6d';
+    if (refinePlus >= 10) return '#ff758f';
     if (refinePlus >= 4 || gemId || rarity === 'rare' || rarity === 'epic' || rarity === 'mythic') {
       return '#34f57b';
     }
@@ -908,11 +906,15 @@ export function showTQTooltip(ui, opts, clientX, clientY, pin = false, anchorEl 
 
   const titleColor = resolveMuTitleColor({ isScroll, visMeta, rarity, refinePlus, gemId, slot, rar });
   const borderAccent =
-    slot && (refinePlus >= 4 || gemId || rarity === 'rare' || rarity === 'epic' || rarity === 'mythic')
-      ? 'rgba(52, 245, 123, 0.42)'
-      : isScroll
-        ? 'rgba(255, 213, 74, 0.5)'
-        : 'rgba(126, 178, 255, 0.34)';
+    slot && refinePlus >= 12
+      ? 'rgba(255, 56, 88, 0.78)'
+      : slot && refinePlus >= 10
+        ? 'rgba(255, 77, 109, 0.6)'
+        : slot && (refinePlus >= 4 || gemId || rarity === 'rare' || rarity === 'epic' || rarity === 'mythic')
+          ? 'rgba(52, 245, 123, 0.42)'
+          : isScroll
+            ? 'rgba(255, 213, 74, 0.5)'
+            : 'rgba(126, 178, 255, 0.34)';
 
   const codeRowHtml = itemCode
     ? `<div class="tq-mu-code"><button type="button" class="tq-mu-code-btn" data-copy-code="${escapeHtml(itemCode)}" title="Tocá para copiar código">${escapeHtml(itemCode)}</button></div>`
@@ -1142,168 +1144,6 @@ function buildToolBeltHTML() {
     </div>
     <div class="tq1-belt-row">${slotsHtml}</div>
   `;
-}
-
-/**
- * Renderiza la Barra de Inspección Rápida debajo de la grilla 12×5.
- * Muestra código numérico copiable, stats reales (+nivel y gema), comparación y acciones.
- */
-function updateInspectorBar(barEl, ui, opts) {
-  if (!barEl) return;
-  if (!opts) {
-    barEl.innerHTML = `
-      <div class="tq1-insp-left">
-        <div class="tq1-insp-ico">${iconHTML('bag_cargo', 20)}</div>
-        <div class="tq1-insp-text">
-          <div class="tq1-insp-head" style="color:var(--bronze-light)">Tocá un objeto para inspeccionarlo</div>
-          <div class="tq1-insp-desc">Arrastrá para mover o equipar · Doble toque para uso rápido.</div>
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  const {
-    source,
-    slot,
-    entry,
-    itemDef,
-    rarity,
-    name,
-    desc,
-    qty,
-    beltTool,
-    visualTier = 0,
-    refinePlus = 0,
-    gemId = null
-  } = opts;
-  const rar = getRarityInfo(rarity);
-  const isScroll = Boolean(itemDef && isRecipeScroll(itemDef));
-  const isMatItem = Boolean(itemDef && !slot && source !== 'belt');
-  const visMeta = isMatItem ? getItemVisualMeta(itemDef) : null;
-  const { code: itemCode } = resolveDisplayItemCode(opts);
-
-  let iconKey = itemDef?.iconKey || 'gold_coin';
-  if (source === 'belt' && beltTool) {
-    iconKey = toolIconKey(beltTool.key, Math.max(1, beltTool.level || 1));
-  } else if (entry?.kind === 'tool') {
-    iconKey = toolIconKey(entry.id, entry.level || state.tools?.[entry.id] || 1);
-  } else if (entry?.kind === 'carried_chest') {
-    iconKey = 'storage_chest';
-  }
-
-  const eff = slot && itemDef ? computeEffectiveGearStats(slot, itemDef, refinePlus, gemId) : null;
-  const titleCls = visMeta ? visMeta.cssClass : '';
-  const titleStyle = visMeta ? '' : `style="color:${isScroll ? '#fde047' : rar.color};font-weight:800"`;
-  const badgeHtml = visMeta
-    ? `<span class="item-role-pill ${visMeta.cssClass}">${escapeHtml(visMeta.label)}</span>`
-    : slot && GEAR_SLOT_META[slot]
-      ? `<span class="item-role-pill" style="color:${rar.color}">${escapeHtml(GEAR_SLOT_META[slot].label)}</span>`
-      : source === 'belt' && beltTool
-        ? `<span class="item-role-pill" style="color:#ffe28a">${beltTool.owned ? `Nv.${beltTool.level}` : 'Sin fabricar'}</span>`
-        : '';
-
-  const codePill = itemCode
-    ? `<button type="button" class="tq1-code-pill" data-copy-code="${escapeHtml(itemCode)}" title="Tocá para copiar código">${escapeHtml(itemCode)}</button>`
-    : '';
-
-  const gemPill = eff?.gem
-    ? `<span class="item-role-pill" style="color:${eff.gem.color}">♦ ${escapeHtml(eff.gem.name)}</span>`
-    : '';
-
-  const statBits = [];
-  if (eff) {
-    if (eff.atk) statBits.push(`+${eff.atk} ATK`);
-    if (eff.def) statBits.push(`+${eff.def} DEF`);
-    if (eff.bonusHp) statBits.push(`+${eff.bonusHp} HP`);
-    if (eff.blockPct) statBits.push(`+${eff.blockPct}% Bloq`);
-    if (eff.crit) statBits.push(`+${Math.round(eff.crit * 100)}% Crít`);
-  } else {
-    if (itemDef?.healHp) statBits.push(`+${itemDef.healHp} HP`);
-    if (itemDef?.healEnergy) statBits.push(`+${itemDef.healEnergy} EN`);
-  }
-
-  const cmpCompact =
-    source === 'grid' && slot
-      ? buildComparisonHTML(slot, itemDef, refinePlus, gemId, true)
-      : '';
-
-  const safeDesc = desc ? escapeHtml(desc) : '';
-  const descLine = statBits.length
-    ? `${statBits.join(' · ')}${cmpCompact ? ` · ${cmpCompact}` : safeDesc ? ` — ${safeDesc}` : ''}`
-    : safeDesc || 'Objeto del inventario.';
-
-  let quickBtn = '';
-  let dropBtn = '';
-
-  if (source === 'grid' && entry) {
-    if (entry.kind === 'carried_chest' || itemDef?.category === 'building') {
-      quickBtn = `<button type="button" class="btn btn-gold btn-sm" data-insp-act="place_building">Colocar</button>`;
-    } else if (isScroll && !hasLearnedRecipe(itemDef.teachesRecipeId)) {
-      quickBtn = `<button type="button" class="btn btn-gold btn-sm" data-insp-act="learn_scroll">Aprender</button>`;
-    } else if (GEAR_SLOT_META[entry.kind]) {
-      quickBtn = `<button type="button" class="btn btn-gold btn-sm" data-insp-act="equip">Equipar</button>`;
-    } else if (entry.kind === 'tool') {
-      const isActive = state.equipment?.activeHand === entry.id;
-      quickBtn = `<button type="button" class="btn btn-gold btn-sm" data-insp-act="tool">${isActive ? 'Guardar' : 'Usar'}</button>`;
-    } else if (itemDef?.category === 'consumable') {
-      quickBtn = `<button type="button" class="btn btn-success btn-sm" data-insp-act="use">Usar</button>`;
-    } else if (itemDef?.category === 'seed') {
-      quickBtn = `<button type="button" class="btn btn-success btn-sm" data-insp-act="seed">Sembrar</button>`;
-    }
-    if (entry.kind !== 'tool' && entry.kind !== 'carried_chest' && itemDef?.category !== 'building') {
-      dropBtn = `<button type="button" class="btn btn-danger btn-sm" data-insp-act="drop">Soltar</button>`;
-    }
-  } else if (source === 'equipped' && slot) {
-    quickBtn = `<button type="button" class="btn btn-ghost btn-sm" data-insp-act="unequip">Desequipar</button>`;
-    dropBtn = `<button type="button" class="btn btn-danger btn-sm" data-insp-act="drop_eq">Soltar</button>`;
-  } else if (source === 'belt' && beltTool?.owned) {
-    quickBtn = `<button type="button" class="btn btn-gold btn-sm" data-insp-act="belt_use">${beltTool.isActive ? 'Guardar' : 'Usar'}</button>`;
-  }
-
-  const refCls = visualTier > 0 ? `refine-tier-${visualTier}` : '';
-
-  barEl.innerHTML = `
-    <div class="tq1-insp-left">
-      <div class="tq1-insp-ico ${refCls}">${iconHTML(iconKey, 24)}</div>
-      <div class="tq1-insp-text">
-        <div class="tq1-insp-head">
-          <span class="${titleCls}" ${titleStyle}>${escapeHtml(name)}${qty > 1 ? ` ×${qty}` : ''}</span>
-          ${badgeHtml}
-          ${codePill}
-          ${gemPill}
-        </div>
-        <div class="tq1-insp-desc">${descLine}</div>
-      </div>
-    </div>
-    ${quickBtn || dropBtn ? `<div class="tq1-insp-actions">${quickBtn}${dropBtn}</div>` : ''}
-  `;
-
-  bindCopyCodeButtons(barEl, ui);
-
-  const inspLeft = barEl.querySelector('.tq1-insp-left');
-  if (inspLeft) {
-    inspLeft.style.cursor = 'pointer';
-    inspLeft.title = 'Tocá para ver la ficha completa';
-    inspLeft.onclick = (ev) => {
-      if (ev.target.closest('[data-copy-code]')) return;
-      ev.stopPropagation();
-      const pinKey = getTooltipPinKey(opts);
-      if (pinnedTooltipUid && pinnedTooltipUid === pinKey) {
-        hideTQTooltip();
-      } else {
-        showTQTooltip(ui, opts, ev.clientX, ev.clientY, true, barEl);
-      }
-    };
-  }
-
-  barEl.querySelectorAll('[data-insp-act]').forEach((btn) => {
-    btn.onclick = (ev) => {
-      ev.stopPropagation();
-      hideTQTooltip();
-      executeQuickAction(ui, btn.dataset.inspAct, opts);
-    };
-  });
 }
 
 /**
@@ -1636,16 +1476,22 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       <div id="tq1-tool-belt-host" class="tq1-tool-belt" aria-label="Cinturón de Herramientas"></div>
     </section>
 
-    <!-- COLUMNA DERECHA: INVENTARIO | MATERIALES | ESTADÍSTICAS + INSPECTOR -->
+    <!-- COLUMNA DERECHA: INVENTARIO | MATERIALES | ESTADÍSTICAS -->
     <section class="tq1-bag-panel tq1-col-right" aria-label="Panel de Inventario">
       <div class="tq1-bag-switchbar">
-        <div class="tq1-seg-tabs">
-          <button type="button" class="tq1-seg-btn ${ui.charRightTab === 'inventory' ? 'active' : ''}" data-right-tab="inventory">Inventario</button>
-          <button type="button" class="tq1-seg-btn ${ui.charRightTab === 'materials' ? 'active' : ''}" data-right-tab="materials">Materiales</button>
-          <button type="button" class="tq1-seg-btn ${ui.charRightTab === 'stats' ? 'active' : ''}" data-right-tab="stats">Estadísticas</button>
+        <div class="tq1-seg-tabs" role="tablist" aria-label="Secciones de Inventario">
+          <button type="button" role="tab" aria-selected="${ui.charRightTab === 'inventory'}" class="tq1-seg-btn ${ui.charRightTab === 'inventory' ? 'active' : ''}" data-right-tab="inventory">Inventario</button>
+          <button type="button" role="tab" aria-selected="${ui.charRightTab === 'materials'}" class="tq1-seg-btn ${ui.charRightTab === 'materials' ? 'active' : ''}" data-right-tab="materials">Materiales</button>
+          <button type="button" role="tab" aria-selected="${ui.charRightTab === 'stats'}" class="tq1-seg-btn ${ui.charRightTab === 'stats' ? 'active' : ''}" data-right-tab="stats">Estadísticas</button>
         </div>
         <div class="tq1-bag-right">
-          <button type="button" class="tq1-sort-btn ${ui.charRightTab === 'stats' ? 'hidden' : ''}" id="tq1-btn-sort" title="Auto-ordenar">⇅</button>
+          <button
+            type="button"
+            class="tq1-sort-btn ${ui.charRightTab === 'stats' ? 'is-placeholder-hidden' : ''}"
+            id="tq1-btn-sort"
+            title="Auto-ordenar"
+            ${ui.charRightTab === 'stats' ? 'disabled aria-hidden="true" tabindex="-1"' : ''}
+          >⇅</button>
           <div class="tq1-gold-box" title="Oro">
             ${iconHTML('gold_coin', 13)}
             <span>${state.gold.toLocaleString('es-AR')}</span>
@@ -1653,7 +1499,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
         </div>
       </div>
 
-      <div id="tq1-right-pane" class="tq1-right-pane"></div>
+      <div id="tq1-right-pane" class="tq1-right-pane" role="tabpanel"></div>
     </section>
   `;
 
@@ -1669,7 +1515,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
   const rightPane = wrap.querySelector('#tq1-right-pane');
   const sortBtn = wrap.querySelector('#tq1-btn-sort');
   let activeGridHost = null;
-  let activeInspectorBar = null;
   let activeGridKey = 'bagGrid';
   let cellNodes = [];
 
@@ -1677,10 +1522,9 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     wrap.querySelectorAll('.is-selected').forEach((n) => n.classList.remove('is-selected'));
   };
 
-  const selectInspectorItem = (opts, elToMark = null) => {
+  const selectInspectorItem = (_opts, elToMark = null) => {
     clearSelectionMarks();
     if (elToMark) elToMark.classList.add('is-selected');
-    updateInspectorBar(activeInspectorBar, ui, opts);
   };
 
   const renderToolBelt = () => {
@@ -1969,13 +1813,21 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     clearSelectionMarks();
     const tab = ui.charRightTab;
     wrap.querySelectorAll('[data-right-tab]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.rightTab === tab);
+      const isAct = b.dataset.rightTab === tab;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', String(isAct));
     });
-    if (sortBtn) sortBtn.classList.toggle('hidden', tab === 'stats');
+    if (sortBtn) {
+      const hideSort = tab === 'stats';
+      sortBtn.classList.toggle('is-placeholder-hidden', hideSort);
+      sortBtn.disabled = hideSort;
+      sortBtn.tabIndex = hideSort ? -1 : 0;
+      if (hideSort) sortBtn.setAttribute('aria-hidden', 'true');
+      else sortBtn.removeAttribute('aria-hidden');
+    }
 
     rightPane.innerHTML = '';
     activeGridHost = null;
-    activeInspectorBar = null;
     cellNodes = [];
 
     if (tab === 'stats') {
@@ -2002,12 +1854,6 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
     const gridHost = document.createElement('div');
     gridHost.id = 'tq1-grid-host';
     gridWrap.appendChild(gridHost);
-
-    const inspBar = document.createElement('div');
-    inspBar.className = 'tq1-inspector-bar';
-    gridWrap.appendChild(inspBar);
-    activeInspectorBar = inspBar;
-    updateInspectorBar(inspBar, ui, null);
 
     const footer = document.createElement('div');
     footer.className = 'tq1-bag-footer';
@@ -2130,8 +1976,7 @@ export function renderCharacterModal(ui, titleEl, tabsEl, bodyEl) {
       !e.target.closest('#tq-tooltip') &&
       !e.target.closest('.tq1-item') &&
       !e.target.closest('[data-eq-slot]') &&
-      !e.target.closest('[data-belt-inspect]') &&
-      !e.target.closest('.tq1-insp-left')
+      !e.target.closest('[data-belt-inspect]')
     ) {
       hideTQTooltip();
     }

@@ -161,8 +161,10 @@ export class UIController {
     this._lastFurnaceTick = 0;
 
     this._onKeyDown = (e) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.getElementById('merc-admin-overlay')) return;
+      const openTip = document.getElementById('tq-tooltip');
+      if (openTip && !openTip.classList.contains('hidden')) return;
       if (this.fishingAnim) {
         this.stopFishing();
       } else if (this.isMasteriesOpen()) {

@@ -150,7 +150,7 @@ export const GEAR_SLOT_SCHEMA = Object.freeze({
 
 const RESIST_KEYS = Object.freeze(['fire', 'cold', 'poison', 'pierce']);
 const SELL_PRICE_RATIO = 0.44;
-const INSTANCE_CODE_RX = /^(\d{1,2})-(\d{1,3})(?:-\+(\d))?(?:-G(\d))?(?:#([A-Za-z0-9_-]+))?$/i;
+const INSTANCE_CODE_RX = /^(\d{1,2})-(\d{1,3})(?:-\+(\d{1,2}))?(?:-G(\d))?(?:#([A-Za-z0-9_-]+))?$/i;
 
 function nonNegNum(value, fallback = 0) {
   const n = Number(value);
@@ -166,7 +166,7 @@ function clampItemIndex(value, fallback = 0) {
 function clampPlus(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.min(9, Math.floor(n));
+  return Math.min(13, Math.floor(n));
 }
 
 export function formatItemIndex(itemIndex) {

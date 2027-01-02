@@ -438,13 +438,21 @@ function renderLevelUpTab(ui, bodyEl) {
       previewVisualTier = getRefineVisualTier(nextStep.plus);
       const statInfo = getGearStatPreview(activeObj.kind, activeObj.def, activeObj.plus, activeObj.gemId);
       const auraLabel =
-        nextStep.plus >= 9
-          ? 'Brillo Mítico Celeste/Oro'
-          : nextStep.plus >= 7
-            ? 'Brillo Dorado Radiante'
-            : nextStep.plus >= 4
-              ? 'Destello Dorado Pulsante'
-              : 'Brillo Templado';
+        nextStep.plus >= 13
+          ? 'Divinidad Relámpago Rojo/Blanco (+13)'
+          : nextStep.plus >= 12
+            ? 'Tormenta Carmesí y Blanco (+12)'
+            : nextStep.plus >= 11
+              ? 'Rayos Escarlata y Cintas (+11)'
+              : nextStep.plus >= 10
+                ? 'Chispa Eléctrica Carmesí (+10)'
+                : nextStep.plus >= 9
+                  ? 'Alma de Mitril Celeste (+9)'
+                  : nextStep.plus >= 7
+                    ? 'Resplandor Dorado Radiante'
+                    : nextStep.plus >= 4
+                      ? 'Destello Dorado Pulsante'
+                      : 'Brillo Metálico Templado';
 
       statsRowsHtml = `
         <div class="forge-stat-row">
@@ -647,7 +655,7 @@ function renderLevelUpTab(ui, bodyEl) {
           <small>${gearItems.length} pzas · ${toolItems.filter((t) => t.owned).length}/4 herr.</small>
         </div>
         <div class="forge-list-scroll">
-          ${gearItems.length ? `<div class="forge-subhead">Equipo y Set (+0 → +9)</div>${gearItems.map(renderCard).join('')}` : ''}
+          ${gearItems.length ? `<div class="forge-subhead">Equipo y Set (+0 → +13)</div>${gearItems.map(renderCard).join('')}` : ''}
           <div class="forge-subhead">Herramientas (Nv. 1 → Nv. 6)</div>
           ${toolItems.map(renderCard).join('')}
         </div>

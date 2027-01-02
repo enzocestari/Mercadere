@@ -147,7 +147,7 @@ function sanitizeGearLevels(raw) {
     const src = raw[slot];
     if (!src || typeof src !== 'object') continue;
     for (const [id, lv] of Object.entries(src)) {
-      const n = Math.max(1, Math.min(10, Math.floor(Number(lv) || 1)));
+      const n = Math.max(1, Math.min(14, Math.floor(Number(lv) || 1)));
       if (n > 1) clean[slot][id] = n;
     }
   }
@@ -816,7 +816,7 @@ export function getGearUpgradeLevel(kind, id) {
   }
   const bagHit = (state.bagGrid || []).find((e) => e.kind === kind && e.id === id);
   if (bagHit) return clampRefinePlus(bagHit.refinePlus) + 1;
-  return Math.max(1, Math.min(10, Number(state.gearLevels?.[kind]?.[id]) || 1));
+  return Math.max(1, Math.min(14, Number(state.gearLevels?.[kind]?.[id]) || 1));
 }
 
 // ============================================================================
@@ -1175,7 +1175,7 @@ export function getPlayerStats() {
     bootsRefinePlus * 8;
   const setRefineBonusBlockPct = shieldRefinePlus * 2;
 
-  const maxGearRefinePlus = Math.max(
+  const equippedPluses = [
     weaponRefinePlus,
     shieldRefinePlus,
     helmetRefinePlus,
@@ -1183,7 +1183,9 @@ export function getPlayerStats() {
     gauntletsRefinePlus,
     legsRefinePlus,
     bootsRefinePlus
-  );
+  ];
+  const maxGearRefinePlus = Math.max(...equippedPluses);
+  const highRefineCount = equippedPluses.filter((p) => p >= 10).length;
 
   const weaponGemId = hasWeaponInSlot ? eqMeta.weapon?.gemId || null : null;
   const weaponGem = weaponGemId ? WEAPON_GEMS[weaponGemId] || null : null;
@@ -1368,6 +1370,7 @@ export function getPlayerStats() {
     equippedGearMeta: eqMeta,
     gearRefineLevels,
     maxGearRefinePlus,
+    highRefineCount,
     weaponUpgradeLv,
     weaponRefinePlus,
     weaponGem,

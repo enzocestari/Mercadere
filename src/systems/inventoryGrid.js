@@ -52,7 +52,7 @@ export function nextGridUid() {
 }
 
 export function clampRefinePlus(val) {
-  return Math.max(0, Math.min(9, Math.floor(Number(val) || 0)));
+  return Math.max(0, Math.min(13, Math.floor(Number(val) || 0)));
 }
 
 export function ensureEquippedGearMeta(targetState) {

@@ -35,7 +35,9 @@ import {
   lerpAngle
 } from './meshes3d.js';
 
-const WOOD_LOOT_ITEMS = new Set(['roble', 'pino', 'caoba', 'ebano', 'tablon_noble']);
+import { createHeroRefineVfx } from './refineVfx.js';
+
+const WOOD_LOOT_ITEMS = new Set(['roble', 'pino', 'caoba', 'ebano', 'tablon_noble', 'palo']);
 const MAX_VISIBLE_LOOT_LABELS = 6;
 
 const BIOME_LIGHTING = Object.freeze({
@@ -595,6 +597,9 @@ export class GameRenderer {
     this.heroAuraRing.position.y = 2.0;
     this.heroAuraRing.visible = false;
     this.fxGroup.add(this.heroAuraRing);
+
+    this.heroRefineVfx = createHeroRefineVfx({ scaleFactor: 1.06 });
+    this.fxGroup.add(this.heroRefineVfx.group);
 
     // Geometrías FX compartidas (Zero-GC en combate y drops)
     this.telegraphPool = [];
@@ -1228,6 +1233,11 @@ export class GameRenderer {
     }
 
     const stats = getPlayerStats();
+    const maxPlus =
+      typeof stats.maxGearRefinePlus === 'number'
+        ? stats.maxGearRefinePlus
+        : Math.max(0, (stats.weaponUpgradeLv || 1) - 1, (stats.armorUpgradeLv || 1) - 1);
+
     if (this.heroRig.isGLB) {
       const p = world.player;
       this.updateHeroGLBAnimation(world, dt, timeSec);
@@ -1247,10 +1257,6 @@ export class GameRenderer {
         this.heroRig.setTint(0xfacc15, 0.45 + Math.sin(timeSec * 16) * 0.18);
       } else {
         this.heroRig.setTint(0x000000, 0);
-        const maxPlus =
-          typeof stats.maxGearRefinePlus === 'number'
-            ? stats.maxGearRefinePlus
-            : Math.max(0, (stats.weaponUpgradeLv || 1) - 1, (stats.armorUpgradeLv || 1) - 1);
         this.heroRig.setRefineGlow(maxPlus, timeSec);
       }
       this.heroRig.update(dt);
@@ -1258,6 +1264,12 @@ export class GameRenderer {
       if (this.heroAuraRing) this.heroAuraRing.visible = false;
       this.heroRig.updateStyle(stats);
       this.heroRig.animate(world.player, timeSec, dt);
+    }
+
+    if (this.heroRefineVfx) {
+      this.heroRefineVfx.group.position.set(world.player.x, 0, world.player.y);
+      this.heroRefineVfx.setRefineState(maxPlus, stats.highRefineCount || 0);
+      this.heroRefineVfx.update(dt, timeSec, this.cam3d);
     }
 
     const activeEnemyUids = this._activeEnemyUids;
@@ -2057,6 +2069,8 @@ export class GameRenderer {
     this.envMapRT?.dispose();
     this.envMapRT = null;
     this.disposeGroupResources(this.islandGroup);
+    this.heroRefineVfx?.dispose?.();
+    this.heroRefineVfx = null;
     this.heroRig?.dispose?.();
     for (const rig of this.enemyRigs.values()) rig.dispose?.();
     for (const tex of this.terrainTexCache.values()) tex.dispose?.();

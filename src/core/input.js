@@ -138,6 +138,7 @@ export class InputManager {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
 
       if (k === 'escape' || code === 'Escape') {
+        if (e.defaultPrevented) return;
         e.preventDefault();
         this.callbacks.onEscape?.();
         return;

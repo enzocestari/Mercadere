@@ -38,9 +38,9 @@ function deepFreeze(obj) {
  * - heightScale: comprime suavemente la estatura sin perder legibilidad en celular.
  */
 export const HERO_BODY_PROPORTIONS = deepFreeze({
-  targetHeight: 56.0,
+  targetHeight: 62.0,
   widthScale: 1.15,
-  heightScale: 0.89,
+  heightScale: 0.92,
   depthScale: 1.14
 });
 
@@ -56,14 +56,14 @@ export const AUTO_FIT_SOCKETS = deepFreeze({
     rot: [-0.85, -0.35, -1.35],
     scale: 0.96,
     targetLength: {
-      mace: 27.5,
-      axe: 26.5,
-      pickaxe: 26.5,
-      hoe: 28.0,
-      rod: 36.0,
-      sword: 29.5,
-      hammer: 24.5,
-      default: 27.5
+      mace: 30.5,
+      axe: 29.2,
+      pickaxe: 29.2,
+      hoe: 31.0,
+      rod: 39.5,
+      sword: 32.5,
+      hammer: 27.0,
+      default: 30.5
     },
     gripFraction: {
       mace: 0.17,

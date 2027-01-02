@@ -51,18 +51,18 @@ export const CONFIG = Object.freeze({
     SHRINE_HEAL_RADIUS: 145
   }),
 
-  // Cámara ARPG un poco más alejada para explorar cómodo en celular horizontal
+  // Cámara ARPG heroica: acerca al personaje para lucir sets, reflejos y rayos +10..+13 sin perder visión táctica
   CAMERA: Object.freeze({
     LERP: 0.14,
     SHAKE_DECAY: 0.85,
-    FOV: 44,
-    SURFACE_HEIGHT: 465,
-    SURFACE_DISTANCE_Z: 420,
-    CAVE_HEIGHT: 375,
-    CAVE_DISTANCE_Z: 340,
-    LOOK_TARGET_Y: 20,
-    LOOK_AHEAD_FACTOR: 0.12,
-    MOBILE_ZOOM_MULT: 1.0
+    FOV: 40,
+    SURFACE_HEIGHT: 345,
+    SURFACE_DISTANCE_Z: 305,
+    CAVE_HEIGHT: 290,
+    CAVE_DISTANCE_Z: 260,
+    LOOK_TARGET_Y: 28,
+    LOOK_AHEAD_FACTOR: 0.11,
+    MOBILE_ZOOM_MULT: 0.90
   }),
 
   GRAPHICS: Object.freeze({

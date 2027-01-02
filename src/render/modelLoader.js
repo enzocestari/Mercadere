@@ -369,23 +369,32 @@ const BONE_FALLBACKS = Object.freeze({
 });
 
 /**
- * Curva visual MU Online PBR (+0 a +9).
+ * Curva visual MU Online PBR (+0 a +13):
+ * - +1..+3: templado metálico plateado/bronce
+ * - +4..+6: brillo dorado forjado progresivo
+ * - +7..+8: resplandor solar dorado-blanco pulsante
+ * - +9: aura celeste/diamante de mitril
+ * - +10..+13: cromo nacarado blanco-carmesí eléctrico estilo MU +11/+13
  */
 const REFINE_PROFILES = Object.freeze([
-  Object.freeze({ hex: 0x000000, base: 0.000, amp: 0.000, speed: 0.0, metal: 0.04, roughShift:  0.00, env: 1.00 }),
-  Object.freeze({ hex: 0xe2e8f0, base: 0.010, amp: 0.007, speed: 1.6, metal: 0.06, roughShift: -0.02, env: 1.05 }),
-  Object.freeze({ hex: 0xd97706, base: 0.018, amp: 0.010, speed: 1.8, metal: 0.08, roughShift: -0.04, env: 1.10 }),
-  Object.freeze({ hex: 0xe69b24, base: 0.025, amp: 0.013, speed: 2.0, metal: 0.10, roughShift: -0.06, env: 1.15 }),
-  Object.freeze({ hex: 0xf59e0b, base: 0.032, amp: 0.016, speed: 2.2, metal: 0.12, roughShift: -0.08, env: 1.20 }),
-  Object.freeze({ hex: 0xfbbf24, base: 0.040, amp: 0.020, speed: 2.4, metal: 0.14, roughShift: -0.10, env: 1.26 }),
-  Object.freeze({ hex: 0xfacc15, base: 0.048, amp: 0.024, speed: 2.6, metal: 0.16, roughShift: -0.12, env: 1.32 }),
-  Object.freeze({ hex: 0xfde047, base: 0.056, amp: 0.028, speed: 2.8, metal: 0.18, roughShift: -0.15, env: 1.38 }),
-  Object.freeze({ hex: 0x7dd3fc, base: 0.062, amp: 0.034, speed: 3.0, metal: 0.20, roughShift: -0.18, env: 1.45 }),
-  Object.freeze({ hex: 0x38bdf8, base: 0.068, amp: 0.040, speed: 3.3, metal: 0.22, roughShift: -0.20, env: 1.52 })
+  Object.freeze({ hex: 0x000000, hexB: 0,        base: 0.000, amp: 0.000, speed: 0.0, metal: 0.04, roughShift:  0.00, env: 1.00 }), // +0
+  Object.freeze({ hex: 0xe2e8f0, hexB: 0,        base: 0.015, amp: 0.010, speed: 1.6, metal: 0.08, roughShift: -0.03, env: 1.08 }), // +1
+  Object.freeze({ hex: 0xd98a2b, hexB: 0,        base: 0.024, amp: 0.014, speed: 1.8, metal: 0.10, roughShift: -0.05, env: 1.14 }), // +2
+  Object.freeze({ hex: 0xe6a230, hexB: 0,        base: 0.034, amp: 0.018, speed: 2.0, metal: 0.13, roughShift: -0.08, env: 1.22 }), // +3
+  Object.freeze({ hex: 0xf5a623, hexB: 0xfff0b8, base: 0.045, amp: 0.024, speed: 2.2, metal: 0.16, roughShift: -0.10, env: 1.30 }), // +4
+  Object.freeze({ hex: 0xfbbf24, hexB: 0xfff4c6, base: 0.058, amp: 0.030, speed: 2.5, metal: 0.18, roughShift: -0.12, env: 1.38 }), // +5
+  Object.freeze({ hex: 0xfacc15, hexB: 0xfff8dc, base: 0.072, amp: 0.038, speed: 2.8, metal: 0.20, roughShift: -0.15, env: 1.46 }), // +6
+  Object.freeze({ hex: 0xfde047, hexB: 0xffffff, base: 0.095, amp: 0.052, speed: 3.1, metal: 0.22, roughShift: -0.18, env: 1.56 }), // +7
+  Object.freeze({ hex: 0xfef08a, hexB: 0xffffff, base: 0.120, amp: 0.065, speed: 3.4, metal: 0.24, roughShift: -0.20, env: 1.66 }), // +8
+  Object.freeze({ hex: 0x38bdf8, hexB: 0xe0f7ff, base: 0.145, amp: 0.080, speed: 3.8, metal: 0.26, roughShift: -0.22, env: 1.78 }), // +9
+  Object.freeze({ hex: 0xf43f5e, hexB: 0xfff1f2, base: 0.165, amp: 0.095, speed: 4.4, metal: 0.28, roughShift: -0.24, env: 1.88 }), // +10
+  Object.freeze({ hex: 0xff2942, hexB: 0xffffff, base: 0.195, amp: 0.115, speed: 5.0, metal: 0.30, roughShift: -0.26, env: 1.98 }), // +11
+  Object.freeze({ hex: 0xff1e38, hexB: 0xffffff, base: 0.225, amp: 0.135, speed: 5.6, metal: 0.32, roughShift: -0.28, env: 2.10 }), // +12
+  Object.freeze({ hex: 0xff1430, hexB: 0xffffff, base: 0.260, amp: 0.160, speed: 6.4, metal: 0.35, roughShift: -0.30, env: 2.25 })  // +13
 ]);
 
 const REFINE_HEX_SET = new Set(
-  REFINE_PROFILES.map((p) => p.hex).filter((h) => h !== 0).concat([0x38d9ff])
+  REFINE_PROFILES.flatMap((p) => [p.hex, p.hexB]).filter((h) => h && h !== 0).concat([0x38d9ff])
 );
 
 const GEM_ONLY_GLOW = Object.freeze({
@@ -1439,6 +1448,13 @@ class ModelLoaderManager {
       const mats = collectEmissiveMaterials(root);
       if (mats.length === 0) return null;
 
+      const secondaryHex =
+        hasRefine && hasGem
+          ? gemColorHex
+          : hasRefine && profile.hexB
+            ? profile.hexB
+            : null;
+
       return {
         materials: mats,
         base: hasRefine ? profile.base : GEM_ONLY_GLOW.base,
@@ -1446,7 +1462,8 @@ class ModelLoaderManager {
         speed: hasRefine ? profile.speed : GEM_ONLY_GLOW.speed,
         colorObj: new THREE.Color(),
         cA: new THREE.Color(hasRefine ? profile.hex : gemColorHex),
-        cB: hasRefine && hasGem ? new THREE.Color(gemColorHex) : null
+        cB: secondaryHex ? new THREE.Color(secondaryHex) : null,
+        mixStrength: refinePlus >= 10 ? 0.62 : 0.45
       };
     };
 
@@ -1842,7 +1859,7 @@ class ModelLoaderManager {
         const wave = 0.5 + 0.5 * Math.sin(timeSec * g.speed);
         const intensity = g.base + wave * g.amp;
         if (g.cB) {
-          g.colorObj.copy(g.cA).lerp(g.cB, wave * 0.42);
+          g.colorObj.copy(g.cA).lerp(g.cB, wave * (g.mixStrength || 0.45));
         }
         const mats = g.materials;
         for (let i = 0; i < mats.length; i++) {
