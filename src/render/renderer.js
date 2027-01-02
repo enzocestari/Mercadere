@@ -639,6 +639,7 @@ export class GameRenderer {
     }
     for (const [uid, mesh] of this.constructionMeshes.entries()) {
       if (mesh.userData?.constructionType === key && !mesh.userData?.isGLB) {
+        this.disposeGroupResources(mesh);
         this.islandGroup.remove(mesh);
         this.constructionMeshes.delete(uid);
       }
@@ -952,8 +953,15 @@ export class GameRenderer {
       this.heroRig._lastGatherSessionId = 0;
     }
 
+    const resetIdlePause = () => {
+      this.heroRig._idlePhase = 'pause';
+      this.heroRig._idleTimer = 0;
+      this.heroRig._idleBreathDur = 0;
+    };
+
     // 1. Habilidades activas (lanzar hechizo, aura tipo Goku, escudo protector)
     if (p.skillAnimTimer > 0 && p.skillAnimName) {
+      resetIdlePause();
       const anim = p.skillAnimName;
       const isNewSkill = p.skillAnimSeq !== this.heroRig._lastSkillAnimSeq;
       this.heroRig._lastSkillAnimSeq = p.skillAnimSeq;
@@ -970,6 +978,7 @@ export class GameRenderer {
       (p.blockAnimTimer > 0 || (p.hitFlash > 0.08 && p.swingTimer <= 0 && !world.gatherSession?.active)) &&
       this.heroRig.hasAnimation?.('block')
     ) {
+      resetIdlePause();
       const isNewBlock = p.blockAnimSeq !== this.heroRig._lastBlockSeq;
       this.heroRig._lastBlockSeq = p.blockAnimSeq;
       this.heroRig.setAnimation('block', isNewBlock, {
@@ -981,6 +990,7 @@ export class GameRenderer {
     }
     // 3. Recolección continua sincronizada con el frame de impacto de world.js
     else if (world.gatherSession?.active && world.gatherSession.node) {
+      resetIdlePause();
       const gatherAnim = world.gatherSession.node.kind === 'tree' ? 'chop' : 'mine';
       const gatherScale =
         gatherAnim === 'chop' ? HERO_ANIM_CONFIG.CHOP_TIMESCALE : HERO_ANIM_CONFIG.MINE_TIMESCALE;
@@ -994,6 +1004,7 @@ export class GameRenderer {
     }
     // 4. Ataques, combos de 3 golpes y golpes manuales de recolección
     else if (p.swingTimer > 0) {
+      resetIdlePause();
       const isNewSwing = p.swingSeq !== this.heroRig._lastSwingSeq;
       this.heroRig._lastSwingSeq = p.swingSeq;
 
@@ -1013,13 +1024,45 @@ export class GameRenderer {
         fadeDuration: 0.06
       });
     }
-    // 5. Locomoción base (Idle respirando / Walk / Run)
+    // 5. Locomoción base (Idle con pausa estática / Walk / Run)
     else {
       const mag = p.moveMagnitude || 0;
       if (mag < HERO_ANIM_CONFIG.IDLE_DEADZONE) {
         p.locoMode = 'idle';
-        this.heroRig.setAnimation('idle', false, { timeScale: 1.0, fadeDuration: 0.18 });
+        if (!this.heroRig._idlePhase) {
+          resetIdlePause();
+        }
+        this.heroRig._idleTimer += dt;
+
+        if (this.heroRig._idlePhase === 'pause') {
+          this.heroRig.setAnimation('idle', false, {
+            staticHold: true,
+            holdTime: 0,
+            fadeDuration: 0.22
+          });
+          if (this.heroRig._idleTimer >= HERO_ANIM_CONFIG.IDLE_STATIC_PAUSE_SEC) {
+            this.heroRig._idlePhase = 'breathe';
+            this.heroRig._idleTimer = 0;
+            this.heroRig._idleBreathDur = this.heroRig.setAnimation('idle', true, {
+              loop: THREE.LoopOnce,
+              clampWhenFinished: true,
+              timeScale: HERO_ANIM_CONFIG.IDLE_PLAY_TIMESCALE,
+              fadeDuration: 0.24
+            });
+          }
+        } else {
+          const breathDur = Math.max(0.6, this.heroRig._idleBreathDur || 2.0);
+          if (this.heroRig._idleTimer >= breathDur) {
+            this.heroRig._idlePhase = 'pause';
+            this.heroRig._idleTimer = 0;
+            this.heroRig.setAnimation('idle', false, {
+              staticHold: true,
+              fadeDuration: 0.24
+            });
+          }
+        }
       } else {
+        resetIdlePause();
         if (p.locoMode === 'run') {
           if (mag < HERO_ANIM_CONFIG.RUN_TO_WALK) p.locoMode = 'walk';
         } else {
@@ -1159,6 +1202,7 @@ export class GameRenderer {
       }
       for (const [uid, mesh] of this.constructionMeshes.entries()) {
         if (!activeUids.has(uid)) {
+          this.disposeGroupResources(mesh);
           this.islandGroup.remove(mesh);
           this.constructionMeshes.delete(uid);
         }
@@ -1303,7 +1347,8 @@ export class GameRenderer {
       activeLootUids.add(it.uid);
       let mesh = this.lootMeshes.get(it.uid);
       if (!mesh) {
-        if (WOOD_LOOT_ITEMS.has(it.itemId) && modelLoader.hasReadyModel('prop_madera')) {
+        const lootItemId = it.id || it.itemId || '';
+        if (WOOD_LOOT_ITEMS.has(lootItemId) && modelLoader.hasReadyModel('prop_madera')) {
           const inst = modelLoader.createInstance('prop_madera');
           if (inst && inst.root) {
             mesh = inst.root;
@@ -1314,7 +1359,7 @@ export class GameRenderer {
         if (!mesh) {
           mesh = createLootMesh3D(it);
         }
-        mesh.userData.itemId = it.itemId || '';
+        mesh.userData.itemId = lootItemId;
         if (it.isRecipeScroll || it.kind === 'gear') {
           const beamColor = it.isRecipeScroll ? 0xfde047 : 0x38bdf8;
           const beamH = it.isRecipeScroll ? 78 : 54;
@@ -1979,8 +2024,9 @@ export class GameRenderer {
     this.lookAhead.x += (desiredLaX - this.lookAhead.x) * Math.min(1, dt * 4.5);
     this.lookAhead.z += (desiredLaZ - this.lookAhead.z) * Math.min(1, dt * 4.5);
 
-    this.camTarget.x += (world.player.x - this.camTarget.x) * lerpRate;
-    this.camTarget.z += (world.player.y - this.camTarget.z) * lerpRate;
+    const camAlpha = 1 - Math.exp(-lerpRate * 60 * dt);
+    this.camTarget.x += (world.player.x - this.camTarget.x) * camAlpha;
+    this.camTarget.z += (world.player.y - this.camTarget.z) * camAlpha;
     this.camera.x = this.camTarget.x - this.w / 2;
     this.camera.y = this.camTarget.z - this.h / 2;
 
@@ -1989,7 +2035,9 @@ export class GameRenderer {
     if (this.camera.shake > 0.2) {
       sx = (Math.random() - 0.5) * this.camera.shake * 2.0;
       sz = (Math.random() - 0.5) * this.camera.shake * 2.0;
-      this.camera.shake *= CONFIG.CAMERA?.SHAKE_DECAY || 0.85;
+      this.camera.shake *= Math.pow(CONFIG.CAMERA?.SHAKE_DECAY || 0.85, dt * 60);
+    } else if (this.camera.shake > 0) {
+      this.camera.shake = 0;
     }
     this.applyCameraTransform(sx, sz);
 

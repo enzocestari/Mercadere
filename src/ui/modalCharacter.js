@@ -794,7 +794,10 @@ function executeQuickAction(ui, act, opts) {
     const res = useConsumable(entry.id);
     if (res) {
       audio.playPotion();
-      ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} EN`);
+      const parts = [];
+      if (res.hpGained > 0 || (res.item?.healHp && !res.item?.healEnergy)) parts.push(`+${res.hpGained} HP`);
+      if (res.enGained > 0 || (res.item?.healEnergy && !res.item?.healHp)) parts.push(`+${res.enGained} Maná`);
+      ui.toast(`${res.item.name}: ${parts.join(' · ') || 'Usado'}`);
       ui.refreshHUD();
       ui.renderModal();
     }
@@ -1287,7 +1290,10 @@ function quickActivateGridEntry(ui, entry, meta) {
     const res = useConsumable(entry.id);
     if (res) {
       audio.playPotion();
-      ui.toast(`${res.item.name}: +${res.hpGained} HP · +${res.enGained} EN`);
+      const parts = [];
+      if (res.hpGained > 0 || (res.item?.healHp && !res.item?.healEnergy)) parts.push(`+${res.hpGained} HP`);
+      if (res.enGained > 0 || (res.item?.healEnergy && !res.item?.healHp)) parts.push(`+${res.enGained} Maná`);
+      ui.toast(`${res.item.name}: ${parts.join(' · ') || 'Usado'}`);
       ui.refreshHUD();
       ui.renderModal();
     }

@@ -1038,21 +1038,23 @@ export function registerSingleIcon(key, basePaths) {
  * Prioriza `<prefijo>_<slot>` (ej. `vh_helmet.png`) seguido del nombre canónico
  * (`helmet.png`) para evitar peticiones 404 innecesarias.
  */
-export function registerArmorSetIcons(prefix, baseDir, customCandidates = null) {
+export function registerArmorSetIcons(prefix, baseDir, customCandidates = null, options = {}) {
   const dir = String(baseDir || '').replace(/\/+$/, '');
   const map = customCandidates || DEFAULT_SET_CANDIDATES;
+  const preferPrefixed = options.preferPrefixed !== false;
 
   for (const [suffix, names] of Object.entries(map)) {
     const key = `${prefix}_${suffix}`;
-    const stems = Array.from(new Set([key, ...(names || [])]));
+    const ordered = preferPrefixed ? [key, ...(names || [])] : [...(names || []), key];
+    const stems = Array.from(new Set(ordered));
     registerSingleIcon(key, stems.map((s) => `${dir}/${s}`));
   }
 }
 
-// Set 001 — Guardia de la Llanura
-registerArmorSetIcons('gl', './assets/icons/sets/guardia_llanura');
+// Set 001 — Guardia de la Llanura (archivos canónicos sin prefijo: helmet.png, chestplate.png, etc.)
+registerArmorSetIcons('gl', './assets/icons/sets/guardia_llanura', null, { preferPrefixed: false });
 
-// Set 002 — Vanguardia de Hierro
+// Set 002 — Vanguardia de Hierro (archivos con prefijo vh_*.png)
 registerArmorSetIcons('vh', './assets/icons/sets/vanguardia_hierro', {
   helmet: ['helmet', 'casco', 'yelmo'],
   chest: ['chestplate', 'chest', 'armor', 'pechera', 'pecho'],

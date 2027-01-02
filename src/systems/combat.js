@@ -757,7 +757,8 @@ export class CombatSystem {
             }
           } else {
             const isCrit = Math.random() < (stats.critChance + (isFinisher ? 0.08 : 0));
-            const raw = stats.atk * comboMult * (0.9 + Math.random() * 0.22) * (isCrit ? 1.65 : 1);
+            const critMult = 1.65 + ((stats.masteryBonuses?.critDmgPct || 0) / 100);
+            const raw = stats.atk * comboMult * (0.9 + Math.random() * 0.22) * (isCrit ? critMult : 1);
             this.damageEnemy(en, raw, isCrit, angToEn, world, true, false);
             hitAny = true;
             if (isCrit) landedCrit = true;
@@ -802,13 +803,14 @@ export class CombatSystem {
     audio.playWhirlwind();
 
     let hitAny = false;
+    const critMult = 1.5 + ((stats.masteryBonuses?.critDmgPct || 0) / 100);
     for (const en of this.enemies) {
       if (en.dead) continue;
       const d = Math.hypot(en.x - p.x, en.y - p.y);
       if (d <= CONFIG.PLAYER.WHIRLWIND_RANGE + en.radius) {
         const ang = Math.atan2(en.y - p.y, en.x - p.x);
         const isCrit = Math.random() < stats.critChance + 0.1;
-        const dmg = stats.atk * 1.65 * (isCrit ? 1.5 : 1);
+        const dmg = stats.atk * 1.65 * (isCrit ? critMult : 1);
         this.damageEnemy(en, dmg, isCrit, ang, world, true, false);
         hitAny = true;
       }
@@ -949,7 +951,7 @@ export class CombatSystem {
     }
 
     const roll = Math.random();
-    let hitZone = 'torso';
+    let hitZone;
     if (roll < 0.4) hitZone = 'torso';
     else if (roll < 0.6) hitZone = 'head';
     else if (roll < 0.8) hitZone = 'arms';
@@ -997,6 +999,7 @@ export class CombatSystem {
     world.spawnParticles(p.x, p.y - 18, '#d4382c', 8, 'circle');
     world.addFloatingText(p.x, p.y - 46, `-${dmg}`, '#ff7b72');
     world.notifyPlayerDamaged?.(en, dmg);
+    bus.emit('player_damaged', { enemy: en, dmg });
 
     if (state.hp <= 0) {
       const levelXpCap = state.level * 120;
@@ -1010,6 +1013,7 @@ export class CombatSystem {
       p.vy = 0;
       world.cancelGather?.('death');
       world.clearMoveTarget();
+      bus.emit('player_died', { xpPenalty });
       bus.emit(
         'toast',
         `Renaciste en la entrada${xpPenalty > 0 ? ` (-${xpPenalty} XP)` : ''} · Tu oro permanece intacto.`

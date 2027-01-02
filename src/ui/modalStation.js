@@ -148,7 +148,7 @@ function getActiveBonusSummary(c, def) {
     case 'healing_shrine':
       return `+${lv * 25} HP máximo global y regeneración pasiva acelerada en tu Isla Refugio.`;
     case 'alchemy_tower':
-      return `${lv * 15}% de probabilidad de obtener +1 poción extra gratis al alquimizar.`;
+      return `-${lv * 15}% costo en oro y +${lv * 15}% XP al destilar pociones y elíxires.`;
     case 'private_shipyard':
       return `-${lv * 15}% en costo de oro y tiempo de viaje en barco.`;
     case 'treasure_vault':

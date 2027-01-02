@@ -917,7 +917,7 @@ export function sendToAdminChest(accountId, payload, preferredSlotIndex = null) 
     }
   }
 
-  let targetIdx = -1;
+  let targetIdx;
   if (
     typeof preferredSlotIndex === 'number' &&
     preferredSlotIndex >= 0 &&
@@ -1795,6 +1795,7 @@ export function getMasteryPassiveBonuses() {
     maxHpBonus: 0,
     blockPct: 0,
     hpRegenPerSec: 0,
+    gatherManaReducePct: 0,
     gatherSpeedPct: 0,
     toolCritPct: 0,
     doubleDropPct: 0,
@@ -1842,8 +1843,10 @@ export function loadGame() {
     if (!raw) return false;
     state = hydrateState(JSON.parse(raw));
     const stats = getPlayerStats();
-    state.hp = Math.min(stats.maxHp, Math.max(1, Number(state.hp) || stats.maxHp));
-    state.energy = Math.min(stats.maxEnergy, Math.max(0, Number(state.energy) ?? stats.maxEnergy));
+    const rawHp = Number(state.hp);
+    const rawEn = Number(state.energy);
+    state.hp = Math.min(stats.maxHp, Math.max(1, Number.isFinite(rawHp) && rawHp > 0 ? rawHp : stats.maxHp));
+    state.energy = Math.min(stats.maxEnergy, Math.max(0, Number.isFinite(rawEn) ? rawEn : stats.maxEnergy));
     return true;
   } catch {
     return false;

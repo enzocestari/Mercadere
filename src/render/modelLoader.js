@@ -331,6 +331,8 @@ export const HERO_SOCKET_CONFIG = AUTO_FIT_SOCKETS;
 
 export const HERO_ANIM_CONFIG = Object.freeze({
   IDLE_DEADZONE: 0.06,
+  IDLE_STATIC_PAUSE_SEC: 4.5,
+  IDLE_PLAY_TIMESCALE: 0.78,
   WALK_TO_RUN: 0.52,
   RUN_TO_WALK: 0.44,
   WALK_TIMESCALE_MIN: 0.62,
@@ -442,7 +444,7 @@ const ACTION_FADE_DURATION = Object.freeze({
 });
 
 const EXACT_HERO_CLIP_PRIORITY = Object.freeze({
-  idle: Object.freeze(['Idle', 'Idle_9']),
+  idle: Object.freeze(['Idle_9', 'Idle']),
   walk: Object.freeze(['Walking']),
   run: Object.freeze(['Running']),
   mine: Object.freeze(['Attack']),
@@ -1634,6 +1636,7 @@ class ModelLoaderManager {
     const uniqueActions = new Set();
     let activeAction = null;
     let activeName = '';
+    let activeStaticHold = false;
 
     if (animations && animations.length > 0) {
       mixer = new THREE.AnimationMixer(clone);
@@ -1685,6 +1688,10 @@ class ModelLoaderManager {
       const next = actions[name] || actions.idle;
       if (!next) return 0;
 
+      const staticHold = Boolean(options.staticHold);
+      const hasHoldTime = options.holdTime !== undefined && options.holdTime !== null;
+      const holdTime = hasHoldTime ? Math.max(0, Number(options.holdTime) || 0) : 0;
+
       const rawScale =
         options.timeScale !== undefined
           ? options.timeScale
@@ -1702,7 +1709,56 @@ class ModelLoaderManager {
           ? options.clampWhenFinished
           : name === 'death';
 
-      if (!force && activeName === name && next.isRunning()) {
+      if (staticHold) {
+        if (!force && activeName === name && activeStaticHold) {
+          next.paused = true;
+          return 0;
+        }
+
+        const fadeDur =
+          options.fadeDuration !== undefined
+            ? options.fadeDuration
+            : ACTION_FADE_DURATION[name] !== undefined
+              ? ACTION_FADE_DURATION[name]
+              : 0.22;
+
+        for (const act of uniqueActions) {
+          if (act !== next && act !== activeAction && act.isRunning()) {
+            act.stop();
+          }
+        }
+
+        if (activeAction && activeAction !== next) {
+          next.reset();
+          next.enabled = true;
+          next.time = holdTime;
+          next.setEffectiveTimeScale(1);
+          next.setEffectiveWeight(1);
+          next.play();
+          next.paused = true;
+          activeAction.crossFadeTo(next, fadeDur, false);
+        } else {
+          if (force || !activeAction) {
+            next.reset();
+            next.time = holdTime;
+          } else if (hasHoldTime) {
+            next.time = holdTime;
+          }
+          next.enabled = true;
+          next.setEffectiveTimeScale(1);
+          next.setEffectiveWeight(1);
+          next.play();
+          next.paused = true;
+        }
+
+        activeAction = next;
+        activeName = name;
+        activeStaticHold = true;
+        return 0;
+      }
+
+      if (!force && activeName === name && !activeStaticHold && next.isRunning()) {
+        next.paused = false;
         next.setEffectiveTimeScale(targetScale);
         return getClipDuration(name) / targetScale;
       }
@@ -1729,6 +1785,7 @@ class ModelLoaderManager {
 
       if (activeAction && activeAction !== next) {
         next.enabled = true;
+        next.paused = false;
         next.setEffectiveTimeScale(targetScale);
         next.setEffectiveWeight(1);
         if (isWalkRunSwap) {
@@ -1747,6 +1804,7 @@ class ModelLoaderManager {
       } else {
         next.reset();
         next.enabled = true;
+        next.paused = false;
         next.setEffectiveTimeScale(targetScale);
         next.setEffectiveWeight(1);
         next.play();
@@ -1754,6 +1812,7 @@ class ModelLoaderManager {
 
       activeAction = next;
       activeName = name;
+      activeStaticHold = false;
       return getClipDuration(name) / targetScale;
     };
 

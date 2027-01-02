@@ -233,7 +233,7 @@ export const BUILDINGS_DATA = [
     maxLevel: 3,
     alchemyExtraChance: 15,
     interactAction: 'station_menu',
-    desc: 'Edificio Único: 15% / 30% / 45% de probabilidad de obtener +1 poción extra gratis al alquimizar.'
+    desc: 'Edificio Único: -15% / -30% / -45% costo en oro y +15% / +30% / +45% XP al destilar pociones.'
   },
   {
     id: 'private_shipyard',

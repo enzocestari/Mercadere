@@ -196,13 +196,14 @@ export const MASTERIES_DATA = [
         reqLevel: 3,
         reqSkillId: 'golpe_veta',
         name: 'Brazos de Hefesto',
-        desc: 'Mejora la velocidad de minería y tala junto con el crítico de herramientas por rango.',
+        desc: 'Reduce el costo de maná al talar y picar, y mejora la velocidad y crítico de herramientas por rango.',
         icon: '🪓',
         type: 'passive',
         maxRank: 3,
         energyCost: 0,
         cooldownSec: 0,
         effects: {
+          gatherManaReducePct: 18,
           gatherSpeedPct: 12,
           toolCritPct: 6
         }

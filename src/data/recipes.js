@@ -42,7 +42,7 @@ function defineRecipe(spec) {
       id: inp.id,
       qty: Math.max(1, Math.round(Number(inp.qty) || 1))
     })),
-    output: { ...spec.output },
+    output: spec.output.type === 'item' ? { ...spec.output, qty: 1 } : { ...spec.output },
     goldCost: Math.max(0, Math.round(Number(spec.goldCost) || 0)),
     reqWorkbench: Math.max(0, Math.round(Number(spec.reqWorkbench) || 0)),
     handCraftable: Boolean(spec.handCraftable),
@@ -182,7 +182,7 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Horno de Fundición',
     iconKey: 'furnace',
-    desc: 'Colócalo en tu Isla Privada para refinar mineral bruto con Madera (50% base + 1%/nivel).',
+    desc: 'Colócalo en tu Isla Privada para refinar mineral bruto con Madera (10 minerales → 1 refinado).',
     inputs: [{ id: 'piedra', qty: 8 }, { id: 'carbon', qty: 2 }],
     output: { type: 'item', id: 'kit_furnace', qty: 1 },
     goldCost: 0,
@@ -195,7 +195,7 @@ export const RECIPES_DATA = [
     rarity: 'common',
     name: 'Baúl de Almacenamiento',
     iconKey: 'storage_chest',
-    desc: 'Baúl Nv.1 (18 ranuras). Mejóralo en la Mesa de Crafteo con 4 de madera.',
+    desc: 'Baúl Nv.1 (18 ranuras). Mejóralo en la Mesa de Crafteo con madera.',
     inputs: [{ id: 'roble', qty: 6 }, { id: 'piedra', qty: 2 }],
     output: { type: 'item', id: 'kit_storage_chest', qty: 1 },
     goldCost: 0,
@@ -256,33 +256,72 @@ export const RECIPES_DATA = [
   }),
 
   // ==========================================================================
-  // 4. REFINADO DE MATERIALES EN MESA DE CRAFTEO
+  // 4. REFINADO Y SUBIDA DE TIER DE MATERIALES (10 → 1 EN CADA ESCALÓN)
   // ==========================================================================
   defineRecipe({
     id: 'craft_tablon',
     category: RECIPE_CATEGORIES.REFINED,
     rarity: 'common',
-    name: 'Tablón Labrado',
+    name: 'Tablón',
     iconKey: 'tablon_noble',
-    desc: 'Madera cepillada para arquitectura, astilleros, escudos y casas.',
-    inputs: [{ id: 'roble', qty: 2 }],
+    desc: '10 Troncos → 1 Tablón (Nv. 2) para arquitectura, astilleros, escudos y palos.',
+    inputs: [{ id: 'roble', qty: 10 }],
     output: { type: 'item', id: 'tablon_noble', qty: 1 },
     goldCost: 0,
     reqWorkbench: 1,
-    xp: 12
+    xp: 16
+  }),
+  defineRecipe({
+    id: 'craft_palo',
+    category: RECIPE_CATEGORIES.REFINED,
+    rarity: 'common',
+    name: 'Palo de Madera',
+    iconKey: 'roble',
+    desc: '10 Tablones → 1 Palo de Madera resistente para herramientas y armas.',
+    inputs: [{ id: 'tablon_noble', qty: 10 }],
+    output: { type: 'item', id: 'palo', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 1,
+    xp: 20
+  }),
+  defineRecipe({
+    id: 'craft_viga',
+    category: RECIPE_CATEGORIES.REFINED,
+    rarity: 'uncommon',
+    name: 'Viga',
+    iconKey: 'caoba',
+    desc: '10 Tablones → 1 Viga (Nv. 3) reforzada para obras y mejoras avanzadas.',
+    inputs: [{ id: 'tablon_noble', qty: 10 }],
+    output: { type: 'item', id: 'caoba', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 1,
+    xp: 24
+  }),
+  defineRecipe({
+    id: 'craft_viga_ebano',
+    category: RECIPE_CATEGORIES.REFINED,
+    rarity: 'rare',
+    name: 'Viga de Ébano',
+    iconKey: 'ebano',
+    desc: '10 Vigas → 1 Viga de Ébano (Nv. 4) casi indestructible para obras reales.',
+    inputs: [{ id: 'caoba', qty: 10 }],
+    output: { type: 'item', id: 'ebano', qty: 1 },
+    goldCost: 0,
+    reqWorkbench: 1,
+    xp: 34
   }),
   defineRecipe({
     id: 'craft_marmol',
     category: RECIPE_CATEGORIES.REFINED,
     rarity: 'common',
-    name: 'Bloque de Mármol',
+    name: 'Roca Pulida',
     iconKey: 'bloque_marmol',
-    desc: 'Caliza tallada para templos, almacenes y estatuas.',
-    inputs: [{ id: 'piedra', qty: 2 }],
+    desc: '10 Rocas → 1 Roca Pulida (Nv. 2) para templos, almacenes y estatuas.',
+    inputs: [{ id: 'piedra', qty: 10 }],
     output: { type: 'item', id: 'bloque_marmol', qty: 1 },
     goldCost: 0,
     reqWorkbench: 1,
-    xp: 14
+    xp: 18
   }),
   defineRecipe({
     id: 'craft_cuero',
@@ -290,26 +329,26 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Cuero Curtido',
     iconKey: 'cuero_curtido',
-    desc: 'Piel curtida con remaches para armaduras Guardia de la Llanura y bolsas.',
-    inputs: [{ id: 'piel_jabali', qty: 2 }],
+    desc: '10 Pieles de Jabalí → 1 Cuero Curtido para armaduras y bolsas.',
+    inputs: [{ id: 'piel_jabali', qty: 10 }],
     output: { type: 'item', id: 'cuero_curtido', qty: 1 },
     goldCost: 0,
     reqWorkbench: 1,
-    xp: 16
+    xp: 22
   }),
   defineRecipe({
     id: 'smelt_oricalco',
     category: RECIPE_CATEGORIES.REFINED,
     rarity: 'mythic',
-    name: 'Lingote de Oricalco',
+    name: 'Lingote de Mitril',
     iconKey: 'lingote_oricalco',
-    desc: 'Aleación mítica Nivel 3 forjada con Oricalco Refinado y Lingote de Oro Real.',
-    inputs: [{ id: 'oricalco_refinado', qty: 2 }, { id: 'lingote_oro', qty: 1 }],
+    desc: '10 Mitril Refinado + 1 Lingote de Oro Real → 1 Lingote de Mitril (Nv. 3).',
+    inputs: [{ id: 'oricalco_refinado', qty: 10 }, { id: 'lingote_oro', qty: 1 }],
     output: { type: 'item', id: 'lingote_oricalco', qty: 1 },
     goldCost: 30,
     reqWorkbench: 2,
     scrollItemId: 'receta_lingote_oricalco',
-    xp: 60
+    xp: 75
   }),
 
   // ==========================================================================
@@ -469,7 +508,7 @@ export const RECIPES_DATA = [
   }),
 
   // ==========================================================================
-  // 7. ALQUIMIA Y PROVISIONES
+  // 7. ALQUIMIA Y PROVISIONES (SIEMPRE ×1 · POCIÓN DE HP NO DA MANÁ)
   // ==========================================================================
   defineRecipe({
     id: 'craft_pan_dorado',
@@ -477,9 +516,9 @@ export const RECIPES_DATA = [
     rarity: 'common',
     name: 'Pan de Miel',
     iconKey: 'pan_dorado',
-    desc: 'Restaura +28 HP y +48 Energía al instante.',
+    desc: 'Alimento básico: restaura +25 HP y +35 Maná al instante.',
     inputs: [{ id: 'trigo', qty: 2 }],
-    output: { type: 'item', id: 'pan_dorado', qty: 2 },
+    output: { type: 'item', id: 'pan_dorado', qty: 1 },
     goldCost: 0,
     reqWorkbench: 0,
     xp: 12
@@ -490,9 +529,9 @@ export const RECIPES_DATA = [
     rarity: 'uncommon',
     name: 'Poción de Ambrosía',
     iconKey: 'pocion_ambrosia',
-    desc: 'Restaura +60 HP y +15 Energía en combate.',
+    desc: 'Poción de vida: restaura +60 HP al instante (no restaura maná).',
     inputs: [{ id: 'trigo', qty: 1 }, { id: 'hierba_olimpo', qty: 1 }],
-    output: { type: 'item', id: 'pocion_ambrosia', qty: 2 },
+    output: { type: 'item', id: 'pocion_ambrosia', qty: 1 },
     goldCost: 0,
     reqWorkbench: 0,
     xp: 18
@@ -503,9 +542,9 @@ export const RECIPES_DATA = [
     rarity: 'rare',
     name: 'Elíxir de Hermes',
     iconKey: 'elixir_vigor',
-    desc: 'Restaura +80 HP y +80 Energía.',
+    desc: 'Elíxir de maná: restaura +80 Maná al instante.',
     inputs: [{ id: 'cafe', qty: 1 }, { id: 'hierba_olimpo', qty: 1 }, { id: 'cuerno_satiro', qty: 1 }],
-    output: { type: 'item', id: 'elixir_vigor', qty: 2 },
+    output: { type: 'item', id: 'elixir_vigor', qty: 1 },
     goldCost: 10,
     reqWorkbench: 0,
     xp: 30
@@ -516,9 +555,9 @@ export const RECIPES_DATA = [
     rarity: 'epic',
     name: 'Néctar del Olimpo',
     iconKey: 'nectar_olimpo',
-    desc: 'Elíxir sagrado (+160 HP y +120 Energía). Descubrible o por pergamino.',
+    desc: 'Poción divina de vida: restaura +160 HP al instante (no restaura maná).',
     inputs: [{ id: 'resina_ambar', qty: 1 }, { id: 'especias', qty: 1 }, { id: 'hierba_olimpo', qty: 1 }],
-    output: { type: 'item', id: 'nectar_olimpo', qty: 2 },
+    output: { type: 'item', id: 'nectar_olimpo', qty: 1 },
     goldCost: 20,
     reqWorkbench: 0,
     scrollItemId: 'receta_nectar_olimpo',

@@ -169,8 +169,8 @@ export function renderAlchemyModal(ui, titleEl, tabsEl, bodyEl) {
         Prepara pociones y elíxires libremente si tienes los ingredientes. Al preparar una fórmula por primera vez queda registrada en tu Colección de Recetas.
         ${
           extraPct > 0
-            ? `<strong style="color:#7ee2aa"> · Torre Alquímica activa: ${extraPct}% de +1 poción extra.</strong>`
-            : ' Construye la Torre Alquímica en tu Isla Privada para pociones extra.'
+            ? `<strong style="color:#7ee2aa"> · Torre Alquímica activa: -${extraPct}% costo en oro y +${extraPct}% XP al destilar.</strong>`
+            : ' Construye la Torre Alquímica en tu Isla Privada para reducir costo y ganar más XP.'
         }
       </div>
     </div>
@@ -380,7 +380,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
     })
     .join('');
 
-  let resultHtml = '';
+  let resultHtml;
   if (state.carriedChest && (hasChestInSlot || matches.length === 0)) {
     const ch = chestUpgradeCheck;
     const canUp = Boolean(ch && ch.ok);
@@ -413,7 +413,7 @@ export function renderCraftModal(ui, titleEl, tabsEl, bodyEl) {
         const sel = activeRecipe && activeRecipe.id === r.id;
         const check = crafting.canCraft(r.id);
         const effGold = crafting.getEffectiveGoldCost(r);
-        let badge = '';
+        let badge;
         if (m.toolOwned) {
           badge = '<span class="craft-tag-belt">En cinturón</span>';
         } else if (m.alreadyOwned) {
@@ -679,7 +679,7 @@ function renderRecipesCollectionTab(ui, allEntries, benchLv, bodyEl) {
       })
       .join('');
 
-    let actionsHtml = '';
+    let actionsHtml;
     if (isGrid) {
       actionsHtml = `
         <button type="button" id="rec-load-grid" class="fab-craft-btn is-enabled">

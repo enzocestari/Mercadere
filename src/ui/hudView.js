@@ -468,7 +468,6 @@ export function refreshHUD(world) {
 
   const potionQty =
     (state.inventory.pocion_ambrosia || 0) +
-    (state.inventory.elixir_vigor || 0) +
     (state.inventory.nectar_olimpo || 0) +
     (state.inventory.pan_dorado || 0);
   const potEl = document.getElementById('hud-potion-count');

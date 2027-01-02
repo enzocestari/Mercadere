@@ -145,10 +145,10 @@ export function getMaxStack(GameData, kind, id) {
   if (kind !== 'item') return 1;
   const item = GameData.itemMap?.[id];
   if (!item) return 20;
-  if (item.category === 'consumable') return 10;
+  if (item.category === 'consumable') return 20;
   if (item.category === 'building') return 5;
-  if (item.category === 'forge_part') return 10;
-  return 30;
+  if (item.category === 'forge_part') return 20;
+  return 50;
 }
 
 export function getEntryMeta(GameData, entry) {
@@ -637,7 +637,7 @@ export function equipFromGrid(targetState, GameData, uid, forcedSlot = null) {
 
   if (hasPrev) {
     const [pw, ph] = getEntrySize(GameData, slot, prevId);
-    let dest = null;
+    let dest;
     if (canPlaceAt(withoutNew, oldPos.x, oldPos.y, pw, ph).fits) {
       dest = oldPos;
     } else {
@@ -690,7 +690,7 @@ export function unequipToGrid(targetState, GameData, slot, targetX = null, targe
   const curMeta = eqMeta[slot] || { refinePlus: 0, gemId: null };
 
   const [w, h] = getEntrySize(GameData, slot, curId);
-  let pos = null;
+  let pos;
 
   if (targetX !== null && targetY !== null) {
     const chk = canPlaceAt(bag, targetX, targetY, w, h);

@@ -49,60 +49,60 @@ export const BLACKSMITH_INGOT_RECIPES = Object.freeze([
     name: 'Lingote de Bronce',
     outputId: 'lingote_bronce',
     outputQty: 1,
-    inputs: [{ id: 'cobre_refinado', qty: 3 }, { id: 'carbon', qty: 2 }],
-    goldCost: 20,
-    xp: 24,
-    desc: 'Lingote Nivel 3 forjado con Cobre Refinado del Horno.'
+    inputs: [{ id: 'cobre_refinado', qty: 10 }, { id: 'carbon', qty: 2 }],
+    goldCost: 25,
+    xp: 32,
+    desc: '10 Cobre Refinado + 2 Carbón → 1 Lingote de Bronce (Nv. 3).'
   },
   {
     id: 'bs_ingot_hierro',
     name: 'Lingote de Hierro',
     outputId: 'lingote_hierro',
     outputQty: 1,
-    inputs: [{ id: 'hierro_refinado', qty: 3 }, { id: 'carbon', qty: 2 }],
-    goldCost: 30,
-    xp: 30,
-    desc: 'Lingote Nivel 3 forjado con Hierro Refinado del Horno.'
+    inputs: [{ id: 'hierro_refinado', qty: 10 }, { id: 'carbon', qty: 2 }],
+    goldCost: 35,
+    xp: 40,
+    desc: '10 Hierro Refinado + 2 Carbón → 1 Lingote de Hierro (Nv. 3).'
   },
   {
     id: 'bs_ingot_plata',
     name: 'Lingote de Plata',
     outputId: 'lingote_plata',
     outputQty: 1,
-    inputs: [{ id: 'plata_refinada', qty: 3 }, { id: 'carbon', qty: 2 }],
-    goldCost: 45,
-    xp: 38,
-    desc: 'Lingote Nivel 3 de plata rúnica para herramientas Nv.4 y reliquias.'
+    inputs: [{ id: 'plata_refinada', qty: 10 }, { id: 'carbon', qty: 2 }],
+    goldCost: 50,
+    xp: 48,
+    desc: '10 Plata Refinada + 2 Carbón → 1 Lingote de Plata (Nv. 3).'
   },
   {
     id: 'bs_ingot_acero',
     name: 'Lingote de Acero',
     outputId: 'lingote_acero',
     outputQty: 1,
-    inputs: [{ id: 'hierro_refinado', qty: 3 }, { id: 'carbon', qty: 3 }],
-    goldCost: 58,
-    xp: 44,
-    desc: 'Acero templado Nivel 3 para herramientas Nv.5 y refinado +7.'
+    inputs: [{ id: 'hierro_refinado', qty: 10 }, { id: 'carbon', qty: 5 }],
+    goldCost: 65,
+    xp: 56,
+    desc: '10 Hierro Refinado + 5 Carbón → 1 Lingote de Acero (Nv. 3).'
   },
   {
     id: 'bs_ingot_oro',
     name: 'Lingote de Oro Real',
     outputId: 'lingote_oro',
     outputQty: 1,
-    inputs: [{ id: 'oro_refinado', qty: 3 }, { id: 'carbon', qty: 2 }],
-    goldCost: 80,
-    xp: 52,
-    desc: 'Lingote Nivel 3 de oro puro para joyas, reliquias y refinado +8.'
+    inputs: [{ id: 'oro_refinado', qty: 10 }, { id: 'carbon', qty: 2 }],
+    goldCost: 90,
+    xp: 66,
+    desc: '10 Oro Refinado + 2 Carbón → 1 Lingote de Oro Real (Nv. 3).'
   },
   {
     id: 'bs_ingot_oricalco',
     name: 'Lingote de Mitril',
     outputId: 'lingote_oricalco',
     outputQty: 1,
-    inputs: [{ id: 'oricalco_refinado', qty: 3 }, { id: 'lingote_oro', qty: 1 }],
-    goldCost: 140,
-    xp: 75,
-    desc: 'Lingote Nivel 3 mítico para herramientas Nv.6 y refinado +9.'
+    inputs: [{ id: 'oricalco_refinado', qty: 10 }, { id: 'lingote_oro', qty: 1 }],
+    goldCost: 150,
+    xp: 90,
+    desc: '10 Mitril Refinado + 1 Lingote de Oro Real → 1 Lingote de Mitril (Nv. 3).'
   }
 ]);
 
@@ -290,8 +290,12 @@ export class CraftingSystem {
   getEffectiveGoldCost(recipe) {
     const base = recipe?.goldCost || 0;
     if (base <= 0) return 0;
-    const discPct = getPlayerStats().refugeBonuses?.craftGoldDiscountPct || 0;
-    return Math.max(0, Math.round(base * (1 - discPct / 100)));
+    const rb = getPlayerStats().refugeBonuses;
+    const baseDiscPct = rb?.craftGoldDiscountPct || 0;
+    const alchDiscPct =
+      recipe?.category === 'consumable' ? Math.round((rb?.alchemyExtraChance || 0) * 100) : 0;
+    const totalDiscPct = Math.min(75, baseDiscPct + alchDiscPct);
+    return Math.max(0, Math.round(base * (1 - totalDiscPct / 100)));
   }
 
   canCraft(recipeId) {
@@ -375,26 +379,13 @@ export class CraftingSystem {
     let outputAdded = 0;
 
     if (r.output.type === 'item') {
-      const baseQty = Math.max(1, r.output.qty || 1);
-      let extra = 0;
-      if (r.category === 'consumable') {
-        const alchChance = statsBefore.refugeBonuses?.alchemyExtraChance || 0;
-        if (alchChance > 0 && Math.random() < alchChance) extra += 1;
-      } else if (r.category !== 'building') {
-        const bonusChance = Math.min(0.45, (statsBefore.craftBonusPct || 0) / 180);
-        if (bonusChance > 0 && Math.random() < bonusChance) extra += 1;
-      }
-      const added = addItem(r.output.id, baseQty + extra);
+      const added = addItem(r.output.id, 1);
       outputAdded = added;
-      masterwork = added > baseQty;
       const item = GameData.itemMap[r.output.id];
-      message = masterwork
-        ? (r.category === 'consumable'
-            ? `⚗️ ¡Torre Alquímica! Obtuviste ×${added} ${item.name} (+1 gratis)`
-            : `✨ ¡Obra Maestra! Creaste ×${added} ${item.name}`)
-        : item?.category === 'building'
+      message =
+        item?.category === 'building'
           ? `Creaste ${item.name} (guardado en Edificios)`
-          : `Creaste ×${added} ${item.name}`;
+          : `Creaste ×1 ${item?.name || r.name}`;
     } else if (r.output.type === 'tool') {
       const toolKey = r.output.id;
       const targetLv = Math.max(1, r.output.level || 1);
@@ -457,7 +448,13 @@ export class CraftingSystem {
 
     state.stats.itemsCrafted = (state.stats.itemsCrafted || 0) + 1;
 
-    const xpGain = Math.round((r.xp || 15) * (1 + (statsBefore.craftBonusPct || 0) / 100));
+    const alchXpBonusPct =
+      r.category === 'consumable'
+        ? Math.round((statsBefore.refugeBonuses?.alchemyExtraChance || 0) * 100)
+        : 0;
+    const xpGain = Math.round(
+      (r.xp || 15) * (1 + ((statsBefore.craftBonusPct || 0) + alchXpBonusPct) / 100)
+    );
     const leveled = addXP(xpGain);
 
     if (!silent) {

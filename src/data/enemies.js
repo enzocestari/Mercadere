@@ -547,8 +547,8 @@ export const ENEMIES_DATA = {
       armors: [{ kind: 'bronze', name: 'Peto del Laberinto', defBonus: 4, color: 0x7c4a21 }]
     },
     drops: [
-      { id: 'cuerno_satiro', chance: 0.95, minQty: 2, maxQty: 3 },
-      { id: 'piel_jabali', chance: 0.90, minQty: 2, maxQty: 3 },
+      { id: 'cuerno_satiro', chance: 0.95, minQty: 1, maxQty: 1 },
+      { id: 'piel_jabali', chance: 0.90, minQty: 1, maxQty: 1 },
       { id: 'pocion_ambrosia', chance: 0.65 },
       // Pergaminos de Recetas aprendibles (Set Guardia de la Llanura)
       { id: 'receta_maza_llanura', chance: 0.55, isRecipeScroll: true },
@@ -604,9 +604,9 @@ export const ENEMIES_DATA = {
       armors: [{ kind: 'iron', name: 'Coraza de Fragua', defBonus: 5, color: 0x475569 }]
     },
     drops: [
-      { id: 'hueso_antiguo', chance: 0.95, minQty: 2, maxQty: 3 },
+      { id: 'hueso_antiguo', chance: 0.95, minQty: 1, maxQty: 1 },
       { id: 'pieza_empunadura_espartana', chance: 0.68 },
-      { id: 'plata', chance: 0.80, minQty: 2, maxQty: 3 },
+      { id: 'plata', chance: 0.80, minQty: 1, maxQty: 1 },
       { id: 'elixir_vigor', chance: 0.60 },
       // Pergaminos de Recetas aprendibles (Alquimia, Lujo y Set)
       { id: 'receta_nectar_olimpo', chance: 0.60, isRecipeScroll: true },
@@ -655,10 +655,10 @@ export const ENEMIES_DATA = {
     goldMin: 210,
     goldMax: 340,
     drops: [
-      { id: 'nucleo_obsidiana', chance: 1.0, minQty: 2, maxQty: 3 },
+      { id: 'nucleo_obsidiana', chance: 1.0, minQty: 1, maxQty: 1 },
       { id: 'pieza_nucleo_forja', chance: 0.85 },
-      { id: 'rubi', chance: 0.78, minQty: 1, maxQty: 2 },
-      { id: 'mitril', chance: 0.65, minQty: 1, maxQty: 2 },
+      { id: 'rubi', chance: 0.78, minQty: 1, maxQty: 1 },
+      { id: 'mitril', chance: 0.65, minQty: 1, maxQty: 1 },
       { id: 'nectar_olimpo', chance: 0.55 },
       // Pergaminos de Recetas míticas aprendibles
       { id: 'receta_lingote_oricalco', chance: 0.65, isRecipeScroll: true },

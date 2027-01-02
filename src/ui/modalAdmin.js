@@ -1404,7 +1404,7 @@ function buildMailboxTabHTML() {
           ? GameData.tools?.[mailboxUI.toolId]?.baseCode || ''
           : '';
 
-  let composerFieldsHtml = '';
+  let composerFieldsHtml;
 
   if (mailboxUI.category === 'gear') {
     composerFieldsHtml = `
@@ -1777,7 +1777,7 @@ function renderAdminModal() {
     const hasEqW = Boolean(eqW && eqW !== 'none');
     const ownMailboxCount = getAdminChestCount();
 
-    let contentHtml = '';
+    let contentHtml;
 
     if (adminTab === 'hero') {
       contentHtml = `
@@ -2609,7 +2609,7 @@ function renderAdminModal() {
       });
 
       sheet.querySelector('#adm-mail-send-btn')?.addEventListener('click', () => {
-        let payload = null;
+        let payload;
         if (mailboxUI.category === 'gear') {
           payload = {
             kind: mailboxUI.gearSlot,

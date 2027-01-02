@@ -202,12 +202,16 @@ export function createHeroRig3D() {
       armorMat.emissiveIntensity = hurt ? 0.85 : 0;
 
       const stride = p.moving ? Math.sin(p.walkCycle * 11) : 0;
-      const bob = p.moving ? Math.abs(stride) * 2.6 : Math.sin(timeSec * 2.8) * 0.7;
+      const bob = p.moving ? Math.abs(stride) * 2.6 : 0;
       body.position.y = bob;
       legL.rotation.x = stride * 0.65;
       legR.rotation.x = -stride * 0.65;
-      capePivot.rotation.x = (p.moving ? 0.45 : 0.14) + Math.sin(timeSec * 5 + p.walkCycle * 6) * 0.14;
-      plumePivot.rotation.x = Math.sin(timeSec * 4.5 + p.walkCycle * 5) * 0.08;
+      capePivot.rotation.x = p.moving
+        ? 0.45 + Math.sin(timeSec * 5 + p.walkCycle * 6) * 0.14
+        : 0.12;
+      plumePivot.rotation.x = p.moving
+        ? Math.sin(timeSec * 4.5 + p.walkCycle * 5) * 0.08
+        : 0;
 
       if (p.swingTimer > 0) {
         if (p.swingType === 'whirlwind') {

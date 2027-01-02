@@ -11,6 +11,7 @@
 import {
   GameData,
   state,
+  getPlayerStats,
   addItem,
   addGearToBag,
   recordGathered,
@@ -213,11 +214,9 @@ export class WorldLootSystem {
   }
 
   /**
-   * Lanza la fuente de botín de un enemigo común, Élite o Monstruo Final:
-   * - Oro en 1–4 pilas físicas.
-   * - Materiales y piezas de forja respetando minQty/maxQty.
-   * - Pergaminos de recetas (exclusivos de Monstruos Finales, priorizando recetas aún no aprendidas).
-   * - Equipo 3D (.glb) estrictamente validado.
+   * Lanza el botín de un enemigo común, Élite o Monstruo Final:
+   * - 1 pila física de oro (con bonificación de maestría Bolsa de Dracmas).
+   * - Estrictamente 1 único drop por enemigo (cantidad = 1): equipo 3D, pergamino o material.
    */
   spawnEnemyLootFountain(en, def, world) {
     if (!en || !def || !world) return;
@@ -225,29 +224,17 @@ export class WorldLootSystem {
     const island = world.island;
     const isBoss = Boolean(en.isBoss || def.isBoss);
     const isElite = Boolean(en.isHeroElite || def.isElite);
-    const spread = isBoss ? 1.42 : isElite ? 1.24 : 1.0;
+    const spread = isBoss ? 1.32 : isElite ? 1.18 : 1.0;
     const chanceBoost = Number(en.dropChanceBoost) || 0;
 
-    // 1. Oro físico (usa rangos ya escalados de la instancia en combat.js)
+    // 1. Oro físico (1 sola pila + bono de maestría Bolsa de Dracmas)
     const goldMin = en.goldMin ?? def.goldMin ?? 6;
     const goldMax = en.goldMax ?? def.goldMax ?? goldMin;
-    const totalGold = rollInt(goldMin, goldMax);
-    const piles = isBoss ? 4 : isElite ? 2 : 1;
+    const goldPct = getPlayerStats()?.masteryBonuses?.goldPct || 0;
+    const totalGold = Math.max(1, Math.round(rollInt(goldMin, goldMax) * (1 + goldPct / 100)));
+    this.spawnGold(en.x, en.y, totalGold, island, spread);
 
-    let remGold = totalGold;
-    for (let p = 0; p < piles; p++) {
-      const share =
-        p === piles - 1
-          ? remGold
-          : Math.max(8, Math.round((remGold / (piles - p)) * (0.8 + Math.random() * 0.4)));
-      const clampedShare = Math.min(remGold, share);
-      remGold -= clampedShare;
-      if (clampedShare > 0) {
-        this.spawnGold(en.x, en.y, clampedShare, island, spread);
-      }
-    }
-
-    // 2. Materiales, consumibles y pergaminos de recetas
+    // 2. Separar tabla de drops válidos (máximo 1 drop total por enemigo, siempre qty = 1)
     const regularDrops = [];
     const scrollDrops = [];
     for (const d of def.drops || []) {
@@ -260,56 +247,43 @@ export class WorldLootSystem {
       }
     }
 
-    for (const { drop } of regularDrops) {
-      const chance = Math.min(0.98, (drop.chance || 0) + chanceBoost);
-      if (Math.random() <= chance) {
-        const qty = rollInt(drop.minQty || 1, drop.maxQty || drop.minQty || 1);
-        this.spawnItem(en.x, en.y, drop.id, qty, island, spread);
+    // Prioridad A: Equipo 3D (.glb) raro (si sale, consume el único drop del enemigo)
+    const validGearDrops = (def.gearDrops || []).filter(
+      (gd) => gd && isValidGlbGearId(gd.id) && gd.id !== 'none'
+    );
+    if (validGearDrops.length > 0) {
+      const pickedGear = validGearDrops[Math.floor(Math.random() * validGearDrops.length)];
+      const gearChance = Math.min(0.45, ((pickedGear.chance || 0) + chanceBoost) * 0.72);
+      if (Math.random() <= gearChance) {
+        if (this.spawnGear(en.x, en.y, pickedGear.slot, pickedGear.id, island, spread)) {
+          return;
+        }
       }
     }
 
-    // 3. Pergaminos de recetas (Élites y Monstruos Finales — enseñan fórmula limpia sin bloquear crafteo manual)
+    // Prioridad B: Pergamino de receta en Jefes y Élites (máximo 1, consume el único drop)
     if (isBoss && scrollDrops.length > 0) {
       const unlearnedPool = scrollDrops.filter(({ itemDef }) => {
         const alreadyLearned = itemDef.teachesRecipeId && hasLearnedRecipe(itemDef.teachesRecipeId);
         const alreadyInBag = (state.inventory?.[itemDef.id] || 0) > 0;
         return !alreadyLearned && !alreadyInBag;
       });
-
-      const droppedScrollIds = new Set();
-
-      // Tirada normal priorizando los no conocidos aún
-      for (const { drop, itemDef } of scrollDrops) {
-        const isUnlearned = unlearnedPool.some((u) => u.itemDef.id === itemDef.id);
-        const effectiveChance = isUnlearned
-          ? Math.min(0.95, (drop.chance || 0.45) + 0.12)
-          : Math.max(0.12, (drop.chance || 0.4) * 0.35);
-
-        if (Math.random() <= effectiveChance && !droppedScrollIds.has(itemDef.id)) {
-          this.spawnItem(en.x, en.y, itemDef.id, 1, island, spread * 1.05);
-          droppedScrollIds.add(itemDef.id);
-          if (droppedScrollIds.size >= 2) break;
+      const pool = unlearnedPool.length > 0 ? unlearnedPool : scrollDrops;
+      const scrollChance = unlearnedPool.length > 0 ? 0.55 : 0.20;
+      if (Math.random() <= scrollChance) {
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        if (picked && this.spawnItem(en.x, en.y, picked.itemDef.id, 1, island, spread * 1.05)) {
+          world.addFloatingText(en.x, en.y - 72, '¡Pergamino de Receta!', '#fde047');
+          return;
         }
       }
-
-      // Garantía: si el jefe aún tiene recetas sin conocer y ninguna salió, asegurar 1 pergamino nuevo
-      if (droppedScrollIds.size === 0 && unlearnedPool.length > 0) {
-        const guaranteed = unlearnedPool[Math.floor(Math.random() * unlearnedPool.length)];
-        this.spawnItem(en.x, en.y, guaranteed.itemDef.id, 1, island, spread * 1.08);
-        droppedScrollIds.add(guaranteed.itemDef.id);
-      }
-
-      if (droppedScrollIds.size > 0) {
-        world.addFloatingText(en.x, en.y - 72, '¡Pergamino de Receta!', '#fde047');
-      }
     } else if (isElite && !isBoss) {
-      // Élites también pueden soltar pergaminos de recetas acordes a su tier (priorizando no conocidos)
       const eliteScrollPool = (GameData.items || []).filter(
         (it) =>
           isRecipeScroll(it) &&
           (it.tier || 1) <= Math.max(2, (def.tier || 1) + 1)
       );
-      if (eliteScrollPool.length > 0 && Math.random() < 0.34) {
+      if (eliteScrollPool.length > 0 && Math.random() < 0.22) {
         const unlearned = eliteScrollPool.filter(
           (it) =>
             !(it.teachesRecipeId && hasLearnedRecipe(it.teachesRecipeId)) &&
@@ -317,32 +291,37 @@ export class WorldLootSystem {
         );
         const pickFrom = unlearned.length > 0 ? unlearned : eliteScrollPool;
         const picked = pickFrom[Math.floor(Math.random() * pickFrom.length)];
-        if (picked) {
-          this.spawnItem(en.x, en.y, picked.id, 1, island, spread * 1.02);
+        if (picked && this.spawnItem(en.x, en.y, picked.id, 1, island, spread * 1.02)) {
           world.addFloatingText(en.x, en.y - 70, '¡Pergamino de Receta!', '#fde047');
+          return;
         }
       }
     }
 
-    // 4. Pieza de forja garantizada en Élites (no jefes)
-    if (isElite && !isBoss) {
-      const bonusPart = def.tier >= 3 ? 'pieza_empunadura_espartana' : 'pieza_asta_hierro';
-      this.spawnItem(en.x, en.y, bonusPart, 1, island, spread);
+    // Prioridad C: 1 único material o consumible (qty = 1 siempre) por selección ponderada
+    if (regularDrops.length === 0) return;
+
+    // Enemigos comunes tienen ~68% de soltar su 1 drop (más exigente farmear); Élites y Jefes 100%
+    const overallDropChance = isBoss || isElite ? 1.0 : Math.min(0.85, 0.68 + chanceBoost);
+    if (Math.random() > overallDropChance) return;
+
+    let totalWeight = 0;
+    for (let i = 0; i < regularDrops.length; i++) {
+      totalWeight += Math.max(0.05, Number(regularDrops[i].drop.chance) || 0.1);
     }
 
-    // 5. Equipo 3D (.glb) estrictamente validado
-    let gearDroppedCount = 0;
-    const maxGearDrops = isBoss ? 2 : 1;
-    for (const gd of def.gearDrops || []) {
-      if (gearDroppedCount >= maxGearDrops) break;
-      if (!isValidGlbGearId(gd.id) || gd.id === 'none') continue;
-
-      const chance = Math.min(0.85, (gd.chance || 0) + chanceBoost);
-      if (Math.random() <= chance) {
-        if (this.spawnGear(en.x, en.y, gd.slot, gd.id, island, spread)) {
-          gearDroppedCount++;
-        }
+    let roll = Math.random() * totalWeight;
+    let chosen = regularDrops[regularDrops.length - 1];
+    for (let i = 0; i < regularDrops.length; i++) {
+      roll -= Math.max(0.05, Number(regularDrops[i].drop.chance) || 0.1);
+      if (roll <= 0) {
+        chosen = regularDrops[i];
+        break;
       }
+    }
+
+    if (chosen) {
+      this.spawnItem(en.x, en.y, chosen.drop.id, 1, island, spread);
     }
   }
 

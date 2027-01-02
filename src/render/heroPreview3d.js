@@ -12,7 +12,8 @@ import { bus } from '../core/eventBus.js';
 import {
   modelLoader,
   syncHeroVisualEquipment,
-  createMetallicEnvMap
+  createMetallicEnvMap,
+  HERO_ANIM_CONFIG
 } from './modelLoader.js';
 import { createHeldItemMesh3D, createProceduralArmorPiece3D } from './meshes3d.js';
 
@@ -300,7 +301,10 @@ class HeroPreview3D {
       this.heroRig.root.traverse((ch) => {
         if (ch.isSkinnedMesh) ch.frustumCulled = false;
       });
-      this.heroRig.setAnimation('idle', true);
+      this.heroRig._idlePhase = 'pause';
+      this.heroRig._idleTimer = 0;
+      this.heroRig._idleBreathDur = 0;
+      this.heroRig.setAnimation('idle', true, { staticHold: true, holdTime: 0 });
       this.scene.add(this.heroRig.root);
       this.equipDirty = true;
       return true;
@@ -456,6 +460,30 @@ class HeroPreview3D {
 
         if (this.ensureHeroRig()) {
           if (this.equipDirty) this.syncEquipment();
+          this.heroRig._idleTimer = (this.heroRig._idleTimer || 0) + dt;
+          const pauseSec = (HERO_ANIM_CONFIG.IDLE_STATIC_PAUSE_SEC || 4.5) + 0.5;
+          if (this.heroRig._idlePhase !== 'breathe') {
+            if (this.heroRig._idleTimer >= pauseSec) {
+              this.heroRig._idlePhase = 'breathe';
+              this.heroRig._idleTimer = 0;
+              this.heroRig._idleBreathDur = this.heroRig.setAnimation('idle', true, {
+                loop: THREE.LoopOnce,
+                clampWhenFinished: true,
+                timeScale: HERO_ANIM_CONFIG.IDLE_PLAY_TIMESCALE || 0.78,
+                fadeDuration: 0.25
+              });
+            }
+          } else {
+            const breathDur = Math.max(0.6, this.heroRig._idleBreathDur || 2.0);
+            if (this.heroRig._idleTimer >= breathDur) {
+              this.heroRig._idlePhase = 'pause';
+              this.heroRig._idleTimer = 0;
+              this.heroRig.setAnimation('idle', false, {
+                staticHold: true,
+                fadeDuration: 0.25
+              });
+            }
+          }
           this.heroRig.root.rotation.y = this.yaw;
           this.heroRig.update(dt);
         }

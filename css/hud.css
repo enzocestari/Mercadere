@@ -1047,7 +1047,7 @@
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 28;
+  z-index: 75;
   opacity: 0;
   box-shadow: inset 0 0 65px 18px rgba(220, 38, 38, 0.65);
   transition: opacity 0.2s ease;

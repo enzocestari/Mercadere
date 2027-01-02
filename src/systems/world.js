@@ -1768,11 +1768,13 @@ export class WorldSystem {
 
     const stats = getPlayerStats();
     const gatherSpeedPct = stats.masteryBonuses?.gatherSpeedPct || 0;
+    const gatherManaReducePct = Math.min(75, stats.masteryBonuses?.gatherManaReducePct || 0);
     const effectiveDuration = Math.max(1.8, profile.duration / (1 + gatherSpeedPct / 100));
 
     const computeGatherMana = (isAuto, energyCost, duration) => {
       const mult = isAuto ? CONFIG.PLAYER.AUTO_GATHER_MANA_MULT : 1;
-      const unitManaCost = energyCost * mult;
+      const reducedBase = energyCost * (1 - gatherManaReducePct / 100);
+      const unitManaCost = Math.max(1, +(reducedBase * mult).toFixed(1));
       return {
         unitManaCost,
         manaPerSec: unitManaCost / Math.max(1, duration)
@@ -1860,7 +1862,10 @@ export class WorldSystem {
         return false;
       }
       this.gatherSession.auto = true;
-      const unitManaCost = this.gatherSession.energyCost * CONFIG.PLAYER.AUTO_GATHER_MANA_MULT;
+      const stats = getPlayerStats();
+      const reducePct = Math.min(75, stats.masteryBonuses?.gatherManaReducePct || 0);
+      const reducedBase = this.gatherSession.energyCost * (1 - reducePct / 100);
+      const unitManaCost = Math.max(1, +(reducedBase * CONFIG.PLAYER.AUTO_GATHER_MANA_MULT).toFixed(1));
       this.gatherSession.unitManaCost = unitManaCost;
       this.gatherSession.manaPerSec = unitManaCost / Math.max(1, this.gatherSession.duration);
       audio.playPlant();
@@ -1943,12 +1948,12 @@ export class WorldSystem {
       return;
     }
 
-    const manaDrain = (s.manaPerSec || 0.7) * dt;
+    const manaDrain = (s.manaPerSec || 1.2) * dt;
     state.energy = Math.max(0, state.energy - manaDrain);
     if (state.energy <= 0.05) {
       state.energy = 0;
       this.noEnergy();
-      emitBus('toast', s.isTree ? 'Sin maná · Auto-talar detenido.' : 'Sin maná · Auto-minar detenido.');
+      emitBus('toast', s.isTree ? 'Sin maná · Tala detenida.' : 'Sin maná · Minería detenida.');
       this.cancelGather('energy');
       saveGame();
       return;
@@ -1979,7 +1984,21 @@ export class WorldSystem {
       if (s.isTree) audio.playChop();
       else audio.playMine();
 
-      this.renderer.triggerShake(s.isTree ? 1.5 : 2.1);
+      // Crítico de herramienta (Maestría Maestro Forjador: Brazos de Hefesto + Ojo del Artesano)
+      const gStats = getPlayerStats();
+      const toolCritPct = !s.bareHand ? (gStats.masteryBonuses?.toolCritPct || 0) : 0;
+      const toolCritDmgPct = gStats.masteryBonuses?.toolCritDmgPct || 0;
+      const isToolCrit = toolCritPct > 0 && Math.random() * 100 < toolCritPct;
+      if (isToolCrit) {
+        const bonusProg = s.duration * (0.20 * (1 + toolCritDmgPct / 100));
+        s.elapsed += bonusProg;
+        this.addFloatingText(node.x, node.y - 34, '⚡ ¡Crítico!', '#fde047');
+        this.spawnParticles(node.x, node.y - 16, '#fde047', 10, 'shard');
+        this.renderer.triggerShake(3.2);
+      } else {
+        this.renderer.triggerShake(s.isTree ? 1.5 : 2.1);
+      }
+
       const sparkColor =
         node.item === 'oro_mineral'
           ? '#f5c84c'

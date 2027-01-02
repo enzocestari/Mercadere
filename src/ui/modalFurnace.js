@@ -85,8 +85,8 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
             ? `<div class="furnace-last-result ${f.lastResult.ok ? 'ok' : 'fail'}">
                 ${
                   f.lastResult.ok
-                    ? `✓ Último ciclo exitoso (${f.lastResult.successPct}%): +1 ${GameData.itemMap[f.lastResult.outputId]?.name || f.lastResult.outputId}`
-                    : `✕ Último ciclo fallido (${f.lastResult.successPct}%): el mineral se perdió en escoria.`
+                    ? `✓ Último ciclo exitoso (${f.lastResult.successPct ?? f.lastResult.chancePct ?? prob.successPct}%): +1 ${GameData.itemMap[f.lastResult.outputId]?.name || f.lastResult.outputId}`
+                    : `✕ Último ciclo fallido (${f.lastResult.successPct ?? f.lastResult.chancePct ?? prob.successPct}%): el mineral se perdió en escoria.`
                 }
               </div>`
             : ''
@@ -122,7 +122,7 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
             </span>
             <span class="furnace-rec-meta">
               <strong>${r.name}</strong>
-              <small>${locked ? `Requiere Horno Nv.${r.minLevel}` : `${oreObj?.name || r.oreId}: ${haveOre}`}</small>
+              <small>${locked ? `Requiere Horno Nv.${r.minLevel}` : `${oreObj?.name || r.oreId}: ${haveOre}/${r.oreQty}`}</small>
             </span>
           </button>
         `;
@@ -135,6 +135,7 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
   const loadCard = document.createElement('div');
   loadCard.className = 'card card-col';
   const haveOre = state.inventory[rec.oreId] || 0;
+  const batchOre = rec.oreQty || 10;
   loadCard.innerHTML = `
     <div class="section-heading">
       <span>2. Cargar Mineral Bruto y Madera</span>
@@ -148,12 +149,12 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
         </span>
         <div>
           <div class="card-title" style="font-size:13px">${oreItem?.name || rec.oreId}</div>
-          <div class="card-sub">En mochila: <strong>${haveOre}</strong> · En horno: <strong>${f.oreCount}</strong></div>
+          <div class="card-sub">En mochila: <strong>${haveOre}</strong> · En horno: <strong>${f.oreCount}/${batchOre}</strong></div>
         </div>
       </div>
       <div class="furnace-load-btns">
-        <button type="button" class="btn btn-primary btn-sm" id="fn-load-ore-2" ${haveOre <= 0 ? 'disabled' : ''}>
-          Cargar ×${Math.min(2, haveOre || 2)}
+        <button type="button" class="btn btn-primary btn-sm" id="fn-load-ore-batch" ${haveOre <= 0 ? 'disabled' : ''}>
+          Cargar ×${Math.min(batchOre, haveOre || batchOre)}
         </button>
         <button type="button" class="btn btn-ghost btn-sm" id="fn-load-ore-all" ${haveOre <= 0 ? 'disabled' : ''}>
           Cargar Todo
@@ -215,8 +216,8 @@ export function renderFurnaceModal(ui, titleEl, tabsEl, bodyEl) {
     };
   });
 
-  loadCard.querySelector('#fn-load-ore-2').onclick = () => {
-    refuge.loadOre(c.uid, 2, lv);
+  loadCard.querySelector('#fn-load-ore-batch').onclick = () => {
+    refuge.loadOre(c.uid, batchOre, lv);
     ui.refreshHUD();
     ui.renderModal();
   };

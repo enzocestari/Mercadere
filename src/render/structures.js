@@ -4,7 +4,7 @@ import { CONFIG } from '../config/constants.js';
 // Renders both classical island buildings AND all player-built structures + live build blueprint ghost
 
 export function drawTownBuilding(ctx, b, timeSec) {
-  const { x, y, w, h, type, roofColor, label, icon } = b;
+  const { x, y, w, h, type, roofColor, label } = b;
 
   // 1. Directional cast shadow
   ctx.fillStyle = 'rgba(12, 16, 20, 0.34)';

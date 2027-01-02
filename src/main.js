@@ -281,12 +281,13 @@ function boot() {
     last = now;
 
     if (!isTabHidden) {
-      const paused = !gameStarted || ui.isBlockingOverlay();
-      const moveVec = paused
+      const inputBlocked = !gameStarted || ui.isBlockingOverlay();
+      const simPaused = !gameStarted || ui.isSailing;
+      const moveVec = inputBlocked
         ? { x: 0, y: 0, magnitude: 0, manual: false }
         : input.getMoveVector();
 
-      world.update(dt, moveVec, paused);
+      world.update(dt, moveVec, simPaused);
       renderer.render(world, now / 1000);
 
       hudTick += dt;

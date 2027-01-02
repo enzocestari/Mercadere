@@ -176,7 +176,7 @@ function applyDamageToEnemy(enemy, rawDamage, world, ui, { isCrit = false, label
   return dmgAfterDef;
 }
 
-function hitResourceNode(node, gatherMult, bonusDropPct, world, ui) {
+function hitResourceNode(node, gatherMult, bonusDropPct, world, _ui) {
   if (!node || node.depleted) return false;
   const nPos = getPos(node);
   const strikes = Math.max(1, Math.round(gatherMult));

@@ -81,6 +81,7 @@ export class InputManager {
     };
 
     joyZone.addEventListener('touchstart', (e) => {
+      if (this.callbacks.isBlocked?.()) return;
       e.preventDefault();
       audio.unlock();
       if (this.joyTouchId !== null) return;
@@ -91,6 +92,7 @@ export class InputManager {
     }, { passive: false });
 
     joyZone.addEventListener('touchmove', (e) => {
+      if (this.joyTouchId === null) return;
       e.preventDefault();
       for (const t of e.changedTouches) {
         if (t.identifier === this.joyTouchId) {
@@ -112,6 +114,7 @@ export class InputManager {
     joyZone.addEventListener('touchcancel', handleTouchEnd);
 
     joyZone.addEventListener('mousedown', (e) => {
+      if (this.callbacks.isBlocked?.()) return;
       e.stopPropagation();
       audio.unlock();
       this.mouseJoyActive = true;

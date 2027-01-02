@@ -33,6 +33,7 @@ const EFFECT_META = {
   hpRegenPerSec: { label: 'Regen. de vida', format: (v) => `+${trimNum(v)}/s` },
   gatherDmgMult: { label: 'Poder de recolección', format: (v) => `${Math.round(v * 100)}%` },
   bonusDropPct: { label: 'Botín adicional', format: (v) => `+${trimNum(v)}%` },
+  gatherManaReducePct: { label: 'Ahorro maná tala/mina', format: (v) => `-${trimNum(v)}%` },
   gatherSpeedPct: { label: 'Vel. minería y tala', format: (v) => `+${trimNum(v)}%` },
   toolCritPct: { label: 'Crítico herramientas', format: (v) => `+${trimNum(v)}%` },
   doubleDropPct: { label: 'Doble recurso', format: (v) => `+${trimNum(v)}%` },

@@ -18,14 +18,15 @@ export const FABRICAR_CATEGORIES = Object.freeze([
 export const GRID_RECIPES = [
   {
     id: 'grid_tablon',
-    name: 'Tablón Labrado',
+    name: 'Tablón',
     category: 'materials',
     rarity: 'common',
     iconKey: 'tablon_noble',
-    output: { id: 'tablon_noble', qty: 4 },
+    output: { id: 'tablon_noble', qty: 1 },
     pattern: ['W'],
     key: { W: 'roble' },
-    desc: 'Madera de Olivo cortada en 4 tablones listos para fabricar.'
+    ingredients: { roble: 10 },
+    desc: '10 Troncos → 1 Tablón (Nv. 2) listo para fabricar.'
   },
   {
     id: 'grid_palo',
@@ -33,13 +34,38 @@ export const GRID_RECIPES = [
     category: 'materials',
     rarity: 'common',
     iconKey: 'roble',
-    output: { id: 'palo', qty: 4 },
+    output: { id: 'palo', qty: 1 },
     pattern: [
       'P',
       'P'
     ],
     key: { P: 'tablon_noble' },
-    desc: 'Mangos resistentes para herramientas, armas y antorchas.'
+    ingredients: { tablon_noble: 10 },
+    desc: '10 Tablones → 1 Palo de Madera resistente para herramientas y armas.'
+  },
+  {
+    id: 'grid_viga',
+    name: 'Viga',
+    category: 'materials',
+    rarity: 'uncommon',
+    iconKey: 'caoba',
+    output: { id: 'caoba', qty: 1 },
+    pattern: ['PPP'],
+    key: { P: 'tablon_noble' },
+    ingredients: { tablon_noble: 10 },
+    desc: '10 Tablones → 1 Viga (Nv. 3) reforzada para barcos y mejoras.'
+  },
+  {
+    id: 'grid_viga_ebano',
+    name: 'Viga de Ébano',
+    category: 'materials',
+    rarity: 'rare',
+    iconKey: 'ebano',
+    output: { id: 'ebano', qty: 1 },
+    pattern: ['VVV'],
+    key: { V: 'caoba' },
+    ingredients: { caoba: 10 },
+    desc: '10 Vigas → 1 Viga de Ébano (Nv. 4) noble de máxima resistencia.'
   },
   {
     id: 'grid_workbench',
@@ -91,13 +117,13 @@ export const GRID_RECIPES = [
     category: 'decoration',
     rarity: 'common',
     iconKey: 'campfire',
-    output: { id: 'antorcha', qty: 4 },
+    output: { id: 'antorcha', qty: 1 },
     pattern: [
       'C',
       'S'
     ],
     key: { C: 'carbon', S: 'palo' },
-    desc: '1 carbón sobre 1 palo. Ilumina talleres y expediciones.'
+    desc: '1 carbón sobre 1 palo → 1 Antorcha para iluminar expediciones.'
   },
   {
     id: 'grid_horno',
@@ -116,17 +142,18 @@ export const GRID_RECIPES = [
   },
   {
     id: 'grid_bloque_marmol',
-    name: 'Bloque de Mármol',
+    name: 'Roca Pulida',
     category: 'blocks',
     rarity: 'common',
     iconKey: 'bloque_marmol',
-    output: { id: 'bloque_marmol', qty: 2 },
+    output: { id: 'bloque_marmol', qty: 1 },
     pattern: [
       'RR',
       'RR'
     ],
     key: { R: 'piedra' },
-    desc: 'Bloque de piedra tallada para muros, pisos y templos.'
+    ingredients: { piedra: 10 },
+    desc: '10 Rocas → 1 Roca Pulida (Nv. 2) para muros, pisos y templos.'
   },
   {
     id: 'grid_cuero_curtido',
@@ -137,7 +164,8 @@ export const GRID_RECIPES = [
     output: { id: 'cuero_curtido', qty: 1 },
     pattern: ['JJ'],
     key: { J: 'piel_jabali' },
-    desc: 'Base resistente para reforzar armaduras y equipamiento.'
+    ingredients: { piel_jabali: 10 },
+    desc: '10 Pieles de Jabalí → 1 Cuero Curtido para armaduras y equipamiento.'
   },
   {
     id: 'grid_pan_dorado',
@@ -148,7 +176,7 @@ export const GRID_RECIPES = [
     output: { id: 'pan_dorado', qty: 1 },
     pattern: ['TTT'],
     key: { T: 'trigo' },
-    desc: '3 de trigo en fila. Restaura +28 HP y +48 Energía.'
+    desc: '3 de trigo en fila → 1 Pan de Miel (+25 HP y +35 Maná).'
   },
   {
     id: 'grid_baul',
@@ -168,6 +196,13 @@ export const GRID_RECIPES = [
 ];
 
 export function getRecipeIngredientsMap(recipe) {
+  if (recipe?.ingredients && typeof recipe.ingredients === 'object') {
+    const out = {};
+    for (const [id, qty] of Object.entries(recipe.ingredients)) {
+      out[id] = Math.max(1, Math.round(Number(qty) || 1));
+    }
+    return out;
+  }
   const counts = {};
   for (const row of recipe.pattern) {
     for (const ch of row) {

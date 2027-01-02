@@ -201,7 +201,13 @@ export class UIController {
   }
 
   isBlockingOverlay() {
-    return Boolean(this.currentModal || this.fishingAnim || this.isSailing || this.isMasteriesOpen());
+    return Boolean(
+      this.currentModal ||
+      this.fishingAnim ||
+      this.isSailing ||
+      this.isMasteriesOpen() ||
+      document.getElementById('merc-admin-overlay')
+    );
   }
 
   bindDOM() {
@@ -316,6 +322,24 @@ export class UIController {
       this.toast(`¡Subiste a Nivel ${level}! +1 punto de habilidad en Maestrías y +2 atributos en Héroe.`);
       this.refreshHUD();
     });
+    bus.on('player_damaged', () => {
+      const vig = document.getElementById('hud-danger-vignette');
+      if (vig && !vig.classList.contains('active')) {
+        vig.classList.add('active');
+        if (this._dmgVigTimer) clearTimeout(this._dmgVigTimer);
+        this._dmgVigTimer = setTimeout(() => {
+          if (!this.world?.gatherSession?.attackedAlertTimer) {
+            vig.classList.remove('active');
+          }
+        }, 420);
+      }
+    });
+    bus.on('player_died', () => {
+      if (this.fishingAnim) this.stopFishing();
+      if (this.isMasteriesOpen()) closeMasteriesModal();
+      if (this.currentModal) this.closeModal();
+      this.refreshHUD();
+    });
     bus.on('furnace_cycle_done', ({ uid, ok, outputId, successPct }) => {
       if (this.currentModal === 'furnace' && this.modalContext?.uid === uid) {
         const outName = GameData.itemMap[outputId]?.name || outputId;
@@ -347,21 +371,25 @@ export class UIController {
   }
 
   quickDrinkPotion() {
-    const order = ['nectar_olimpo', 'elixir_vigor', 'pocion_ambrosia', 'pan_dorado'];
+    // Botón rápido de Poción de Vida: prioriza pociones de HP (no consume Elíxir de Maná)
+    const order = ['nectar_olimpo', 'pocion_ambrosia', 'pan_dorado'];
     const found = order.find((id) => (state.inventory[id] || 0) > 0);
     if (!found) {
       audio.playError();
-      this.toast('No tienes pociones. Prepara Ambrosía o Pan en Alquimia.');
+      this.toast('No tienes pociones de vida. Prepara Ambrosía o Pan en Alquimia.');
       return;
     }
     const res = useConsumable(found);
     if (res) {
       audio.playPotion();
       this.world.spawnParticles(this.world.player.x, this.world.player.y - 14, '#56c286', 12);
+      const parts = [];
+      if (res.hpGained > 0 || (res.item?.healHp && res.enGained <= 0)) parts.push(`+${res.hpGained} HP`);
+      if (res.enGained > 0) parts.push(`+${res.enGained} Maná`);
       this.world.addFloatingText(
         this.world.player.x,
         this.world.player.y - 46,
-        `+${res.hpGained} HP  +${res.enGained} EN`,
+        parts.join('  ') || `+${res.hpGained} HP`,
         '#7ee2aa'
       );
       this.refreshHUD();

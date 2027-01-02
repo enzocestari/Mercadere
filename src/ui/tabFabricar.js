@@ -71,9 +71,9 @@ function executeCraftOnRealInventory(recipe, ui) {
     }
   }
 
-  // 2. Entregar objeto fabricado al inventario real
+  // 2. Entregar siempre 1 unidad del objeto fabricado al inventario real
   const outId = recipe.output.id;
-  const outQty = recipe.output.qty || 1;
+  const outQty = 1;
   const added = addItem(outId, outQty);
 
   // Si además desbloquea herramienta del cinturón (ej. Pico de Madera -> Pico Nv.1)

@@ -5,8 +5,6 @@ import {
   getRefugeBonuses,
   addItem,
   removeItem,
-  addGearToBag,
-  removeGridEntry,
   syncGridState,
   addXP,
   saveGame
@@ -28,56 +26,56 @@ export const SMELT_RECIPES = [
     id: 'smelt_cobre',
     name: 'Cobre Refinado',
     oreId: 'cobre',
-    oreQty: 2,
+    oreQty: 10,
     outputId: 'cobre_refinado',
     outputQty: 1,
     seconds: 10,
     minLevel: 1,
-    xp: 16
+    xp: 22
   },
   {
     id: 'smelt_hierro',
     name: 'Hierro Refinado',
     oreId: 'hierro',
-    oreQty: 2,
+    oreQty: 10,
     outputId: 'hierro_refinado',
     outputQty: 1,
     seconds: 12,
     minLevel: 1,
-    xp: 20
+    xp: 28
   },
   {
     id: 'smelt_plata',
     name: 'Plata Refinada',
     oreId: 'plata',
-    oreQty: 2,
+    oreQty: 10,
     outputId: 'plata_refinada',
     outputQty: 1,
     seconds: 14,
     minLevel: 1,
-    xp: 26
+    xp: 34
   },
   {
     id: 'smelt_oro',
     name: 'Oro Refinado',
     oreId: 'oro_mineral',
-    oreQty: 2,
+    oreQty: 10,
     outputId: 'oro_refinado',
     outputQty: 1,
     seconds: 16,
     minLevel: 2,
-    xp: 34
+    xp: 44
   },
   {
     id: 'smelt_oricalco',
-    name: 'Oricalco Refinado',
+    name: 'Mitril Refinado',
     oreId: 'mitril',
-    oreQty: 2,
+    oreQty: 10,
     outputId: 'oricalco_refinado',
     outputQty: 1,
     seconds: 20,
     minLevel: 2,
-    xp: 48
+    xp: 60
   }
 ];
 
@@ -162,15 +160,16 @@ class RefugeSystem {
     return { ok: true };
   }
 
-  loadOre(uid, qty = 2, furnaceLevel = 1) {
+  loadOre(uid, qty = null, furnaceLevel = 1) {
     const f = this.getFurnaceState(uid);
     const rec = this.getSmeltRecipe(f.recipeId);
     if (furnaceLevel < rec.minLevel) {
       audio.playError();
       return { ok: false, reason: `Requiere Alto Horno Nv.${rec.minLevel}` };
     }
+    const want = qty === null || qty === undefined ? (rec.oreQty || 10) : qty;
     const have = state.inventory[rec.oreId] || 0;
-    const toLoad = Math.min(qty, have);
+    const toLoad = Math.min(want, have);
     if (toLoad <= 0) {
       audio.playError();
       return { ok: false, reason: 'Sin mineral disponible' };
@@ -222,16 +221,17 @@ class RefugeSystem {
 
     const succeeded = Math.random() * 100 < successPct;
     if (succeeded) {
-      f.outputs[rec.outputId] = (f.outputs[rec.outputId] || 0) + rec.outputQty;
+      f.outputs[rec.outputId] = (f.outputs[rec.outputId] || 0) + 1;
       f.stats.success = (f.stats.success || 0) + 1;
       f.lastResult = {
         ok: true,
         outputId: rec.outputId,
-        qty: rec.outputQty,
+        qty: 1,
         chancePct: successPct,
+        successPct,
         ts: Date.now()
       };
-      return { ok: true, qty: rec.outputQty };
+      return { ok: true, qty: 1 };
     }
 
     f.stats.failed = (f.stats.failed || 0) + 1;
@@ -240,6 +240,7 @@ class RefugeSystem {
       oreId: rec.oreId,
       qty: rec.oreQty,
       chancePct: successPct,
+      successPct,
       ts: Date.now()
     };
     return { ok: false, qty: 0 };
